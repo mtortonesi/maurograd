@@ -353,6 +353,40 @@ module Maurograd
         dout * Lib.greater(ctx, 0.0)
       end
 
+      # The same math as the CPU kernel, on [N, groups, K] views.
+      def group_norm_forward(x, gamma, beta, groups, eps)
+        n, c = x.shape
+        rows = reshape(x, n, groups, x.size / (n * groups))
+        mu = Lib.mean(rows, [2], true)
+        centered = rows - mu
+        inv_std = 1.0 / sqrt(Lib.mean(centered * centered, [2], true) + eps)
+        x_hat = reshape(centered * inv_std, *x.shape)
+        affine = [1, c] + [1] * (x.shape.size - 2)
+        y = gamma ? x_hat * reshape(gamma, *affine) : x_hat
+        y += reshape(beta, *affine) if beta
+        [y, {x_hat: x_hat, inv_std: inv_std, gamma: gamma, groups: groups}]
+      end
+
+      def group_norm_backward(ctx, dout)
+        x_hat = ctx[:x_hat]
+        shape = dout.shape
+        n, c = shape
+        groups = ctx[:groups]
+        k = dout.size / (n * groups)
+        axes = [0] + (2...shape.size).to_a
+        dgamma = dbeta = nil
+        dxhat = dout
+        if ctx[:gamma]
+          dgamma = sum(dout * x_hat, axis: axes)
+          dbeta = sum(dout, axis: axes)
+          dxhat = dout * reshape(ctx[:gamma], *([1, c] + [1] * (shape.size - 2)))
+        end
+        d = reshape(dxhat, n, groups, k)
+        h = reshape(x_hat, n, groups, k)
+        dx = (ctx[:inv_std] / k.to_f) * ((d * k.to_f) - Lib.sum(d, [2], true) - (h * Lib.sum(d * h, [2], true)))
+        [reshape(dx, *shape), dgamma, dbeta]
+      end
+
       def batchnorm2d_forward(x, mean, var, gamma, beta, eps)
         c = x.shape[1]
         axes = [0, 2, 3]

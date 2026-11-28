@@ -1291,6 +1291,166 @@ static VALUE mg_batchnorm2d_backward(VALUE self, VALUE vdout, VALUE vxhat, VALUE
     return rb_ary_new_from_args(3, vdx, vdgamma, vdbeta);
 }
 
+/* ---------- Maurograd::Ext.group_norm_forward / group_norm_backward ---------- */
+
+/*
+ * Group normalization of x [N, C, ...] (C split into G groups of Cg = C / G
+ * channels). In row-major NCHW memory each (sample, group) pair is one
+ * contiguous row of K = Cg * S elements (S the spatial size), normalized by
+ * its own mean and biased variance, accumulated in double; then each
+ * channel is scaled and shifted:
+ *
+ *   x_hat = (x - mean) * inv_std,  y = gamma[c] * x_hat + beta[c]
+ *
+ * gamma and beta are [C] SFloat or nil. Returns [y, x_hat, inv_std], with
+ * inv_std [N * G].
+ */
+static VALUE mg_group_norm_forward(VALUE self, VALUE vx, VALUE vgamma, VALUE vbeta,
+                                   VALUE vgroups, VALUE veps)
+{
+    check_sfloat_contiguous(vx, "x");
+    narray_t *nx;
+    GetNArray(vx, nx);
+    if (nx->ndim < 2) rb_raise(rb_eArgError, "x must be [N, C, ...]");
+
+    const int N = sz_to_int(nx->shape[0], "N");
+    const int C = sz_to_int(nx->shape[1], "C");
+    const int G = NUM2INT(vgroups);
+    if (G <= 0 || C % G != 0) rb_raise(rb_eArgError, "C (%d) must be a multiple of the number of groups (%d)", C, G);
+    size_t S = 1;
+    for (int d = 2; d < nx->ndim; d++) S *= nx->shape[d];
+    const int Cg = C / G;
+    const size_t K = (size_t)Cg * S;
+    const double eps = NUM2DBL(veps);
+
+    const float *gamma = channel_vec_or_null(vgamma, C, "gamma");
+    const float *beta = channel_vec_or_null(vbeta, C, "beta");
+
+    size_t rshape[1] = { (size_t)N * G };
+    VALUE vy = sfloat_new_like(vx);
+    VALUE vxhat = sfloat_new_like(vx);
+    VALUE vinv = nary_new(cSFloat_, 1, rshape);
+
+    const float *x = (const float*)na_get_pointer_for_read(vx);
+    float *y = (float*)na_get_pointer_for_write(vy);
+    float *xhat = (float*)na_get_pointer_for_write(vxhat);
+    float *inv_out = (float*)na_get_pointer_for_write(vinv);
+
+    for (size_t r = 0; r < (size_t)N * G; r++) {
+        const size_t off = r * K;
+        double s = 0.0;
+        for (size_t i = 0; i < K; i++) s += x[off + i];
+        const double mu = s / (double)K;
+        double ss = 0.0;
+        for (size_t i = 0; i < K; i++) { const double d = x[off + i] - mu; ss += d * d; }
+        const float inv_std = (float)(1.0 / sqrt(ss / (double)K + eps));
+        const float fmu = (float)mu;
+        inv_out[r] = inv_std;
+
+        const int c0 = (int)(r % G) * Cg;
+        for (int j = 0; j < Cg; j++) {
+            const float g = gamma ? gamma[c0 + j] : 1.0f;
+            const float b = beta ? beta[c0 + j] : 0.0f;
+            const size_t o = off + (size_t)j * S;
+            for (size_t i = 0; i < S; i++) {
+                const float xh = (x[o + i] - fmu) * inv_std;
+                xhat[o + i] = xh;
+                y[o + i] = g * xh + b;
+            }
+        }
+    }
+
+    RB_GC_GUARD(vx);
+    return rb_ary_new_from_args(3, vy, vxhat, vinv);
+}
+
+/*
+ * Backward of the above, given dout and the cached x_hat and inv_std.
+ * Per channel: dgamma = sum(dout * x_hat), dbeta = sum(dout). Per row,
+ * with dxhat = dout * gamma[c]:
+ *
+ *   dx = inv_std / K * (K * dxhat - sum(dxhat) - x_hat * sum(dxhat * x_hat))
+ *
+ * Returns [dx, dgamma, dbeta] (the last two nil without gamma).
+ */
+static VALUE mg_group_norm_backward(VALUE self, VALUE vdout, VALUE vxhat, VALUE vinv,
+                                    VALUE vgamma, VALUE vgroups)
+{
+    check_sfloat_contiguous(vdout, "dout");
+    check_sfloat_contiguous(vxhat, "x_hat");
+    check_sfloat_contiguous(vinv, "inv_std");
+    narray_t *nd, *nh, *ni;
+    GetNArray(vdout, nd);
+    GetNArray(vxhat, nh);
+    GetNArray(vinv, ni);
+    if (nd->ndim < 2) rb_raise(rb_eArgError, "dout must be [N, C, ...]");
+    if (nd->size != nh->size) rb_raise(rb_eArgError, "dout/x_hat size mismatch");
+
+    const int N = sz_to_int(nd->shape[0], "N");
+    const int C = sz_to_int(nd->shape[1], "C");
+    const int G = NUM2INT(vgroups);
+    if (G <= 0 || C % G != 0) rb_raise(rb_eArgError, "C (%d) must be a multiple of the number of groups (%d)", C, G);
+    if (ni->size != (size_t)N * G) rb_raise(rb_eArgError, "inv_std must have N * G elements");
+    size_t S = 1;
+    for (int d = 2; d < nd->ndim; d++) S *= nd->shape[d];
+    const int Cg = C / G;
+    const size_t K = (size_t)Cg * S;
+
+    const float *gamma = channel_vec_or_null(vgamma, C, "gamma");
+
+    size_t cshape[1] = { (size_t)C };
+    VALUE vdx = sfloat_new_like(vdout);
+    VALUE vdgamma = gamma ? nary_new(cSFloat_, 1, cshape) : Qnil;
+    VALUE vdbeta = gamma ? nary_new(cSFloat_, 1, cshape) : Qnil;
+
+    const float *dout = (const float*)na_get_pointer_for_read(vdout);
+    const float *xhat = (const float*)na_get_pointer_for_read(vxhat);
+    const float *inv = (const float*)na_get_pointer_for_read(vinv);
+    float *dx = (float*)na_get_pointer_for_write(vdx);
+    double *acc_g = gamma ? (double*)xcalloc((size_t)C, sizeof(double)) : NULL;
+    double *acc_b = gamma ? (double*)xcalloc((size_t)C, sizeof(double)) : NULL;
+
+    for (size_t r = 0; r < (size_t)N * G; r++) {
+        const size_t off = r * K;
+        const int c0 = (int)(r % G) * Cg;
+        double s1 = 0.0, s2 = 0.0;
+        for (int j = 0; j < Cg; j++) {
+            const float g = gamma ? gamma[c0 + j] : 1.0f;
+            const size_t o = off + (size_t)j * S;
+            double cg = 0.0, cb = 0.0;
+            for (size_t i = 0; i < S; i++) {
+                const double d = dout[o + i];
+                cb += d;
+                cg += d * xhat[o + i];
+            }
+            if (gamma) { acc_g[c0 + j] += cg; acc_b[c0 + j] += cb; }
+            s1 += g * cb;
+            s2 += g * cg;
+        }
+        const float k = inv[r] / (float)K;
+        const float fK = (float)K, fs1 = (float)s1, fs2 = (float)s2;
+        for (int j = 0; j < Cg; j++) {
+            const float g = gamma ? gamma[c0 + j] : 1.0f;
+            const size_t o = off + (size_t)j * S;
+            for (size_t i = 0; i < S; i++)
+                dx[o + i] = k * (fK * g * dout[o + i] - fs1 - xhat[o + i] * fs2);
+        }
+    }
+
+    if (gamma) {
+        float *dgamma = (float*)na_get_pointer_for_write(vdgamma);
+        float *dbeta = (float*)na_get_pointer_for_write(vdbeta);
+        for (int c = 0; c < C; c++) { dgamma[c] = (float)acc_g[c]; dbeta[c] = (float)acc_b[c]; }
+        xfree(acc_g);
+        xfree(acc_b);
+    }
+
+    RB_GC_GUARD(vdout);
+    RB_GC_GUARD(vxhat);
+    RB_GC_GUARD(vinv);
+    return rb_ary_new_from_args(3, vdx, vdgamma, vdbeta);
+}
+
 void Init_maurograd_ext(void)
 {
     cNumo   = rb_const_get(rb_cObject, rb_intern("Numo"));
@@ -1321,6 +1481,9 @@ void Init_maurograd_ext(void)
 
     rb_define_singleton_method(mExt, "batchnorm2d_forward", mg_batchnorm2d_forward, 6);
     rb_define_singleton_method(mExt, "batchnorm2d_backward", mg_batchnorm2d_backward, 5);
+
+    rb_define_singleton_method(mExt, "group_norm_forward", mg_group_norm_forward, 5);
+    rb_define_singleton_method(mExt, "group_norm_backward", mg_group_norm_backward, 5);
 
     id_col = rb_intern("col");
     sym_col = ID2SYM(id_col);

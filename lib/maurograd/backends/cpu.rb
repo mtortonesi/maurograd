@@ -341,6 +341,20 @@ module Maurograd
         )
       end
 
+      # -> [y, ctx]; see Ops::GroupNorm.
+      def group_norm_forward(x, gamma, beta, groups, eps)
+        gamma &&= contiguous_sfloat(gamma)
+        y, x_hat, inv_std = Maurograd::Ext.group_norm_forward(
+          contiguous_sfloat(x), gamma, beta && contiguous_sfloat(beta), groups, eps
+        )
+        [y, {x_hat: x_hat, inv_std: inv_std, gamma: gamma, groups: groups}]
+      end
+
+      # -> [dx, dgamma, dbeta]
+      def group_norm_backward(ctx, dout)
+        Maurograd::Ext.group_norm_backward(contiguous_sfloat(dout), ctx[:x_hat], ctx[:inv_std], ctx[:gamma], ctx[:groups])
+      end
+
       # The C kernels read raw float32 memory, so they need contiguous
       # SFloat arrays; arrays reaching an op may be strided views (e.g. after
       # a transpose) or another dtype (e.g. a DFloat upstream gradient).

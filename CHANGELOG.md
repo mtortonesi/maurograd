@@ -27,9 +27,11 @@ version.
   kernels. On MLX it uses MLX's own transposed convolution.
 - `Layers::Reshape`, the inverse of `Flatten`: reshapes each sample,
   keeping the batch axis, e.g. `Reshape.new(64, 7, 7)` in a decoder.
-- `Layers::GroupNorm` (Wu and He, 2018): normalizes each sample's groups
-  of channels, with a per-channel scale and shift; the same in training
-  and evaluation. Built from autograd ops, so it runs on every backend.
+- `Layers::GroupNorm` (Wu and He, 2018) and `Ops::GroupNorm`: normalizes
+  each sample's groups of channels, with a per-channel scale and shift;
+  the same in training and evaluation. Backend methods
+  `group_norm_forward` and `group_norm_backward`; on the CPU they are new
+  C kernels, `Ext.group_norm_forward` and `Ext.group_norm_backward`.
 - `Layers::Upsample2D` and `Tensor#upsample2d`: nearest-neighbor
   upsampling of NCHW tensors by an integer factor.
 - `Optim::EMA`: an exponential moving average of parameters, with

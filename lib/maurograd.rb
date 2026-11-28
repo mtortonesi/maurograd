@@ -63,6 +63,7 @@ module Maurograd
   require_relative "maurograd/ops/log_softmax"
   require_relative "maurograd/ops/linalg"
   require_relative "maurograd/ops/batchnorm2d"
+  require_relative "maurograd/ops/group_norm"
   require_relative "maurograd/ops/dropout"
 
   # Layers (high-level modules that own parameters).

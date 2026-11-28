@@ -72,6 +72,25 @@ describe Maurograd::Layers::GroupNorm do
     end
   end
 
+  it "has the same input gradient without the affine part as with gamma = 1, beta = 0" do
+    x = Numo::SFloat.new(2, 4, 3, 3).rand_norm
+    upstream = Maurograd::Tensor.new(Numo::SFloat.new(2, 4, 3, 3).rand_norm)
+    grads = [true, false].map do |affine|
+      input = Maurograd::Tensor.new(x, requires_grad: true)
+      (subject.new(2, 4, affine: affine).call(input) * upstream).sum.backward
+      input.grad
+    end
+    expect((grads[0] - grads[1]).abs.max).to be < 1e-6
+  end
+
+  it "has a C kernel that checks its arguments" do
+    x = Numo::SFloat.zeros(2, 6, 2, 2)
+    expect { Maurograd::Ext.group_norm_forward(x, nil, nil, 4, 1e-5) }.to raise_exception(ArgumentError, message: be =~ /multiple/)
+    expect { Maurograd::Ext.group_norm_forward(x, Numo::SFloat.ones(5), nil, 3, 1e-5) }.to raise_exception(ArgumentError, message: be =~ /6 elements/)
+    _, x_hat, inv = Maurograd::Ext.group_norm_forward(x, nil, nil, 3, 1e-5)
+    expect { Maurograd::Ext.group_norm_backward(x, x_hat, inv, nil, 2) }.to raise_exception(ArgumentError, message: be =~ /N \* G/)
+  end
+
   it "rejects channel counts that don't divide into the groups, and inputs with other channel counts" do
     expect { subject.new(4, 6) }.to raise_exception(ArgumentError, message: be =~ /multiple of num_groups/)
     expect { subject.new(2, 6).call(Maurograd::Tensor.new(Numo::SFloat.zeros(1, 4, 2, 2))) }.to raise_exception(ArgumentError, message: be =~ /expects/)
