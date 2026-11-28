@@ -1,4 +1,5 @@
 require "maurograd"
+require "stringio"
 
 describe "Maurograd.solve and Tensor#logdet" do
   # A well-conditioned random matrix: random entries plus n on the diagonal.
@@ -9,6 +10,14 @@ describe "Maurograd.solve and Tensor#logdet" do
 
   def tensor(values, requires_grad: false)
     Maurograd::Tensor.new(Numo::SFloat.cast(values), requires_grad: requires_grad)
+  end
+
+  def with_captured_stderr
+    saved = $stderr
+    $stderr = StringIO.new
+    yield
+  ensure
+    $stderr = saved
   end
 
   def doubles(x) = Numo::DFloat.cast(x.is_a?(Maurograd::Tensor) ? x.data : x)
@@ -65,7 +74,9 @@ describe "Maurograd.solve and Tensor#logdet" do
     expect((tensor(a).logdet.item - Math.log(Numo::Linalg.det(a).abs)).abs).to be < 1e-4
     flip = Numo::DFloat.eye(3)[[1, 0, 2], true] * 2 # det = -8
     expect((tensor(flip).logdet.item - Math.log(8)).abs).to be < 1e-6
-    expect(tensor([[1.0, 2.0], [2.0, 4.0]]).logdet.item).to be == -Float::INFINITY
+    # (LAPACK's warning about the singular matrix is captured, not printed.)
+    singular = with_captured_stderr { tensor([[1.0, 2.0], [2.0, 4.0]]).logdet.item }
+    expect(singular).to be == -Float::INFINITY
   end
 
   it "backpropagates logdet as A^-T (checked by finite differences)" do
