@@ -302,6 +302,15 @@ describe "MLX backend" do
     expect_match(cpu, mlx, tol: 1e-5)
   end
 
+  it "matches CPU for solve and logdet" do
+    Maurograd.seed!(30)
+    a = randn(5, 5) + Numo::SFloat.eye(5) * 5
+    cpu, mlx = on_both(a, randn(5, 3), randn(5)) do |m, b, v|
+      m.solve(b).sum(axis: 1) + m.solve(v) + m.logdet
+    end
+    expect_match(cpu, mlx, tol: 1e-4)
+  end
+
   it "draws random tensors on the MLX backend, reproducibly" do
     Maurograd.seed!(30)
     n = Maurograd.randn(20_000, backend: :mlx)

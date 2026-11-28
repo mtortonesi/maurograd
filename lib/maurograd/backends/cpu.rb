@@ -207,6 +207,23 @@ module Maurograd
         a.dot(b)
       end
 
+      # --- Linear algebra (LAPACK, through numo-linalg-alt) -------------------
+
+      # x with a x = b, for a square [n, n] and b [n] or [n, k]. `a` must be
+      # invertible: LAPACK only warns about a singular one.
+      def solve(a, b)
+        ::Numo::Linalg.solve(a, b)
+      end
+
+      def inv(a)
+        ::Numo::Linalg.inv(a)
+      end
+
+      # log |det a|, as a scalar array: -Infinity for a singular matrix.
+      def logdet(a)
+        ::Numo::SFloat.cast(::Numo::Linalg.slogdet(a)[1])
+      end
+
       # --- Losses support -----------------------------------------------------
 
       # Float [N, C] one-hot encoding of integer class indices [N].

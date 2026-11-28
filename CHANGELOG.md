@@ -9,6 +9,21 @@ version.
 
 ## [Unreleased]
 
+### Added
+
+- `Maurograd.solve(a, b)` and `Tensor#solve(b)` (`Ops::Solve`): the
+  solution of a linear system, for a square matrix and a vector or a
+  matrix right-hand side; and `Tensor#logdet` (`Ops::LogDet`), log |det A|.
+  Both are differentiable in every input, on 2D matrices, and are what a
+  Gaussian with a full covariance needs. Backend methods `solve`, `inv`
+  and `logdet`; on MLX they run on the CPU, where MLX implements them.
+
+### Fixed
+
+- Backward through a scalar Tensor broadcast against a vector, e.g.
+  `vector + tensor.logdet`, failed on the CPU backend: reducing a 1-D
+  array over its axis gave a Ruby Float, not an array.
+
 ## [0.2.0] - 2026-11-28
 
 ### Added

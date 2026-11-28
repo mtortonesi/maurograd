@@ -332,6 +332,15 @@ module Maurograd
       Tensor.new(@data, backend: @backend)
     end
 
+    # log |det self| for a square matrix (see Ops::LogDet).
+    def logdet = Ops::LogDet.apply(self)
+
+    # x with self x = b, for a square matrix self (see Ops::Solve).
+    def solve(b)
+      b = Tensor.new(b, backend: @backend) unless b.is_a?(Tensor)
+      Ops::Solve.apply(self, b)
+    end
+
     def linear(weight, bias = nil)
       weight = Tensor.new(weight, backend: @backend) unless weight.is_a?(Tensor)
       bias = Tensor.new(bias, backend: @backend) if bias && !bias.is_a?(Tensor)

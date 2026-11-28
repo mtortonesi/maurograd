@@ -29,6 +29,7 @@ static VALUE mMaurograd, mMLX, cArray, eMLXError;
 static VALUE cSFloat, cInt32;
 
 static mlx_stream g_stream;     /* stream of the current device */
+static mlx_stream g_cpu_stream; /* MLX runs linear algebra on the CPU only */
 static int g_gpu;               /* 1 if the current device is the GPU */
 
 /* ---------- error handling ---------- */
@@ -620,6 +621,38 @@ static VALUE mlx_vjp_rb(VALUE self, VALUE vprimals, VALUE vcotangents)
     return result;
 }
 
+/* ---------- linear algebra ----------
+ *
+ * MLX implements its linalg routines (LAPACK) on the CPU only, even when
+ * the default device is the GPU, so they run on a CPU stream. Arrays live
+ * in unified memory, so their results feed GPU ops with no copy. */
+
+/* MLX.solve(a, b): x such that a x = b, a [n, n], b [n] or [n, k]. */
+static VALUE mlx_solve_rb(VALUE self, VALUE va, VALUE vb)
+{
+    mlx_array r = mlx_array_new();
+    if (mlx_linalg_solve(&r, get(va), get(vb), g_cpu_stream)) { mlx_array_free(r); raise_mlx("solve"); }
+    return wrap(r);
+}
+
+/* MLX.inv(a): the inverse of a square matrix. */
+static VALUE mlx_inv_rb(VALUE self, VALUE va)
+{
+    mlx_array r = mlx_array_new();
+    if (mlx_linalg_inv(&r, get(va), g_cpu_stream)) { mlx_array_free(r); raise_mlx("inv"); }
+    return wrap(r);
+}
+
+/* MLX.logdet(a): log |det a|, a scalar array (slogdet without the sign). */
+static VALUE mlx_logdet_rb(VALUE self, VALUE va)
+{
+    mlx_array sign = mlx_array_new(), logabs = mlx_array_new();
+    int rc = mlx_linalg_slogdet(&sign, &logabs, get(va), g_cpu_stream);
+    mlx_array_free(sign);
+    if (rc) { mlx_array_free(logabs); raise_mlx("slogdet"); }
+    return wrap(logabs);
+}
+
 /* ---------- device ---------- */
 
 static void set_device(int gpu)
@@ -667,6 +700,7 @@ void Init_maurograd_mlx(void)
     mlx_set_error_handler(on_mlx_error, NULL, NULL);
 
     g_stream.ctx = NULL;
+    g_cpu_stream = mlx_default_cpu_stream_new();
     bool metal = false;
     mlx_metal_is_available(&metal);
     set_device(metal ? 1 : 0);
@@ -714,6 +748,9 @@ void Init_maurograd_mlx(void)
     rb_define_module_function(mMLX, "equal", mlx_equal_rb, 2);
     rb_define_module_function(mMLX, "argmax", mlx_argmax_rb, 2);
     rb_define_module_function(mMLX, "arange", mlx_arange_rb, 1);
+    rb_define_module_function(mMLX, "solve", mlx_solve_rb, 2);
+    rb_define_module_function(mMLX, "inv", mlx_inv_rb, 1);
+    rb_define_module_function(mMLX, "logdet", mlx_logdet_rb, 1);
     rb_define_module_function(mMLX, "matmul", mlx_matmul_rb, 2);
     rb_define_module_function(mMLX, "one_hot", mlx_one_hot_rb, 2);
     rb_define_module_function(mMLX, "conv2d", mlx_conv2d_rb, 4);

@@ -213,6 +213,20 @@ module Maurograd
         Lib.matmul(a, b)
       end
 
+      # Linear algebra: MLX runs it on the CPU (LAPACK) even when the
+      # device is the GPU; the results are used by GPU ops without a copy.
+      def solve(a, b)
+        Lib.solve(a, b)
+      end
+
+      def inv(a)
+        Lib.inv(a)
+      end
+
+      def logdet(a)
+        Lib.logdet(a)
+      end
+
       # --- Losses support -----------------------------------------------------
 
       def one_hot(indices, num_classes)

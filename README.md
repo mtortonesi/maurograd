@@ -101,7 +101,8 @@ Besides arithmetic and the layers, tensors have differentiable elementwise
 functions (`exp`, `log`, `sigmoid`, `tanh`, `silu`, `softplus`,
 `log_sigmoid`, `leaky_relu`, `clamp`), reductions (`sum` and `mean` over
 any axes, `logsumexp`, `log_softmax`, `softmax`), and ways to cut and join
-them (`slice`, `chunk`, `Maurograd.concat`). `Maurograd.randn` and
+them (`slice`, `chunk`, `Maurograd.concat`), and linear algebra
+(`Maurograd.solve`, `logdet`). `Maurograd.randn` and
 `Maurograd.rand` draw random tensors on their backend, and `detach` cuts a
 tensor off the graph. For instance, a VAE's reparameterization trick:
 
