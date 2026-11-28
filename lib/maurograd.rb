@@ -91,6 +91,8 @@ module Maurograd
   require_relative "maurograd/optim/optimizer"
   require_relative "maurograd/optim/sgd"
   require_relative "maurograd/optim/adam"
+  require_relative "maurograd/optim/ema"
+  require_relative "maurograd/optim/lr_scheduler"
 
   # Datasets
   # Saving and loading weights (safetensors format).

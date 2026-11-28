@@ -32,6 +32,12 @@ version.
   and evaluation. Built from autograd ops, so it runs on every backend.
 - `Layers::Upsample2D` and `Tensor#upsample2d`: nearest-neighbor
   upsampling of NCHW tensors by an integer factor.
+- `Optim::EMA`: an exponential moving average of parameters, with
+  optional warmup of the decay, `#swap { ... }` to use the averaged
+  weights for a block and `#copy_to_params`.
+- Learning-rate schedules: `Optim::LambdaLR`, `Optim::StepLR` and
+  `Optim::CosineAnnealingLR` (with optional linear warmup), each setting
+  its optimizer's `lr`, which is now writable on every optimizer.
 
 ### Fixed
 

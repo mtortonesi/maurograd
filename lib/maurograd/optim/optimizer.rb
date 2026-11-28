@@ -12,6 +12,10 @@ module Maurograd
     class Optimizer
       attr_reader :params
 
+      # The learning rate, which LRScheduler subclasses set at every step.
+      # Every optimizer keeps it in @lr.
+      attr_writer :lr
+
       def initialize(params)
         @params = params
       end
