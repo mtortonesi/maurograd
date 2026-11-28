@@ -76,6 +76,8 @@ module Maurograd
   require_relative "maurograd/layers/relu"
   require_relative "maurograd/layers/activations"
   require_relative "maurograd/layers/batchnorm2d"
+  require_relative "maurograd/layers/group_norm"
+  require_relative "maurograd/layers/upsample2d"
   require_relative "maurograd/layers/dropout"
   require_relative "maurograd/layers/sequential"
 

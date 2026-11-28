@@ -393,6 +393,19 @@ module Maurograd
       Ops::ReLU.apply(self)
     end
 
+    # Nearest-neighbor upsampling of an NCHW tensor: each pixel becomes a
+    # scale x scale block, [N, C, H, W] -> [N, C, H * scale, W * scale].
+    # Built from reshape and a broadcast multiplication, whose backward sums
+    # each block's gradients back into its pixel.
+    def upsample2d(scale = 2)
+      raise ArgumentError, "upsample2d expects an NCHW tensor, got #{shape.inspect}" unless ndim == 4
+      raise ArgumentError, "scale must be a positive Integer, got #{scale.inspect}" unless scale.is_a?(Integer) && scale.positive?
+
+      n, c, h, w = shape
+      blocks = Tensor.new(@backend.ones([1, 1, 1, scale, 1, scale]), backend: @backend)
+      (reshape(n, c, h, 1, w, 1) * blocks).reshape(n, c, h * scale, w * scale)
+    end
+
     def maxpool2d(kernel_size, stride: nil, padding: 0)
       kh, kw = kernel_size.is_a?(Integer) ? [kernel_size, kernel_size] : kernel_size
       Ops::MaxPool2D.apply(self, kh, kw, stride, padding)

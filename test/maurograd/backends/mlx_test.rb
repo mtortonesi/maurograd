@@ -319,6 +319,17 @@ describe "MLX backend" do
     expect_match(cpu, mlx, tol: 1e-4)
   end
 
+  it "matches CPU for GroupNorm and upsample2d, with their gradients" do
+    Maurograd.seed!(32)
+    cpu, mlx = on_both(randn(2, 6, 4, 4), randn(6), randn(6)) do |x, gamma, beta|
+      norm = Maurograd::Layers::GroupNorm.new(3, 6)
+      norm.instance_variable_set(:@gamma, gamma)
+      norm.instance_variable_set(:@beta, beta)
+      norm.call(x).upsample2d(2)
+    end
+    expect_match(cpu, mlx, tol: 1e-4)
+  end
+
   it "draws random tensors on the MLX backend, reproducibly" do
     Maurograd.seed!(30)
     n = Maurograd.randn(20_000, backend: :mlx)
