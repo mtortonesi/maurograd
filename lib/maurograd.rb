@@ -71,6 +71,7 @@ module Maurograd
   require_relative "maurograd/layers/conv_transpose2d"
   require_relative "maurograd/layers/linear"
   require_relative "maurograd/layers/flatten"
+  require_relative "maurograd/layers/reshape"
   require_relative "maurograd/layers/maxpool2d"
   require_relative "maurograd/layers/relu"
   require_relative "maurograd/layers/activations"

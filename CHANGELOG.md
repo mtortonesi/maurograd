@@ -25,6 +25,8 @@ version.
   `Ext.conv_transpose2d_forward`, which runs the convolution's input-
   gradient path (GEMM + col2im); its backward reuses the convolution
   kernels. On MLX it uses MLX's own transposed convolution.
+- `Layers::Reshape`, the inverse of `Flatten`: reshapes each sample,
+  keeping the batch axis, e.g. `Reshape.new(64, 7, 7)` in a decoder.
 
 ### Fixed
 
