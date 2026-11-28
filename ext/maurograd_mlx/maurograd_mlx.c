@@ -501,6 +501,19 @@ static VALUE mlx_conv2d_rb(VALUE self, VALUE vx, VALUE vw, VALUE vstride, VALUE 
     return wrap(r);
 }
 
+/* MLX.conv_transpose2d(x, w, stride, padding, output_padding): NHWC input,
+ * weight [Cout, Kh, Kw, Cin] (MLX's layout; the Ruby side transposes). */
+static VALUE mlx_conv_transpose2d_rb(VALUE self, VALUE vx, VALUE vw, VALUE vstride, VALUE vpad, VALUE vout_pad)
+{
+    int s = NUM2INT(vstride), p = NUM2INT(vpad), op = NUM2INT(vout_pad);
+    mlx_array r = mlx_array_new();
+    if (mlx_conv_transpose2d(&r, get(vx), get(vw), s, s, p, p, 1, 1, op, op, 1, g_stream)) {
+        mlx_array_free(r);
+        raise_mlx("conv_transpose2d");
+    }
+    return wrap(r);
+}
+
 /* ---------- evaluation ---------- */
 
 static mlx_vector_array vector_of(VALUE list)
@@ -754,6 +767,7 @@ void Init_maurograd_mlx(void)
     rb_define_module_function(mMLX, "matmul", mlx_matmul_rb, 2);
     rb_define_module_function(mMLX, "one_hot", mlx_one_hot_rb, 2);
     rb_define_module_function(mMLX, "conv2d", mlx_conv2d_rb, 4);
+    rb_define_module_function(mMLX, "conv_transpose2d", mlx_conv_transpose2d_rb, 5);
     rb_define_module_function(mMLX, "eval", mlx_eval_rb, 1);
     rb_define_module_function(mMLX, "async_eval", mlx_async_eval_rb, 1);
     rb_define_module_function(mMLX, "vjp", mlx_vjp_rb, 2);

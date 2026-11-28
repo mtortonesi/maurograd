@@ -236,6 +236,12 @@ module Maurograd
       Ops::MatMul.apply(self, other)
     end
 
+    # Transposed convolution with weight [Cin, Cout, Kh, Kw] (see
+    # Ops::ConvTranspose2D).
+    def conv_transpose2d(weight, bias = nil, stride: 1, padding: 0, output_padding: 0)
+      Ops::ConvTranspose2D.apply(self, weight, bias, stride: stride, padding: padding, output_padding: output_padding)
+    end
+
     def conv2d(other)
       other = Tensor.new(other, backend: @backend) unless other.is_a?(Tensor)
       Ops::Conv2D.apply(self, other)

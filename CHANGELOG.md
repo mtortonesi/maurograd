@@ -17,6 +17,14 @@ version.
   Both are differentiable in every input, on 2D matrices, and are what a
   Gaussian with a full covariance needs. Backend methods `solve`, `inv`
   and `logdet`; on MLX they run on the CPU, where MLX implements them.
+- `Layers::ConvTranspose2D` and `Tensor#conv_transpose2d`
+  (`Ops::ConvTranspose2D`): transposed convolution, with `stride`,
+  `padding` and `output_padding`, and weights `[Cin, Cout, Kh, Kw]` as in
+  PyTorch; the upsampling layer of convolutional decoders and GAN
+  generators. On the CPU it is a new C entry point,
+  `Ext.conv_transpose2d_forward`, which runs the convolution's input-
+  gradient path (GEMM + col2im); its backward reuses the convolution
+  kernels. On MLX it uses MLX's own transposed convolution.
 
 ### Fixed
 

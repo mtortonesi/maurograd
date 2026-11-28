@@ -748,6 +748,85 @@ static VALUE mg_conv2d_backward(VALUE self, VALUE vx, VALUE vw, VALUE vdout,
 }
 
 
+/* ---------- Maurograd::Ext.conv_transpose2d_forward ----------
+ *
+ * A transposed convolution is the gradient of a convolution with respect
+ * to its input: for the convolution that maps [N, Cout, OH, OW] to the
+ * shape of x, [N, Cin, H, W], with weight w [Cin, Cout, Kh, Kw], it maps x
+ * back to [N, Cout, OH, OW]. So it is conv2d_backward's dx path, with x in
+ * the role of dout: dout2d = pack(x), dcol = dout2d w, then col2im scatters
+ * dcol into the larger output. That path never reads the convolution's
+ * input, so none is needed, only its size (out_h, out_w), which the caller
+ * computes as (H - 1) stride - 2 pad + K + output_padding. */
+static VALUE mg_conv_transpose2d_forward(VALUE self, VALUE vx, VALUE vw,
+                                         VALUE vstride, VALUE vpad,
+                                         VALUE vout_h, VALUE vout_w)
+{
+    if (!rb_obj_is_kind_of(vx, cSFloat_)) rb_raise(rb_eTypeError, "x must be Numo::SFloat");
+    if (!rb_obj_is_kind_of(vw, cSFloat_)) rb_raise(rb_eTypeError, "w must be Numo::SFloat");
+    check_sfloat_contiguous(vx, "x");
+    check_sfloat_contiguous(vw, "w");
+
+    narray_t *nx, *nw;
+    GetNArray(vx, nx);
+    GetNArray(vw, nw);
+    if (nx->ndim != 4) rb_raise(rb_eArgError, "x must be 4D [N,Cin,H,W]");
+    if (nw->ndim != 4) rb_raise(rb_eArgError, "w must be 4D [Cin,Cout,Kh,Kw]");
+
+    const int stride = NUM2INT(vstride);
+    const int pad    = NUM2INT(vpad);
+    const int OH = NUM2INT(vout_h), OW = NUM2INT(vout_w);
+
+    const int N   = sz_to_int(nx->shape[0], "N");
+    const int Cin = sz_to_int(nx->shape[1], "Cin");
+    const int H   = sz_to_int(nx->shape[2], "H");
+    const int W   = sz_to_int(nx->shape[3], "W");
+    if (sz_to_int(nw->shape[0], "w.Cin") != Cin)
+        rb_raise(rb_eArgError, "channel mismatch: x has %d channels, w expects %d", Cin, (int)nw->shape[0]);
+    const int Cout = sz_to_int(nw->shape[1], "Cout");
+    const int Kh   = sz_to_int(nw->shape[2], "Kh");
+    const int Kw   = sz_to_int(nw->shape[3], "Kw");
+    check_window_params(Kh, Kw, stride, pad);
+    if (OH <= 0 || OW <= 0 ||
+        (OH + 2*pad - Kh) / stride + 1 != H || (OW + 2*pad - Kw) / stride + 1 != W) {
+        rb_raise(rb_eArgError, "output size (%d,%d) is not one a stride-%d convolution maps to (%d,%d)",
+                 OH, OW, stride, H, W);
+    }
+
+    /* In conv2d_backward's terms: the convolution's input is [N, Cout, OH, OW],
+     * its output (here, x) [N, Cin, H, W], with Cin output channels. */
+    const int rows = N * H * W;
+    const int K    = Cout * Kh * Kw;
+
+    VALUE vy = sfloat_new_4d(N, Cout, OH, OW);
+    VALUE vdout2d = sfloat_new_2d(rows, Cin);
+    VALUE vdcol = sfloat_new_2d(rows, K);
+    float *y = (float*)na_get_pointer_for_write(vy);
+    memset(y, 0, sizeof(float) * (size_t)N * Cout * OH * OW);
+
+    conv2d_bwd_args args;
+    memset(&args, 0, sizeof(args));
+    args.x = NULL;
+    args.w = (const float*)na_get_pointer_for_read(vw);
+    args.dout = (const float*)na_get_pointer_for_read(vx);
+    args.dout2d = (float*)na_get_pointer_for_write(vdout2d);
+    args.dcol = (float*)na_get_pointer_for_write(vdcol);
+    args.dx = y;
+    args.N=N; args.C=Cout; args.H=OH; args.W=OW;
+    args.Cout=Cin; args.Kh=Kh; args.Kw=Kw;
+    args.OH=H; args.OW=W;
+    args.rows=rows; args.K=K;
+    args.stride=stride; args.pad=pad;
+    args.want_dx=1;
+
+    RB_GC_GUARD(vdout2d);
+    RB_GC_GUARD(vdcol);
+    rb_thread_call_without_gvl(conv2d_backward_nogvl, &args, RUBY_UBF_IO, NULL);
+    if (args.bad) rb_raise(rb_eRuntimeError, "conv_transpose2d_forward produced NaN/Inf");
+    return vy;
+}
+
+
 /* ---------- Maurograd::Ext.im2col ---------- */
 
 static VALUE mg_im2col(VALUE self, VALUE vx, VALUE vkh, VALUE vkw, VALUE vstride, VALUE vpad)
@@ -1228,6 +1307,8 @@ void Init_maurograd_ext(void)
 
     rb_define_singleton_method(mExt, "conv2d_forward", mg_conv2d_forward, 6);
     rb_define_singleton_method(mExt, "conv2d_backward", mg_conv2d_backward, 9);
+
+    rb_define_singleton_method(mExt, "conv_transpose2d_forward", mg_conv_transpose2d_forward, 6);
 
     rb_define_singleton_method(mExt, "im2col", mg_im2col, 5);
     rb_define_singleton_method(mExt, "col2im", mg_col2im, 6);

@@ -268,6 +268,37 @@ module Maurograd
         )
       end
 
+      # Transposed convolution, w [Cin, Cout, Kh, Kw] (PyTorch's layout): the
+      # gradient of a convolution with respect to its input, computed by the
+      # C extension's col2im path. -> [y [N, Cout, OH, OW], ctx], with
+      # OH = (H - 1) stride - 2 padding + Kh + output_padding.
+      def conv_transpose2d_forward(x, w, b, stride, padding, output_padding)
+        x = contiguous_sfloat(x)
+        w = contiguous_sfloat(w)
+        oh, ow = Ops::ConvTranspose2D.output_size(x.shape, w.shape, stride, padding, output_padding)
+        y = Maurograd::Ext.conv_transpose2d_forward(x, w, stride, padding, oh, ow)
+        y += b.reshape(1, b.size, 1, 1) if b
+        [y, {x: x, w: w, stride: stride, padding: padding}]
+      end
+
+      # -> [dx, dw, db]. A transposed convolution's input gradient is the
+      # convolution of dout with the same weight; its weight gradient is a
+      # convolution's weight gradient with input and output swapped (dout
+      # as the input, x as the output's gradient). When both are wanted,
+      # the im2col of dout computed for dx is reused for dw.
+      def conv_transpose2d_backward(ctx, dout, want_dx:, want_dw:, want_db:)
+        dout = contiguous_sfloat(dout)
+        workspace = {}
+        stride = ctx[:stride]
+        padding = ctx[:padding]
+        dx = (Maurograd::Ext.conv2d_forward(dout, ctx[:w], nil, stride, padding, workspace) if want_dx)
+        dw = if want_dw
+          Maurograd::Ext.conv2d_backward(dout, ctx[:w], ctx[:x], stride, padding, false, true, false, workspace)[1]
+        end
+        db = (dout.sum(axis: [0, 2, 3]) if want_db)
+        [dx, dw, db]
+      end
+
       # Padding cells count as 0; ties go to the first maximum.
       # -> [y [N,C,OH,OW], ctx]
       def maxpool2d_forward(x, kh, kw, stride, padding)

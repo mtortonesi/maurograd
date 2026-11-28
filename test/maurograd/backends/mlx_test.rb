@@ -311,6 +311,14 @@ describe "MLX backend" do
     expect_match(cpu, mlx, tol: 1e-4)
   end
 
+  it "matches CPU for conv_transpose2d, with its gradients" do
+    Maurograd.seed!(31)
+    cpu, mlx = on_both(randn(2, 3, 5, 5), randn(3, 4, 4, 4), randn(4)) do |x, w, b|
+      x.conv_transpose2d(w, b, stride: 2, padding: 1) + x.conv_transpose2d(w, stride: 2, padding: 1, output_padding: 1).slice(2, 0...10).slice(3, 0...10)
+    end
+    expect_match(cpu, mlx, tol: 1e-4)
+  end
+
   it "draws random tensors on the MLX backend, reproducibly" do
     Maurograd.seed!(30)
     n = Maurograd.randn(20_000, backend: :mlx)

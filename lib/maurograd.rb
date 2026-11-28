@@ -50,6 +50,7 @@ module Maurograd
   require_relative "maurograd/ops/power"
   require_relative "maurograd/ops/sum"
   require_relative "maurograd/ops/conv2d"
+  require_relative "maurograd/ops/conv_transpose2d"
   require_relative "maurograd/ops/linear"
   require_relative "maurograd/ops/flatten"
   require_relative "maurograd/ops/relu"
@@ -67,6 +68,7 @@ module Maurograd
   # Layers (high-level modules that own parameters).
   require_relative "maurograd/layers/module"
   require_relative "maurograd/layers/conv2d"
+  require_relative "maurograd/layers/conv_transpose2d"
   require_relative "maurograd/layers/linear"
   require_relative "maurograd/layers/flatten"
   require_relative "maurograd/layers/maxpool2d"

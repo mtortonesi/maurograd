@@ -258,6 +258,25 @@ module Maurograd
         [want_dx ? dx : nil, want_dw ? dw : nil, db]
       end
 
+      # Transposed convolution with w [Cin, Cout, Kh, Kw], through MLX's own
+      # (NHWC, weight [Cout, Kh, Kw, Cin]).
+      def conv_transpose2d_forward(x, w, b, stride, padding, output_padding)
+        y = conv_transpose2d_nchw(x, w, stride, padding, output_padding)
+        y += reshape(b, 1, b.shape[0], 1, 1) if b
+        [y, {x: x, w: w, stride: stride, padding: padding, output_padding: output_padding}]
+      end
+
+      def conv_transpose2d_backward(ctx, dout, want_dx:, want_dw:, want_db:)
+        dx = dw = nil
+        if want_dx || want_dw
+          dx, dw = Lib.vjp([ctx[:x], ctx[:w]], [dout]) do |x, w|
+            [conv_transpose2d_nchw(x, w, ctx[:stride], ctx[:padding], ctx[:output_padding])]
+          end
+        end
+        db = sum(dout, axis: [0, 2, 3]) if want_db
+        [want_dx ? dx : nil, want_dw ? dw : nil, db]
+      end
+
       # Same semantics as the CPU backend: zero padding, and on ties the
       # gradient goes to the first maximum of the window only. (MLX's own
       # vjp of max would split a tied window's gradient equally among the
@@ -377,6 +396,12 @@ module Maurograd
       # --- Helpers ------------------------------------------------------------
 
       # NCHW convolution on top of MLX's channels-last conv2d.
+      def conv_transpose2d_nchw(x, w, stride, padding, output_padding)
+        x_nhwc = transpose(x, 0, 2, 3, 1)
+        w_mlx = transpose(w, 1, 2, 3, 0)
+        transpose(Lib.conv_transpose2d(x_nhwc, w_mlx, stride, padding, output_padding), 0, 3, 1, 2)
+      end
+
       def conv2d_nchw(x, w, stride, padding)
         x_nhwc = transpose(x, 0, 2, 3, 1)
         w_ohwi = transpose(w, 0, 2, 3, 1)
