@@ -46,6 +46,17 @@ describe Maurograd::Ops::Sum do
     expect(x.grad).to be == Numo::SFloat.zeros(2, 3, 4, 5) + w
   end
 
+  it "reduces a vector over its axis to a 0-dim array, so scalars broadcast in backward" do
+    expect(Maurograd::Tensor.new(Numo::SFloat[1, 2, 3]).sum(axis: 0).data).to be_a(Numo::SFloat)
+
+    # A scalar Tensor (such as a logdet) added to a vector: its gradient
+    # is the vector's gradient, summed.
+    scalar = Maurograd::Tensor.new(Numo::SFloat.cast(2.0), requires_grad: true)
+    (Maurograd::Tensor.new(Numo::SFloat[1, 2, 3]) + scalar).sum.backward
+    expect(scalar.grad.shape).to be == []
+    expect(scalar.grad.to_f).to be == 3.0
+  end
+
   it "rejects axes out of range, repeated or not Integers" do
     x = Maurograd::Tensor.new(xd)
     expect { x.sum(axis: 4) }.to raise_exception(ArgumentError)

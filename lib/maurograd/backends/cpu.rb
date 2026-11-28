@@ -129,24 +129,26 @@ module Maurograd
 
       # --- Reductions ---------------------------------------------------------
       #
-      # axis: nil reduces over everything and returns a 0-dim array.
+      # axis: nil reduces over everything and returns a 0-dim array, and so
+      # does reducing every axis of a 1-D array (where Numo returns a Ruby
+      # Float), so backward passes always get arrays.
 
       def sum(x, axis: nil, keepdims: false)
         return ::Numo::SFloat.cast(x.sum) if axis.nil?
 
-        x.sum(axis: axis, keepdims: keepdims)
+        ::Numo::SFloat.cast(x.sum(axis: axis, keepdims: keepdims))
       end
 
       def mean(x, axis: nil, keepdims: false)
         return ::Numo::SFloat.cast(x.mean) if axis.nil?
 
-        x.mean(axis: axis, keepdims: keepdims)
+        ::Numo::SFloat.cast(x.mean(axis: axis, keepdims: keepdims))
       end
 
       def max(x, axis: nil, keepdims: false)
         return ::Numo::SFloat.cast(x.max) if axis.nil?
 
-        x.max(axis: axis, keepdims: keepdims)
+        ::Numo::SFloat.cast(x.max(axis: axis, keepdims: keepdims))
       end
 
       # --- Elementwise math ---------------------------------------------------
