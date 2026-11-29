@@ -68,4 +68,24 @@ describe "Maurograd::Ext argument validation" do
     y_copy = conv.forward(Maurograd::Tensor.new(strided.copy)).data
     expect(y_view).to be == y_copy
   end
+
+  it "reads a contiguous view from its own first element, not its parent's" do
+    # x[3...6, false] is contiguous but starts 3 samples into its parent's
+    # buffer: the kernels used to read the parent's first samples instead.
+    parent = Numo::SFloat.new(6, 2, 5, 5).rand_norm
+    view = parent[3...6, false]
+    expect(view.contiguous?).to be == true
+    layers = [
+      Maurograd::Layers::Conv2D.new(2, 3, 3, padding: 1),
+      Maurograd::Layers::ConvTranspose2D.new(2, 3, 4, stride: 2, padding: 1),
+      Maurograd::Layers::MaxPool2D.new(2),
+      Maurograd::Layers::BatchNorm2D.new(2),
+      Maurograd::Layers::GroupNorm.new(1, 2)
+    ]
+    layers.each do |layer|
+      got = layer.call(Maurograd::Tensor.new(view)).data
+      want = layer.call(Maurograd::Tensor.new(view.copy)).data
+      expect((got - want).abs.max).to be == 0
+    end
+  end
 end

@@ -72,6 +72,15 @@ describe "MLX backend" do
     expect(t.data).to be_a(Maurograd::MLX::Array)
   end
 
+  it "copies a contiguous view from its own first element, not its parent's" do
+    parent = Numo::SFloat.new(6, 3).seq
+    view = parent[2...4, false]
+    expect(view.contiguous?).to be == true
+    expect(Maurograd::Tensor.new(view, backend: :mlx).to_numo).to be == Numo::SFloat[[6, 7, 8], [9, 10, 11]]
+    ints = Numo::Int32.new(6).seq[3...6]
+    expect(Maurograd::MLX.to_numo(Maurograd::MLX.from_numo(ints)).to_a).to be == [3, 4, 5]
+  end
+
   it "refuses to mix CPU and MLX tensors in one op" do
     a = Maurograd::Tensor.new([1.0], backend: :cpu)
     b = Maurograd::Tensor.new([1.0], backend: :mlx)

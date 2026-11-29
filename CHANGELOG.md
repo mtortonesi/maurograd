@@ -46,6 +46,11 @@ version.
 - Backward through a scalar Tensor broadcast against a vector, e.g.
   `vector + tensor.logdet`, failed on the CPU backend: reducing a 1-D
   array over its axis gave a Ruby Float, not an array.
+- A contiguous Numo view that starts inside its parent's buffer, such as
+  `x[100...200, false]`, was read from the parent's first elements: by
+  every C kernel on the CPU (convolutions, pooling, batch and group
+  normalization) and by the conversion of any array to MLX. The kernels
+  now add the view's offset.
 
 ## [0.2.0] - 2026-11-28
 

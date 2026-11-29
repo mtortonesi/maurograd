@@ -2,6 +2,15 @@
 #include "ruby/thread.h"
 #include "numo/narray.h"
 
+/* The first element of a Numo array's data. A view (a slice such as
+ * x[3...6, false]) shares its parent's buffer, which
+ * na_get_pointer_for_read/write return the start of: its own elements
+ * begin na_get_offset bytes in. A contiguous view with an offset passes
+ * the contiguity checks, so without the offset its elements would be read
+ * from the parent's first ones. */
+#define na_data_for_read(v) ((void *)(na_get_pointer_for_read(v) + na_get_offset(v)))
+#define na_data_for_write(v) ((void *)(na_get_pointer_for_write(v) + na_get_offset(v)))
+
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -334,18 +343,18 @@ static VALUE mg_conv2d_forward(VALUE self,
     VALUE vout = sfloat_new_4d(N, Cout, OH, OW);
 
     // Pointers (get them BEFORE releasing GVL)
-    const float *x = (const float*)na_get_pointer_for_read(vx);
-    const float *w = (const float*)na_get_pointer_for_read(vw);
+    const float *x = (const float*)na_data_for_read(vx);
+    const float *w = (const float*)na_data_for_read(vw);
 
     const float *b = NULL;
     if (vbias != Qnil) {
         // Shape already checked above: bias is [Cout].
-        b = (const float*)na_get_pointer_for_read(vbias);
+        b = (const float*)na_data_for_read(vbias);
     }
 
-    float *col  = (float*)na_get_pointer_for_write(vcol);
-    float *out2d = (float*)na_get_pointer_for_write(vout2);
-    float *out  = (float*)na_get_pointer_for_write(vout);
+    float *col  = (float*)na_data_for_write(vcol);
+    float *out2d = (float*)na_data_for_write(vout2);
+    float *out  = (float*)na_data_for_write(vout);
 
     conv2d_fwd_args args;
     args.x = x; args.w = w; args.bias = b;
@@ -609,18 +618,18 @@ static VALUE mg_conv2d_backward(VALUE self, VALUE vx, VALUE vw, VALUE vdout,
 
     if (want_dx) {
         vdx = sfloat_new_4d(N, C, H, W);
-        float *dx = (float*)na_get_pointer_for_write(vdx);
+        float *dx = (float*)na_data_for_write(vdx);
         memset(dx, 0, sizeof(float) * (size_t)N * C * H * W);
     }
     if (want_dw) {
         vdw = sfloat_new_4d(Cout, C, Kh, Kw);
-        float *dwp = (float*)na_get_pointer_for_write(vdw);
+        float *dwp = (float*)na_data_for_write(vdw);
         memset(dwp, 0, sizeof(float) * (size_t)Cout * (size_t)C * (size_t)Kh * (size_t)Kw);
     }
     if (want_db) {
         size_t args[1] = { (size_t)(Cout) };
         vdb = nary_new(cSFloat_, 1, args);
-        float *dbp = (float*)na_get_pointer_for_write(vdb);
+        float *dbp = (float*)na_data_for_write(vdb);
         memset(dbp, 0, sizeof(float) * (size_t)Cout);
     }
 
@@ -630,26 +639,26 @@ static VALUE mg_conv2d_backward(VALUE self, VALUE vx, VALUE vw, VALUE vdout,
 
     if (want_dx || want_dw || want_db) {
         vdout2d = sfloat_new_2d(rows, Cout);
-        float *dout2d = (float*)na_get_pointer_for_write(vdout2d);
+        float *dout2d = (float*)na_data_for_write(vdout2d);
         memset(dout2d, 0, sizeof(float) * (size_t)(rows * Cout));
     }
     if (want_dx) {
         vdcol = sfloat_new_2d(rows, K);
-        float *dcol = (float*)na_get_pointer_for_write(vdcol);
+        float *dcol = (float*)na_data_for_write(vdcol);
         memset(dcol, 0, sizeof(float) * (size_t)(rows * K));
     }
 
     // Get pointers BEFORE releasing GVL
-    const float *x    = (const float*)na_get_pointer_for_read(vx);
-    const float *w    = (const float*)na_get_pointer_for_read(vw);
-    const float *dout = (const float*)na_get_pointer_for_read(vdout);
+    const float *x    = (const float*)na_data_for_read(vx);
+    const float *w    = (const float*)na_data_for_read(vw);
+    const float *dout = (const float*)na_data_for_read(vdout);
 
-    float *dout2d = (vdout2d == Qnil) ? NULL : (float*)na_get_pointer_for_write(vdout2d);
-    float *dcol   = (vdcol   == Qnil) ? NULL : (float*)na_get_pointer_for_write(vdcol);
+    float *dout2d = (vdout2d == Qnil) ? NULL : (float*)na_data_for_write(vdout2d);
+    float *dcol   = (vdcol   == Qnil) ? NULL : (float*)na_data_for_write(vdcol);
 
-    float *dx = (vdx == Qnil) ? NULL : (float*)na_get_pointer_for_write(vdx);
-    float *dw = (vdw == Qnil) ? NULL : (float*)na_get_pointer_for_write(vdw);
-    float *db = (vdb == Qnil) ? NULL : (float*)na_get_pointer_for_write(vdb);
+    float *dx = (vdx == Qnil) ? NULL : (float*)na_data_for_write(vdx);
+    float *dw = (vdw == Qnil) ? NULL : (float*)na_data_for_write(vdw);
+    float *db = (vdb == Qnil) ? NULL : (float*)na_data_for_write(vdb);
 
     VALUE ws_col = rb_hash_aref(workspace, sym_col);
 
@@ -683,10 +692,10 @@ static VALUE mg_conv2d_backward(VALUE self, VALUE vx, VALUE vw, VALUE vdout,
     if (vcol != Qnil) {
         if (have_col) {
             /* We take col from workspace, so we need the read pointer */
-            col = (float*)na_get_pointer_for_read(vcol);
+            col = (float*)na_data_for_read(vcol);
         } else {
             /* We have to calculate col with im2col */
-            col = (float*)na_get_pointer_for_write(vcol);
+            col = (float*)na_data_for_write(vcol);
         }
     }
 
@@ -801,16 +810,16 @@ static VALUE mg_conv_transpose2d_forward(VALUE self, VALUE vx, VALUE vw,
     VALUE vy = sfloat_new_4d(N, Cout, OH, OW);
     VALUE vdout2d = sfloat_new_2d(rows, Cin);
     VALUE vdcol = sfloat_new_2d(rows, K);
-    float *y = (float*)na_get_pointer_for_write(vy);
+    float *y = (float*)na_data_for_write(vy);
     memset(y, 0, sizeof(float) * (size_t)N * Cout * OH * OW);
 
     conv2d_bwd_args args;
     memset(&args, 0, sizeof(args));
     args.x = NULL;
-    args.w = (const float*)na_get_pointer_for_read(vw);
-    args.dout = (const float*)na_get_pointer_for_read(vx);
-    args.dout2d = (float*)na_get_pointer_for_write(vdout2d);
-    args.dcol = (float*)na_get_pointer_for_write(vdcol);
+    args.w = (const float*)na_data_for_read(vw);
+    args.dout = (const float*)na_data_for_read(vx);
+    args.dout2d = (float*)na_data_for_write(vdout2d);
+    args.dcol = (float*)na_data_for_write(vdcol);
     args.dx = y;
     args.N=N; args.C=Cout; args.H=OH; args.W=OW;
     args.Cout=Cin; args.Kh=Kh; args.Kw=Kw;
@@ -856,8 +865,8 @@ static VALUE mg_im2col(VALUE self, VALUE vx, VALUE vkh, VALUE vkw, VALUE vstride
     size_t out_shape[2] = { (size_t)rows, (size_t)cols };
     VALUE vout = nary_new(cSFloat_, 2, out_shape);
 
-    float *x   = (float*)na_get_pointer_for_read(vx);
-    float *out = (float*)na_get_pointer_for_write(vout);
+    float *x   = (float*)na_data_for_read(vx);
+    float *out = (float*)na_data_for_write(vout);
 
     im2col_f32(x, out, N, C, H, W, kh, kw, stride, pad, OH, OW);
 
@@ -914,8 +923,8 @@ static VALUE mg_col2im(VALUE self,
     size_t out_shape[4] = { (size_t)N, (size_t)C, (size_t)H, (size_t)W };
     VALUE vdx = nary_new(cSFloat_, 4, out_shape);
 
-    float *dx   = (float*)na_get_pointer_for_write(vdx);
-    float *dcol = (float*)na_get_pointer_for_read(vdcol);
+    float *dx   = (float*)na_data_for_write(vdx);
+    float *dcol = (float*)na_data_for_read(vdcol);
 
     col2im_f32(dcol, dx, N, C, H, W, Kh, Kw, stride, pad, OH, OW);
 
@@ -973,9 +982,9 @@ static VALUE mg_maxpool2d_forward(VALUE self, VALUE vx, VALUE vkh, VALUE vkw, VA
     VALUE vy = nary_new(cSFloat_, 4, oshape);
     VALUE vidx = nary_new(cInt32_, 4, oshape);
 
-    const float *x = (const float*)na_get_pointer_for_read(vx);
-    float *y = (float*)na_get_pointer_for_write(vy);
-    int32_t *idx = (int32_t*)na_get_pointer_for_write(vidx);
+    const float *x = (const float*)na_data_for_read(vx);
+    float *y = (float*)na_data_for_write(vy);
+    int32_t *idx = (int32_t*)na_data_for_write(vidx);
 
     size_t o = 0;
     for (int nc = 0; nc < N * C; nc++) {
@@ -1035,11 +1044,11 @@ static VALUE mg_maxpool2d_backward(VALUE self, VALUE vdout, VALUE vidx, VALUE vi
     }
 
     VALUE vdx = nary_new(cSFloat_, 4, xshape);
-    float *dx = (float*)na_get_pointer_for_write(vdx);
+    float *dx = (float*)na_data_for_write(vdx);
     memset(dx, 0, sizeof(float) * xsize);
 
-    const float *dout = (const float*)na_get_pointer_for_read(vdout);
-    const int32_t *idx = (const int32_t*)na_get_pointer_for_read(vidx);
+    const float *dout = (const float*)na_data_for_read(vdout);
+    const int32_t *idx = (const int32_t*)na_data_for_read(vidx);
 
     for (size_t o = 0; o < nd->size; o++) {
         const int32_t i = idx[o];
@@ -1071,8 +1080,8 @@ static VALUE mg_relu_forward(VALUE self, VALUE vx)
     GetNArray(vx, nx);
 
     VALUE vy = sfloat_new_like(vx);
-    const float *restrict x = (const float*)na_get_pointer_for_read(vx);
-    float *restrict y = (float*)na_get_pointer_for_write(vy);
+    const float *restrict x = (const float*)na_data_for_read(vx);
+    float *restrict y = (float*)na_data_for_write(vy);
     for (size_t i = 0; i < nx->size; i++) y[i] = x[i] > 0.0f ? x[i] : 0.0f;
 
     RB_GC_GUARD(vx);
@@ -1090,9 +1099,9 @@ static VALUE mg_relu_backward(VALUE self, VALUE vdy, VALUE vy)
     if (nd->size != ny->size) rb_raise(rb_eArgError, "dy/y size mismatch");
 
     VALUE vdx = sfloat_new_like(vdy);
-    const float *restrict dy = (const float*)na_get_pointer_for_read(vdy);
-    const float *restrict y = (const float*)na_get_pointer_for_read(vy);
-    float *restrict dx = (float*)na_get_pointer_for_write(vdx);
+    const float *restrict dy = (const float*)na_data_for_read(vdy);
+    const float *restrict y = (const float*)na_data_for_read(vy);
+    float *restrict dx = (float*)na_data_for_write(vdx);
     /* Load both operands unconditionally: written as `y > 0 ? dy[i] : 0`,
      * the compiler may not read dy[i] speculatively, so it emits a real
      * branch, which the CPU mispredicts ~50% of the time on activations
@@ -1117,7 +1126,7 @@ static const float* channel_vec_or_null(VALUE v, int C, const char *name)
     narray_t *na;
     GetNArray(v, na);
     if ((int)na->size != C) rb_raise(rb_eArgError, "%s must have %d elements", name, C);
-    return (const float*)na_get_pointer_for_read(v);
+    return (const float*)na_data_for_read(v);
 }
 
 /*
@@ -1156,12 +1165,12 @@ static VALUE mg_batchnorm2d_forward(VALUE self, VALUE vx, VALUE vmean, VALUE vva
     VALUE vvar_out = nary_new(cSFloat_, 1, cshape);
     VALUE vinv_out = nary_new(cSFloat_, 1, cshape);
 
-    const float *x = (const float*)na_get_pointer_for_read(vx);
-    float *y = (float*)na_get_pointer_for_write(vy);
-    float *xhat = (float*)na_get_pointer_for_write(vxhat);
-    float *mean_out = (float*)na_get_pointer_for_write(vmean_out);
-    float *var_out = (float*)na_get_pointer_for_write(vvar_out);
-    float *inv_out = (float*)na_get_pointer_for_write(vinv_out);
+    const float *x = (const float*)na_data_for_read(vx);
+    float *y = (float*)na_data_for_write(vy);
+    float *xhat = (float*)na_data_for_write(vxhat);
+    float *mean_out = (float*)na_data_for_write(vmean_out);
+    float *var_out = (float*)na_data_for_write(vvar_out);
+    float *inv_out = (float*)na_data_for_write(vinv_out);
 
     for (int c = 0; c < C; c++) {
         double mu, var;
@@ -1250,11 +1259,11 @@ static VALUE mg_batchnorm2d_backward(VALUE self, VALUE vdout, VALUE vxhat, VALUE
     VALUE vdgamma = nary_new(cSFloat_, 1, cshape);
     VALUE vdbeta = nary_new(cSFloat_, 1, cshape);
 
-    const float *dout = (const float*)na_get_pointer_for_read(vdout);
-    const float *xhat = (const float*)na_get_pointer_for_read(vxhat);
-    float *dx = (float*)na_get_pointer_for_write(vdx);
-    float *dgamma = (float*)na_get_pointer_for_write(vdgamma);
-    float *dbeta = (float*)na_get_pointer_for_write(vdbeta);
+    const float *dout = (const float*)na_data_for_read(vdout);
+    const float *xhat = (const float*)na_data_for_read(vxhat);
+    float *dx = (float*)na_data_for_write(vdx);
+    float *dgamma = (float*)na_data_for_write(vdgamma);
+    float *dbeta = (float*)na_data_for_write(vdbeta);
 
     for (int c = 0; c < C; c++) {
         double sum_d = 0.0, sum_dx = 0.0;
@@ -1331,10 +1340,10 @@ static VALUE mg_group_norm_forward(VALUE self, VALUE vx, VALUE vgamma, VALUE vbe
     VALUE vxhat = sfloat_new_like(vx);
     VALUE vinv = nary_new(cSFloat_, 1, rshape);
 
-    const float *x = (const float*)na_get_pointer_for_read(vx);
-    float *y = (float*)na_get_pointer_for_write(vy);
-    float *xhat = (float*)na_get_pointer_for_write(vxhat);
-    float *inv_out = (float*)na_get_pointer_for_write(vinv);
+    const float *x = (const float*)na_data_for_read(vx);
+    float *y = (float*)na_data_for_write(vy);
+    float *xhat = (float*)na_data_for_write(vxhat);
+    float *inv_out = (float*)na_data_for_write(vinv);
 
     for (size_t r = 0; r < (size_t)N * G; r++) {
         const size_t off = r * K;
@@ -1403,10 +1412,10 @@ static VALUE mg_group_norm_backward(VALUE self, VALUE vdout, VALUE vxhat, VALUE 
     VALUE vdgamma = gamma ? nary_new(cSFloat_, 1, cshape) : Qnil;
     VALUE vdbeta = gamma ? nary_new(cSFloat_, 1, cshape) : Qnil;
 
-    const float *dout = (const float*)na_get_pointer_for_read(vdout);
-    const float *xhat = (const float*)na_get_pointer_for_read(vxhat);
-    const float *inv = (const float*)na_get_pointer_for_read(vinv);
-    float *dx = (float*)na_get_pointer_for_write(vdx);
+    const float *dout = (const float*)na_data_for_read(vdout);
+    const float *xhat = (const float*)na_data_for_read(vxhat);
+    const float *inv = (const float*)na_data_for_read(vinv);
+    float *dx = (float*)na_data_for_write(vdx);
     double *acc_g = gamma ? (double*)xcalloc((size_t)C, sizeof(double)) : NULL;
     double *acc_b = gamma ? (double*)xcalloc((size_t)C, sizeof(double)) : NULL;
 
@@ -1438,8 +1447,8 @@ static VALUE mg_group_norm_backward(VALUE self, VALUE vdout, VALUE vxhat, VALUE 
     }
 
     if (gamma) {
-        float *dgamma = (float*)na_get_pointer_for_write(vdgamma);
-        float *dbeta = (float*)na_get_pointer_for_write(vdbeta);
+        float *dgamma = (float*)na_data_for_write(vdgamma);
+        float *dbeta = (float*)na_data_for_write(vdbeta);
         for (int c = 0; c < C; c++) { dgamma[c] = (float)acc_g[c]; dbeta[c] = (float)acc_b[c]; }
         xfree(acc_g);
         xfree(acc_b);

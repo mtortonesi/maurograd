@@ -20,6 +20,15 @@
  */
 #include "ruby.h"
 #include "numo/narray.h"
+
+/* The first element of a Numo array's data. A view (a slice such as
+ * x[3...6, false]) shares its parent's buffer, which
+ * na_get_pointer_for_read/write return the start of: its own elements
+ * begin na_get_offset bytes in. A contiguous view with an offset passes
+ * the contiguity checks, so without the offset its elements would be read
+ * from the parent's first ones. */
+#define na_data_for_read(v) ((void *)(na_get_pointer_for_read(v) + na_get_offset(v)))
+#define na_data_for_write(v) ((void *)(na_get_pointer_for_write(v) + na_get_offset(v)))
 #include "mlx/c/mlx.h"
 
 #include <stdio.h>
@@ -236,7 +245,7 @@ static VALUE mlx_from_numo(VALUE self, VALUE vna)
     if (na->ndim > 16) rb_raise(rb_eArgError, "too many dimensions");
     for (int i = 0; i < na->ndim; i++) shape[i] = (int)na->shape[i];
 
-    const void *ptr = na_get_pointer_for_read(vna);
+    const void *ptr = na_data_for_read(vna);
     /* mlx_array_new_data copies the buffer, so the Numo array can go away. */
     mlx_array a = mlx_array_new_data(ptr, shape, na->ndim, dt);
     RB_GC_GUARD(vna);
@@ -271,7 +280,7 @@ static VALUE mlx_to_numo(VALUE self, VALUE va)
 
     VALUE out = nary_new(dt == MLX_FLOAT32 ? cSFloat : cInt32, (int)nd, shape);
     size_t n = mlx_array_size(c);
-    void *dst = na_get_pointer_for_write(out);
+    void *dst = na_data_for_write(out);
     const void *src = (dt == MLX_FLOAT32) ? (const void *)mlx_array_data_float32(c)
                                           : (const void *)mlx_array_data_int32(c);
     if (n && !src) rb_raise(eMLXError, "could not read array data");
