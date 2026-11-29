@@ -30,7 +30,7 @@ jobs:
       BUNDLE_WITHOUT: bench:examples
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # macOS needs nothing extra: the extension links Apple's Accelerate.
       - name: Install OpenBLAS and LAPACKE (Linux)
@@ -83,7 +83,7 @@ jobs:
       BUNDLE_WITHOUT: bench:examples
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install OpenBLAS and LAPACKE (Linux)
         if: runner.os == 'Linux'
@@ -122,7 +122,7 @@ jobs:
       BUNDLE_WITHOUT: bench:examples
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install mlx-c
         env:
