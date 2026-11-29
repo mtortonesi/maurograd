@@ -33,11 +33,11 @@ jobs:
       - uses: actions/checkout@v4
 
       # macOS needs nothing extra: the extension links Apple's Accelerate.
-      - name: Install OpenBLAS (Linux)
+      - name: Install OpenBLAS and LAPACKE (Linux)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libopenblas-dev
+          sudo apt-get install -y libopenblas-dev liblapacke-dev
 
       # bin/build_ext then builds ext/maurograd_mlx too.
       - name: Install mlx-c
@@ -53,7 +53,10 @@ jobs:
           # Bump to discard cached bundles. 2: the macOS cache held a
           # numo-linalg-alt built against Homebrew's libgfortran, from when
           # this workflow installed Homebrew's openblas (which pulls in gcc).
-          cache-version: 2
+          # 3: the Linux cache held a numo-linalg-alt without LAPACKE, from
+          # before liblapacke-dev was installed (Maurograd.solve then failed
+          # with "undefined symbol: LAPACKE_sgesv").
+          cache-version: 3
 
       - name: Lint
         if: matrix.lint
@@ -82,11 +85,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install OpenBLAS (Linux)
+      - name: Install OpenBLAS and LAPACKE (Linux)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libopenblas-dev
+          sudo apt-get install -y libopenblas-dev liblapacke-dev
 
       - uses: ruby/setup-ruby@v1
         with:
@@ -95,7 +98,10 @@ jobs:
           # Bump to discard cached bundles. 2: the macOS cache held a
           # numo-linalg-alt built against Homebrew's libgfortran, from when
           # this workflow installed Homebrew's openblas (which pulls in gcc).
-          cache-version: 2
+          # 3: the Linux cache held a numo-linalg-alt without LAPACKE, from
+          # before liblapacke-dev was installed (Maurograd.solve then failed
+          # with "undefined symbol: LAPACKE_sgesv").
+          cache-version: 3
 
       - name: Build the gems
         run: bundle exec bake package
@@ -130,7 +136,10 @@ jobs:
           # Bump to discard cached bundles. 2: the macOS cache held a
           # numo-linalg-alt built against Homebrew's libgfortran, from when
           # this workflow installed Homebrew's openblas (which pulls in gcc).
-          cache-version: 2
+          # 3: the Linux cache held a numo-linalg-alt without LAPACKE, from
+          # before liblapacke-dev was installed (Maurograd.solve then failed
+          # with "undefined symbol: LAPACKE_sgesv").
+          cache-version: 3
 
       - name: Build the gems
         run: bundle exec bake package

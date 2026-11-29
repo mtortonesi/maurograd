@@ -45,6 +45,11 @@ version.
 
 ### Fixed
 
+- On Linux, `Maurograd.solve` and `Tensor#logdet` died with "undefined
+  symbol: LAPACKE_sgesv" where numo-linalg-alt had been built without
+  LAPACKE: Debian's and Ubuntu's OpenBLAS doesn't include it. The
+  installation notes and CI now install liblapacke-dev, and the
+  installed-gem smoke test solves a linear system.
 - Backward through a scalar Tensor broadcast against a vector, e.g.
   `vector + tensor.logdet`, failed on the CPU backend: reducing a 1-D
   array over its axis gave a Ruby Float, not an array.

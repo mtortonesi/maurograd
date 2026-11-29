@@ -1,6 +1,7 @@
 # Smoke test for the *installed* gems, run by CI after building and
 # installing them (and runnable by hand): loads Maurograd outside the repo,
-# checks it really came from an installed gem, and trains one step.
+# checks it really came from an installed gem, trains a few steps, and
+# solves a linear system (through LAPACK on the CPU).
 #
 #   ruby script/smoke_installed_gem.rb        # maurograd, CPU backend
 #   ruby script/smoke_installed_gem.rb mlx    # maurograd-mlx, MLX backend
@@ -36,6 +37,13 @@ losses = Array.new(5) do
 end
 
 abort "loss did not decrease: #{losses.inspect}" unless losses.last < losses.first
+
+# Through LAPACK (numo-linalg-alt's LAPACKE on the CPU): an install whose
+# LAPACKE is missing loads fine and dies here, at the first call.
+a = Maurograd::Tensor.new(Numo::SFloat[[2, 1], [1, 3]], requires_grad: true)
+solution = Maurograd.solve(a, Maurograd::Tensor.new(Numo::SFloat[[3], [4]])).to_numo.to_a.flatten
+abort "solve gave #{solution.inspect}, not [1, 1]" unless solution.all? { |v| (v - 1).abs < 1e-5 }
+abort "logdet gave #{a.logdet.item}, not log 5" unless (a.logdet.item - Math.log(5)).abs < 1e-5
 
 puts "maurograd #{Maurograd::VERSION} (#{loaded_from}) on #{backend}: " \
   "loss #{losses.first.round(4)} -> #{losses.last.round(4)}"

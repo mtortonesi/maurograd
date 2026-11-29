@@ -34,8 +34,13 @@ BLAS library:
 
 - **macOS**: the Xcode command line tools (`xcode-select --install`). The
   extension uses Apple's Accelerate framework, so nothing else is needed.
-- **Linux**: a compiler and the OpenBLAS headers, e.g. on Debian/Ubuntu
-  `sudo apt-get install build-essential libopenblas-dev`.
+- **Linux**: a compiler, the OpenBLAS headers and LAPACKE (the C
+  interface to LAPACK, which numo-linalg-alt needs for `Maurograd.solve`
+  and `Tensor#logdet`), e.g. on Debian/Ubuntu
+  `sudo apt-get install build-essential libopenblas-dev liblapacke-dev`.
+  Debian's and Ubuntu's OpenBLAS doesn't include LAPACKE: without
+  liblapacke-dev, numo-linalg-alt tries to download and build its own
+  OpenBLAS.
 
 There is no pure-Ruby fallback: if the extension can't be built, Maurograd
 can't be loaded.
