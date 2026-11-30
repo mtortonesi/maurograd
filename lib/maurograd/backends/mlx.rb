@@ -57,20 +57,33 @@ module Maurograd
     #   from the CPU backend's even with the same seed (weight init does
     #   not: layers initialize weights on the host, with Numo).
     module MLX
+      # The maurograd_mlx extension's bindings to mlx-c.
       Lib = Maurograd::MLX
 
       module_function
 
+      # The backend's name.
+      #
+      # @return [Symbol] :mlx
       def name
         :mlx
       end
 
       # --- Conversion ---------------------------------------------------------
 
+      # Whether x is a native array of this backend.
+      #
+      # @param x [Object]
+      # @return [Boolean]
       def native?(x)
         x.is_a?(Lib::Array)
       end
 
+      # Converts host data into a native array: integer Numo arrays become
+      # int32 ones (class labels), everything else float32.
+      #
+      # @param x [Numeric, Array, Numo::NArray]
+      # @return [native array]
       def from(x)
         return x if native?(x)
 
@@ -79,21 +92,25 @@ module Maurograd
         Lib.from_numo(x.contiguous? ? x : x.copy)
       end
 
+      # (see CPU.to_numo)
       def to_numo(x)
         Lib.to_numo(x)
       end
 
+      # (see CPU.item)
       def item(x)
         raise ArgumentError, "item needs a one-element array, got shape #{x.shape.inspect}" unless x.size == 1
 
         to_numo(x).to_a.flatten.first.to_f
       end
 
+      # (see CPU.eval)
       # Forces the computation of the given arrays (nils are ignored).
       def eval(arrays)
         Lib.eval(arrays)
       end
 
+      # (see CPU.eval_async)
       # Schedules the given arrays for computation, without waiting.
       def eval_async(arrays)
         Lib.async_eval(arrays)
@@ -101,40 +118,49 @@ module Maurograd
 
       # --- Creation and randomness --------------------------------------------
 
+      # (see CPU.zeros)
       def zeros(shape)
         Lib.zeros(shape)
       end
 
+      # (see CPU.ones)
       def ones(shape)
         Lib.ones(shape)
       end
 
+      # (see CPU.bernoulli)
       def bernoulli(shape, keep_prob)
         Lib.bernoulli(shape, keep_prob)
       end
 
+      # (see CPU.seed)
       def seed(n)
         Lib.seed(n)
       end
 
+      # (see CPU.normal)
       def normal(shape)
         Lib.normal(shape)
       end
 
+      # (see CPU.uniform)
       def uniform(shape)
         Lib.uniform(shape)
       end
 
       # --- Shape --------------------------------------------------------------
 
+      # (see CPU.reshape)
       def reshape(x, *shape)
         Lib.reshape(x, shape)
       end
 
+      # (see CPU.transpose)
       def transpose(x, *axes)
         Lib.transpose(x, axes)
       end
 
+      # (see CPU.slice)
       def slice(x, axis, start, stop)
         first = Array.new(x.shape.length, 0)
         last = x.shape.dup
@@ -143,62 +169,76 @@ module Maurograd
         Lib.slice(x, first, last, Array.new(x.shape.length, 1))
       end
 
+      # (see CPU.pad)
       def pad(x, axis, before, after)
         Lib.pad(x, [axis], [before], [after], 0.0)
       end
 
+      # (see CPU.concat)
       def concat(arrays, axis)
         Lib.concatenate(arrays, axis)
       end
 
       # --- Reductions ---------------------------------------------------------
 
+      # (see CPU.sum)
       def sum(x, axis: nil, keepdims: false)
         Lib.sum(x, axis, keepdims)
       end
 
+      # (see CPU.mean)
       def mean(x, axis: nil, keepdims: false)
         Lib.mean(x, axis, keepdims)
       end
 
+      # (see CPU.max)
       def max(x, axis: nil, keepdims: false)
         Lib.max(x, axis, keepdims)
       end
 
       # --- Elementwise math ---------------------------------------------------
 
+      # (see CPU.exp)
       def exp(x)
         Lib.exp(x)
       end
 
+      # (see CPU.log)
       def log(x)
         Lib.log(x)
       end
 
+      # (see CPU.sqrt)
       def sqrt(x)
         Lib.sqrt(x)
       end
 
+      # (see CPU.log1p)
       def log1p(x)
         Lib.log1p(x)
       end
 
+      # (see CPU.abs)
       def abs(x)
         Lib.abs(x)
       end
 
+      # (see CPU.maximum)
       def maximum(a, b)
         Lib.maximum(a, b)
       end
 
+      # (see CPU.minimum)
       def minimum(a, b)
         Lib.minimum(a, b)
       end
 
+      # (see CPU.greater)
       def greater(a, b)
         Lib.greater(a, b)
       end
 
+      # (see CPU.greater_equal)
       def greater_equal(a, b)
         Lib.greater_equal(a, b)
       end
@@ -209,26 +249,31 @@ module Maurograd
 
       # --- Linear algebra -----------------------------------------------------
 
+      # (see CPU.matmul)
       def matmul(a, b)
         Lib.matmul(a, b)
       end
 
+      # (see CPU.solve)
       # Linear algebra: MLX runs it on the CPU (LAPACK) even when the
       # device is the GPU; the results are used by GPU ops without a copy.
       def solve(a, b)
         Lib.solve(a, b)
       end
 
+      # (see CPU.inv)
       def inv(a)
         Lib.inv(a)
       end
 
+      # (see CPU.logdet)
       def logdet(a)
         Lib.logdet(a)
       end
 
       # --- Losses support -----------------------------------------------------
 
+      # (see CPU.one_hot)
       def one_hot(indices, num_classes)
         # Range check on the host: MLX can't raise from inside a kernel.
         idx = to_numo(indices)
@@ -241,12 +286,14 @@ module Maurograd
 
       # --- Fused NN kernels ---------------------------------------------------
 
+      # (see CPU.conv2d_forward)
       def conv2d_forward(x, w, b, stride, padding)
         y = conv2d_nchw(x, w, stride, padding)
         y += reshape(b, 1, b.shape[0], 1, 1) if b
         [y, {x: x, w: w, stride: stride, padding: padding}]
       end
 
+      # (see CPU.conv2d_backward)
       def conv2d_backward(ctx, dout, want_dx:, want_dw:, want_db:)
         dx = dw = db = nil
         if want_dx || want_dw
@@ -258,6 +305,7 @@ module Maurograd
         [want_dx ? dx : nil, want_dw ? dw : nil, db]
       end
 
+      # (see CPU.conv_transpose2d_forward)
       # Transposed convolution with w [Cin, Cout, Kh, Kw], through MLX's own
       # (NHWC, weight [Cout, Kh, Kw, Cin]).
       def conv_transpose2d_forward(x, w, b, stride, padding, output_padding)
@@ -266,6 +314,7 @@ module Maurograd
         [y, {x: x, w: w, stride: stride, padding: padding, output_padding: output_padding}]
       end
 
+      # (see CPU.conv_transpose2d_backward)
       def conv_transpose2d_backward(ctx, dout, want_dx:, want_dw:, want_db:)
         dx = dw = nil
         if want_dx || want_dw
@@ -277,6 +326,7 @@ module Maurograd
         [want_dx ? dx : nil, want_dw ? dw : nil, db]
       end
 
+      # (see CPU.maxpool2d_forward)
       # Same semantics as the CPU backend: zero padding, and on ties the
       # gradient goes to the first maximum of the window only. (MLX's own
       # vjp of max would split a tied window's gradient equally among the
@@ -301,6 +351,7 @@ module Maurograd
         [reshape(y, *y.shape[1..]), {x: x, windows: windows, max: y, kh: kh, kw: kw, stride: stride, padding: padding}]
       end
 
+      # (see CPU.maxpool2d_backward)
       def maxpool2d_backward(ctx, dout)
         k = ctx[:kh] * ctx[:kw]
 
@@ -334,25 +385,38 @@ module Maurograd
       # their max keeps exactly that one. This avoids MLX's argmax, which
       # was ~100x slower than max on these shapes (39 ms vs 0.4 ms for a
       # [512, 6, 14, 14, 4] tensor on an M5).
+      #
+      # @param windows [native array]
+      # @param max [native array] their maximum along axis, keepdims
+      # @param offsets [native array] 0...K along axis, shaped to broadcast
+      # @param axis [Integer] the window offsets' axis
+      # @return [native array] float32, of the windows' shape
       def first_max_mask(windows, max, offsets, axis)
         k = offsets.size
         weights = Lib.equal(windows, max) * (k - offsets)
         Lib.equal(weights, Lib.max(weights, [axis], true))
       end
 
+      # Whether the pooling windows tile the input exactly: no padding, a
+      # stride equal to the kernel, and sizes divisible by it.
+      #
+      # @return [Boolean]
       def tiling_pool?(h, w, kh, kw, stride, padding)
         padding.zero? && stride == kh && stride == kw && (h % kh).zero? && (w % kw).zero?
       end
 
+      # (see CPU.relu_forward)
       def relu_forward(x)
         y = Lib.maximum(x, 0.0)
         [y, y]
       end
 
+      # (see CPU.relu_backward)
       def relu_backward(ctx, dout)
         dout * Lib.greater(ctx, 0.0)
       end
 
+      # (see CPU.group_norm_forward)
       # The same math as the CPU kernel, on [N, groups, K] views.
       def group_norm_forward(x, gamma, beta, groups, eps)
         n, c = x.shape
@@ -367,6 +431,7 @@ module Maurograd
         [y, {x_hat: x_hat, inv_std: inv_std, gamma: gamma, groups: groups}]
       end
 
+      # (see CPU.group_norm_backward)
       def group_norm_backward(ctx, dout)
         x_hat = ctx[:x_hat]
         shape = dout.shape
@@ -387,6 +452,7 @@ module Maurograd
         [reshape(dx, *shape), dgamma, dbeta]
       end
 
+      # (see CPU.batchnorm2d_forward)
       def batchnorm2d_forward(x, mean, var, gamma, beta, eps)
         c = x.shape[1]
         axes = [0, 2, 3]
@@ -407,6 +473,7 @@ module Maurograd
         [y, {x_hat: x_hat, inv_std: inv_std, gamma: g}, reshape(mu, c), reshape(var4, c)]
       end
 
+      # (see CPU.batchnorm2d_backward)
       # Same compact formulas as the CPU kernel (see Ops::BatchNorm2D).
       def batchnorm2d_backward(ctx, dout, training:)
         x_hat = ctx[:x_hat]
@@ -429,13 +496,27 @@ module Maurograd
 
       # --- Helpers ------------------------------------------------------------
 
-      # NCHW convolution on top of MLX's channels-last conv2d.
+      # NCHW transposed convolution on top of MLX's channels-last one.
+      #
+      # @param x [native array] [N, Cin, H, W]
+      # @param w [native array] [Cin, Cout, Kh, Kw]
+      # @param stride [Integer]
+      # @param padding [Integer]
+      # @param output_padding [Integer]
+      # @return [native array] [N, Cout, OH, OW]
       def conv_transpose2d_nchw(x, w, stride, padding, output_padding)
         x_nhwc = transpose(x, 0, 2, 3, 1)
         w_mlx = transpose(w, 1, 2, 3, 0)
         transpose(Lib.conv_transpose2d(x_nhwc, w_mlx, stride, padding, output_padding), 0, 3, 1, 2)
       end
 
+      # NCHW convolution on top of MLX's channels-last conv2d.
+      #
+      # @param x [native array] [N, C, H, W]
+      # @param w [native array] [Cout, C, KH, KW]
+      # @param stride [Integer]
+      # @param padding [Integer]
+      # @return [native array] [N, Cout, OH, OW]
       def conv2d_nchw(x, w, stride, padding)
         x_nhwc = transpose(x, 0, 2, 3, 1)
         w_ohwi = transpose(w, 0, 2, 3, 1)
@@ -446,6 +527,13 @@ module Maurograd
       # offset, stacked into [K, N, C, OH, OW]: slice k holds, for every output
       # position, the element at offset k of its window. Max pooling is their
       # elementwise max.
+      #
+      # @param x [native array] [N, C, H, W]
+      # @param kh [Integer]
+      # @param kw [Integer]
+      # @param stride [Integer]
+      # @param padding [Integer]
+      # @return [native array] [K, N, C, OH, OW]
       def pool_windows(x, kh, kw, stride, padding)
         n, c, h, w = x.shape
         if padding.positive?
@@ -469,6 +557,10 @@ module Maurograd
         Lib.stack(windows)
       end
 
+      # Whether x is an integer Numo array.
+      #
+      # @param x [Numo::NArray]
+      # @return [Boolean]
       def integer_type?(x)
         x.is_a?(::Numo::Int8) || x.is_a?(::Numo::Int16) || x.is_a?(::Numo::Int32) || x.is_a?(::Numo::Int64) ||
           x.is_a?(::Numo::UInt8) || x.is_a?(::Numo::UInt16) || x.is_a?(::Numo::UInt32) || x.is_a?(::Numo::UInt64)

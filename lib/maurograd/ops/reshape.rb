@@ -25,6 +25,12 @@ module Maurograd
     #
     # Flatten is the special case [N, ...] -> [N, -1].
     class Reshape
+      # The same elements in a new shape (Tensor#reshape).
+      #
+      # @param input [Tensor]
+      # @param shape [Array<Integer>] with as many elements as the input; one dimension may be -1
+      # @return [Tensor] of the resolved shape
+      # @raise [ArgumentError] if the shape can't hold the input's elements
       def self.apply(input, shape)
         new(input, shape).forward
       end
@@ -33,6 +39,11 @@ module Maurograd
       # the dimensions and replaces a -1 with the size it must have. Returns
       # the concrete shape. The backends get only concrete shapes, since
       # Numo doesn't accept -1 (it spells it nil or true) and MLX does.
+      #
+      # @param shape [Array<Integer>] non-negative dimensions, and at most one -1
+      # @param size [Integer] the number of elements
+      # @return [Array<Integer>] the concrete shape
+      # @raise [ArgumentError] for invalid dimensions or a shape that doesn't hold size elements
       def self.resolve_shape(shape, size)
         unless shape.all? { |d| d.is_a?(Integer) && (d >= 0 || d == -1) }
           raise ArgumentError, "reshape dimensions must be non-negative Integers or a single -1, got #{shape.inspect}"
@@ -62,6 +73,7 @@ module Maurograd
         @shape = self.class.resolve_shape(shape, input.size)
       end
 
+      # (see Maurograd::Ops::Add#forward)
       def forward
         input = @inputs.first
         # Both backends read strided views (e.g. the output of permute) in
@@ -74,6 +86,7 @@ module Maurograd
         out
       end
 
+      # (see Maurograd::Ops::Add#backward)
       def backward(grad_output)
         input = @inputs.first
         return unless input.requires_grad

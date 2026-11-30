@@ -16,6 +16,12 @@ module Maurograd
     #   Concat is Slice in reverse: each input's gradient is its own range
     #   of dy along `axis`, cut out at the offset where it was placed.
     class Concat
+      # The tensors joined along axis (Maurograd.concat).
+      #
+      # @param tensors [Array<Tensor>] of the same shape except along axis
+      # @param axis [Integer] negative axes count from the end
+      # @return [Tensor] with the sum of their sizes along axis
+      # @raise [ArgumentError] for an empty list, non-Tensors, or mismatched shapes
       def self.apply(tensors, axis: 0)
         new(tensors, axis: axis).forward
       end
@@ -38,6 +44,7 @@ module Maurograd
         end
       end
 
+      # (see Maurograd::Ops::Add#forward)
       def forward
         backend = Ops.backend_of(*@inputs)
         y = backend.concat(@inputs.map(&:data), @axis)
@@ -48,6 +55,7 @@ module Maurograd
         out
       end
 
+      # (see Maurograd::Ops::Add#backward)
       def backward(grad_output)
         dy = grad_output.is_a?(Tensor) ? grad_output.data : grad_output
         offset = 0
@@ -63,6 +71,11 @@ module Maurograd
   # Joins tensors along an existing axis; see Ops::Concat.
   #
   #   h = Maurograd.concat([decoder_features, skip], axis: 1)
+  #
+  # @param tensors [Array<Tensor>] of the same shape except along axis
+  # @param axis [Integer] negative axes count from the end
+  # @return [Tensor] with the sum of their sizes along axis
+  # @raise [ArgumentError] for an empty list, non-Tensors, or mismatched shapes
   def self.concat(tensors, axis: 0)
     Ops::Concat.apply(tensors, axis: axis)
   end

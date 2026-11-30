@@ -27,24 +27,39 @@ module Maurograd
   #   model.to(:mlx)                    # move an existing model's parameters
   #   t = Maurograd::Tensor.new(data, backend: :cpu)
   #
+  # In the documentation, "native array" is the type of a backend's arrays:
+  # Numo::NArray on CPU, Maurograd::MLX::Array on MLX.
   module Backends
     @registry = {}
     @loaders = {}
 
     class << self
       # Registers a backend object under `name`.
+      #
+      # @param name [Symbol, String]
+      # @param backend [Module] an implementation of the interface of Backends::CPU
+      # @return [Module] the backend
       def register(name, backend)
         @registry[name.to_sym] = backend
       end
 
       # Registers a lazy loader for an optional backend: `block` runs the
       # first time the backend is requested, and must register it.
+      #
+      # @param name [Symbol, String]
+      # @yieldreturn [void]
+      # @return [Proc] the loader
       def register_loader(name, &block)
         @loaders[name.to_sym] = block
       end
 
       # Looks a backend up by name (Symbol/String), or returns it unchanged
       # if it already is a backend object.
+      #
+      # @param name_or_backend [Symbol, String, Module]
+      # @return [Module] the backend, loaded on first use
+      # @raise [ArgumentError] for an unknown backend
+      # @raise [LoadError] if an optional backend can't be loaded (e.g. maurograd-mlx isn't installed)
       def fetch(name_or_backend)
         return name_or_backend unless name_or_backend.is_a?(Symbol) || name_or_backend.is_a?(String)
 
@@ -60,11 +75,15 @@ module Maurograd
       end
 
       # Backend objects loaded so far.
+      #
+      # @return [Array<Module>]
       def loaded
         @registry.values
       end
 
       # Names of the backends that are registered or can be loaded.
+      #
+      # @return [Array<Symbol>]
       def available
         (@registry.keys + @loaders.keys).uniq
       end
@@ -84,10 +103,29 @@ module Maurograd
       "(it needs mlx-c: `brew install mlx-c`, then `gem install maurograd-mlx`)"
   end
 
+  # Autograd operations. Each op class computes one function forward and
+  # its derivative backward, and Tensor's methods are thin wrappers that
+  # call them. Every op follows the same protocol:
+  #
+  # - `SomeOp.apply(inputs, options)` is the entry point: it builds the op
+  #   and returns the output of its `forward`.
+  # - `forward` computes the output on the inputs' backend, and, when some
+  #   input requires grad (outside Maurograd.no_grad), records the op as
+  #   the output's `creator`, keeping what backward will need.
+  # - `backward(grad_output)` receives dL/d(output) as a native array and
+  #   adds dL/d(input) to every input that requires grad.
+  # - `inputs` lists the input tensors: the edges Tensor#backward follows.
+  #
+  # Ops::Add#forward and Ops::Add#backward document the two methods for
+  # all of them. The formulas of each op are in its class's description.
   module Ops
     # The backend shared by all the given tensors (nils ignored). Ops run on
     # their inputs' backend, so mixing backends in one op is an error rather
     # than a silent copy: move tensors explicitly with Tensor#to.
+    #
+    # @param tensors [Array<Tensor, nil>]
+    # @return [Module] the backend
+    # @raise [ArgumentError] if the tensors are on different backends
     def self.backend_of(*tensors)
       tensors = tensors.compact
       backend = tensors.first.backend
@@ -103,6 +141,9 @@ module Maurograd
     # Whether an op's output must be recorded for backward: some input
     # requires grad (nils ignored), and recording isn't switched off by
     # Maurograd.no_grad. Every op decides through this one method.
+    #
+    # @param tensors [Array<Tensor, nil>]
+    # @return [Boolean]
     def self.requires_grad?(*tensors)
       Maurograd.grad_enabled? && tensors.any? { |t| t&.requires_grad }
     end
@@ -112,10 +153,19 @@ module Maurograd
     # The backend used for tensors created without an explicit backend:.
     # Starts as the MAUROGRAD_BACKEND environment variable (e.g. "mlx"), or
     # :cpu, so existing scripts can switch backend without code changes.
+    #
+    # @return [Module] the backend
     def backend
       @backend ||= Backends.fetch(ENV.fetch("MAUROGRAD_BACKEND", "cpu"))
     end
 
+    # Sets the default backend for tensors created from now on. Existing
+    # tensors stay where they are: move them with Tensor#to or
+    # Layers::Module#to.
+    #
+    # @param name_or_backend [Symbol, String, Module] e.g. :cpu or :mlx
+    # @raise [ArgumentError] for an unknown backend
+    # @raise [LoadError] if an optional backend can't be loaded
     def backend=(name_or_backend)
       @backend = Backends.fetch(name_or_backend)
     end

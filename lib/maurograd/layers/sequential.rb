@@ -11,6 +11,8 @@ module Maurograd
     class Sequential < Module
       attr_reader :layers
 
+      # @param layers [Array<Module>] the layers, in order, or Arrays of them
+      # @raise [TypeError] for a layer that isn't a Module
       def initialize(*layers)
         @layers = layers.flatten
         @layers.each_with_index do |layer, i|
@@ -21,6 +23,8 @@ module Maurograd
         end
       end
 
+      # @param x [Tensor] the first layer's input
+      # @return [Tensor] the last layer's output
       def forward(x)
         @layers.each_with_index.reduce(x) do |acc, (layer, i)|
           a = layer.call(acc)

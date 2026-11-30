@@ -14,6 +14,10 @@ module Maurograd
     # which is exactly where y is positive, so the CPU kernel caches the
     # output y instead of a separate mask.
     class ReLU
+      # max(0, x), elementwise (Tensor#relu).
+      #
+      # @param input [Tensor]
+      # @return [Tensor] of the input's shape
       def self.apply(input)
         new(input).forward
       end
@@ -25,6 +29,7 @@ module Maurograd
         @ctx = nil
       end
 
+      # (see Maurograd::Ops::Add#forward)
       def forward
         input = @inputs.first
         y, ctx = input.backend.relu_forward(input.data)
@@ -37,6 +42,7 @@ module Maurograd
         out
       end
 
+      # (see Maurograd::Ops::Add#backward)
       def backward(grad_output)
         input = @inputs.first
         return unless input.requires_grad

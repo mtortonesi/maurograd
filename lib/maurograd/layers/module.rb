@@ -10,8 +10,8 @@ module Maurograd
     #
     # - a Tensor that requires grad is a parameter;
     # - a Module is a child (a sublayer), searched in turn;
-    # - Arrays and Hashes are searched one level deep, so @blocks = [...]
-    #   or @heads = {mean: ..., logvar: ...} work too.
+    # - Arrays and Hashes are searched one level deep, so a list of blocks
+    #   or a Hash of heads works too.
     #
     # Everything else (numbers, flags, native arrays) is ignored. So a
     # residual block is just:
@@ -49,10 +49,16 @@ module Maurograd
     class Module
       # Declares buffers: instance variables, holding native arrays, that
       # #to moves and #state_dict includes. Inherited by subclasses.
+      #
+      # @param names [Array<Symbol, String>] instance variable names, without the @
+      # @return [Array<String>] this class's own buffer names
       def self.buffers(*names)
         own_buffer_names.concat(names.map(&:to_s))
       end
 
+      # The buffers declared by this class and its ancestors.
+      #
+      # @return [Array<String>]
       def self.buffer_names
         inherited = (superclass <= Module) ? superclass.buffer_names : []
         inherited + own_buffer_names
@@ -63,21 +69,31 @@ module Maurograd
       end
       private_class_method :own_buffer_names
       # Calls #forward, so that model.(x) and model.call(x) work.
+      #
+      # @return [Object] what #forward returns
       def call(...)
         forward(...)
       end
 
+      # The computation of the module: subclasses implement it.
+      #
+      # @return [Tensor]
+      # @raise [NotImplementedError] unless a subclass implements it
       def forward(*)
         raise NotImplementedError, "#{self.class} must implement #forward"
       end
 
       # Trainable tensors of this module and all its descendants.
+      #
+      # @return [Array<Tensor>]
       def parameters
         named_parameters.map(&:last)
       end
 
       # [[name, tensor], ...], with dotted names that follow the instance
       # variables: "weights", "layers.0.bias", "blocks.1.conv1.weights".
+      #
+      # @return [Array<Array(String, Tensor)>]
       def named_parameters
         result = []
         collect_parameters("", {}.compare_by_identity, result)
@@ -85,21 +101,30 @@ module Maurograd
       end
 
       # Direct sublayers, as [[name, module], ...].
+      #
+      # @return [Array<Array(String, Module)>]
       def named_children
         each_member.select { |_, v| v.is_a?(Module) }
       end
 
+      # Direct sublayers.
+      #
+      # @return [Array<Module>]
       def children
         named_children.map(&:last)
       end
 
       # This module and all its descendants, each once.
+      #
+      # @return [Array<Module>]
       def modules
         named_modules.map(&:last)
       end
 
       # [[name, module], ...] for this module ("") and all its descendants
       # ("layers.0", "blocks.1.conv1"), each once.
+      #
+      # @return [Array<Array(String, Module)>]
       def named_modules
         result = []
         collect_modules("", {}.compare_by_identity, result)
@@ -109,21 +134,35 @@ module Maurograd
       # Sets training mode (mode = true) or evaluation mode (mode = false)
       # on this module and all its descendants. Layers such as Dropout and
       # BatchNorm2D behave differently in the two modes.
+      #
+      # @param mode [Boolean]
+      # @return [Module] self
       def train(mode = true)
         modules.each { |m| m.training = mode }
         self
       end
 
+      # Sets evaluation mode on this module and all its descendants:
+      # train(false).
+      #
+      # @return [Module] self
       def eval
         train(false)
       end
 
+      # Whether the module is in training mode (the default).
+      #
+      # @return [Boolean]
       def training?
         @training != false
       end
 
       # Moves every Tensor and buffer this module holds, and every
       # descendant, to another backend, e.g. model.to(:mlx).
+      #
+      # @param backend [Symbol, String, Module]
+      # @return [Module] self
+      # @raise [ArgumentError] for an unknown backend
       def to(backend)
         target = Backends.fetch(backend)
         each_member { |_, v| v.to(target) }
@@ -140,6 +179,8 @@ module Maurograd
       # parameter, named as in #named_parameters, and every buffer
       # ("layers.1.running_mean"). The arrays are copies, so training on
       # doesn't change them. Save it with Maurograd::SafeTensors.save.
+      #
+      # @return [Hash{String => Numo::NArray}]
       def state_dict
         dict = {}
         named_parameters.each { |name, t| dict[name] = Module.host_copy(t.data) }
@@ -156,6 +197,11 @@ module Maurograd
       # strict: true (the default), a missing or unexpected key raises
       # ArgumentError, as does a shape mismatch in either mode. With strict:
       # false, keys present on only one side are skipped.
+      #
+      # @param dict [Hash{String, Symbol => Numo::NArray, Array}]
+      # @param strict [Boolean] require exactly the model's keys
+      # @return [Module] self
+      # @raise [ArgumentError] for missing or unexpected keys (with strict), or a shape mismatch
       def load_state_dict(dict, strict: true)
         dict = dict.transform_keys(&:to_s)
         targets = {}
@@ -188,6 +234,10 @@ module Maurograd
       end
 
       # A host (Numo) copy of a native array of any loaded backend.
+      #
+      # @param value [native array]
+      # @return [Numo::NArray]
+      # @raise [ArgumentError] if value isn't an array of a loaded backend
       def self.host_copy(value)
         backend = Backends.loaded.find { |b| b.native?(value) }
         raise ArgumentError, "not an array of a loaded backend: #{value.class}" unless backend
@@ -198,6 +248,8 @@ module Maurograd
       # A short summary: the class, its parameters' shapes, and its
       # children, indented. (The default #inspect would print every
       # weight.)
+      #
+      # @return [String]
       def inspect
         own = each_member.select { |_, v| v.is_a?(Tensor) && v.requires_grad }
           .map { |name, t| "#{name}: #{t.shape.inspect}" }

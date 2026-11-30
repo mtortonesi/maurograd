@@ -14,6 +14,10 @@ module Maurograd
     #
     # Forward caches the original shape so backward can reshape gradients back.
     class Flatten
+      # [N, d1, ..., dk] -> [N, d1 * ... * dk] (Tensor#flatten).
+      #
+      # @param input [Tensor] at least 1-dimensional
+      # @return [Tensor] [N, d1 * ... * dk]
       def self.apply(input)
         new(input).forward
       end
@@ -25,6 +29,7 @@ module Maurograd
         @orig_shape = nil
       end
 
+      # (see Maurograd::Ops::Add#forward)
       def forward
         input = @inputs.first
         x = input.data
@@ -43,6 +48,7 @@ module Maurograd
         out
       end
 
+      # (see Maurograd::Ops::Add#backward)
       def backward(grad_output)
         input = @inputs.first
         return unless input.requires_grad

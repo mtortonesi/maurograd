@@ -19,13 +19,24 @@ module Maurograd
     # Tensor#transpose (swap two axes) and Tensor#permute both go through
     # this op, so gradients flow through them like through any other op.
     class Permute
+      # The input with its axes reordered (Tensor#permute, Tensor#transpose).
+      #
+      # @param input [Tensor]
+      # @param axes [Array<Integer>] a permutation of 0...ndim; negative axes count from the end
+      # @return [Tensor] with shape[i] == input.shape[axes[i]]
+      # @raise [ArgumentError] if axes isn't a permutation of the input's axes
       def self.apply(input, axes)
         new(input, axes).forward
       end
 
       # Normalizes `axes` for a tensor with `ndim` dimensions (negative axes
       # count from the end) and checks that it is a permutation of
-      # 0...ndim. Returns the normalized axes.
+      # 0...ndim.
+      #
+      # @param axes [Array<Integer>]
+      # @param ndim [Integer]
+      # @return [Array<Integer>] the normalized axes
+      # @raise [ArgumentError] if axes isn't a permutation of 0...ndim
       def self.normalize_axes(axes, ndim)
         unless axes.length == ndim
           raise ArgumentError, "permute needs #{ndim} axes for a #{ndim}-dimensional tensor, got #{axes.inspect}"
@@ -50,6 +61,7 @@ module Maurograd
         @axes = self.class.normalize_axes(axes, input.ndim)
       end
 
+      # (see Maurograd::Ops::Add#forward)
       def forward
         input = @inputs.first
         y = input.backend.transpose(input.data, *@axes)
@@ -60,6 +72,7 @@ module Maurograd
         out
       end
 
+      # (see Maurograd::Ops::Add#backward)
       def backward(grad_output)
         input = @inputs.first
         return unless input.requires_grad

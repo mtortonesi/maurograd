@@ -1,6 +1,8 @@
 require_relative "../tensor"
 
 module Maurograd
+  # Loss functions, as autograd ops that return a scalar: each class
+  # follows the protocol of Maurograd::Ops, and .apply is the entry point.
   module Losses
     # Binary Cross-Entropy (BCE) loss for probabilities.
     #
@@ -15,11 +17,14 @@ module Maurograd
     #   dL/dp = (1/N) * ( (1 - y)/(1 - p + eps) - y/(p + eps) )
     # and then multiply by upstream grad_output (scalar).
     #
-    # Parameters:
-    # - pred:   Tensor of probabilities (0..1), any shape
-    # - target: Tensor with the exact same shape as pred
-    # - eps: small constant for numerical stability
+    # For logits, prefer Losses::BCEWithLogits, which is stable without an
+    # epsilon.
     class BCE
+      # @param pred [Tensor] probabilities, in [0, 1], any shape
+      # @param target [Tensor] of pred's shape, in [0, 1]
+      # @param eps [Float] a small constant for numerical stability
+      # @return [Tensor] the mean loss, a scalar
+      # @raise [RuntimeError] if the shapes differ
       def self.apply(pred, target, eps: 1e-8)
         new(pred, target, eps: eps).forward
       end
@@ -34,6 +39,7 @@ module Maurograd
         @n_elems = nil
       end
 
+      # (see Maurograd::Ops::Add#forward)
       def forward
         pred, target = @inputs
 
@@ -59,6 +65,7 @@ module Maurograd
         out
       end
 
+      # (see Maurograd::Ops::Add#backward)
       def backward(grad_output)
         pred, target = @inputs
 

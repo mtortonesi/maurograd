@@ -24,6 +24,10 @@ module Maurograd
 
   class << self
     # Runs the block with gradient recording off, and returns its value.
+    #
+    # @yieldreturn [Object]
+    # @return [Object] the block's value
+    # @raise [ArgumentError] without a block
     def no_grad
       raise ArgumentError, "Maurograd.no_grad needs a block" unless block_given?
 
@@ -37,6 +41,8 @@ module Maurograd
     end
 
     # True unless inside a no_grad block (on this thread).
+    #
+    # @return [Boolean]
     def grad_enabled?
       Thread.current.thread_variable_get(GRAD_ENABLED_KEY) != false
     end

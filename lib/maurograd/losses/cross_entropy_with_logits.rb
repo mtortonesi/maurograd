@@ -22,6 +22,10 @@ module Maurograd
     #
     # Upstream grad_output is a scalar and is multiplied in.
     class CrossEntropyWithLogits
+      # @param logits [Tensor] [N, C]
+      # @param target [Tensor] [N] class indices, or [N, C] one-hot vectors or class distributions
+      # @return [Tensor] the mean loss, a scalar
+      # @raise [RuntimeError] for logits that aren't [N, C], or a target that doesn't match them
       def self.apply(logits, target)
         new(logits, target).forward
       end
@@ -39,6 +43,7 @@ module Maurograd
         @c = nil
       end
 
+      # (see Maurograd::Ops::Add#forward)
       def forward
         logits, target = @inputs
         x = logits.data
@@ -94,6 +99,7 @@ module Maurograd
         out
       end
 
+      # (see Maurograd::Ops::Add#backward)
       def backward(grad_output)
         Maurograd::Utils.assert_finite!(grad_output, where: "CEWithLogits backward: grad_output")
 

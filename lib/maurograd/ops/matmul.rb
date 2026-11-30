@@ -12,7 +12,18 @@
 
 module Maurograd
   module Ops
+    # Matrix product of two 2D tensors: a [M, K] times b [K, N].
+    #
+    # Forward: out = a b, [M, N]
+    # Backward:
+    #   dL/da = grad_output b^T
+    #   dL/db = a^T grad_output
     class MatMul
+      # a b (Tensor#matmul).
+      #
+      # @param a [Tensor] [M, K]
+      # @param b [Tensor] [K, N]
+      # @return [Tensor] [M, N]
       def self.apply(a, b)
         new(a, b).forward
       end
@@ -23,6 +34,7 @@ module Maurograd
         @inputs = [a, b]
       end
 
+      # (see Maurograd::Ops::Add#forward)
       def forward
         a, b = @inputs
         @backend = Ops.backend_of(a, b)
@@ -41,6 +53,7 @@ module Maurograd
         result
       end
 
+      # (see Maurograd::Ops::Add#backward)
       def backward(grad_output)
         a, b = @inputs
 

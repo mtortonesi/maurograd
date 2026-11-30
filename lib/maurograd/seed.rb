@@ -24,6 +24,9 @@ module Maurograd
   # Does NOT affect Datasets::Batching.batches, which already has its own
   # independent seed: (default 0, so it's already deterministic on its own)
   # - pass seed: there directly if you also want to control data order.
+  #
+  # @param n [Integer]
+  # @return [Integer] n
   def self.seed!(n)
     Numo::NArray.srand(n)
     srand(n)

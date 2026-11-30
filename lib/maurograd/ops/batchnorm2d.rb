@@ -57,6 +57,15 @@ module Maurograd
       # passes itself). In training mode they are replaced with their
       # updated values; arrays are never modified in place, since not every
       # backend's arrays are mutable.
+      #
+      # @param input [Tensor] [N, C, H, W]
+      # @param gamma [Tensor, nil] the scale, [C]
+      # @param beta [Tensor, nil] the shift, [C]
+      # @param stats [#running_mean, #running_var] read in eval mode, updated in training
+      # @param training [Boolean] normalize by the batch's statistics (and update stats), or by the running ones
+      # @param momentum [Float] the weight of each batch in the running statistics
+      # @param eps [Float] added to the variance
+      # @return [Tensor] [N, C, H, W]
       def self.apply(input, gamma, beta, stats:, training: true, momentum: 0.1, eps: 1e-5)
         new(input, gamma, beta, stats, training, momentum, eps).forward
       end
@@ -74,6 +83,7 @@ module Maurograd
         @eps = eps
       end
 
+      # (see Maurograd::Ops::Add#forward)
       def forward
         @backend = bk = Ops.backend_of(*@inputs)
         n, _c, h, w = @input.shape
@@ -108,6 +118,7 @@ module Maurograd
         out
       end
 
+      # (see Maurograd::Ops::Add#backward)
       def backward(grad_output)
         dout = grad_output.is_a?(Tensor) ? grad_output.data : grad_output
 

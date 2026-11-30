@@ -32,16 +32,15 @@ module Maurograd
 
       # Create a 2D convolutional layer.
       #
-      # Parameters:
-      # - in_channels:  number of input channels (C_in)
-      # - out_channels: number of output channels / filters (C_out)
-      # - kernel_size:  integer (e.g. 3) or [kh, kw]
-      # - stride:       convolution stride (default: 1)
-      # - padding:      zero-padding applied to H and W (default: 0)
-      # - seed:         optional seed for reproducible weight initialization.
-      #                 Without it, weight init draws from Numo's global RNG,
-      #                 which Maurograd.seed!(n) can seed for a whole run at
-      #                 once instead of passing seed: to every layer.
+      # @param in_channels [Integer] number of input channels (C_in)
+      # @param out_channels [Integer] number of output channels / filters (C_out)
+      # @param kernel_size [Integer, Array<Integer>] e.g. 3, or [kh, kw]
+      # @param stride [Integer] convolution stride
+      # @param padding [Integer] zero-padding applied to H and W
+      # @param seed [Integer, nil] for reproducible weight initialization.
+      #   Without it, weight init draws from Numo's global RNG, which
+      #   Maurograd.seed!(n) can seed for a whole run at once instead of
+      #   passing seed: to every layer.
       #
       # Weight tensor shape:
       #   [C_out, C_in, KH, KW]
@@ -112,12 +111,8 @@ module Maurograd
       # - caches intermediate values for backward
       # - handles gradient propagation
       #
-      # Parameters:
-      # - input: Tensor with shape [N, C_in, H, W]
-      #
-      # Returns:
-      # - output Tensor with shape [N, C_out, OH, OW]
-      #
+      # @param input [Tensor] [N, C_in, H, W]
+      # @return [Tensor] [N, C_out, OH, OW]
       def forward(input)
         Maurograd::Ops::Conv2D.apply(input, @weights, @bias, @stride, @padding)
       end

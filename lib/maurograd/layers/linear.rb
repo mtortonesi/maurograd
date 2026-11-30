@@ -15,10 +15,15 @@ module Maurograd
     class Linear < Module
       attr_accessor :weights, :bias
 
-      # - seed: optional seed for reproducible weight initialization.
-      #         Without it, weight init draws from Numo's global RNG, which
-      #         Maurograd.seed!(n) can seed for a whole run at once instead
-      #         of passing seed: to every layer.
+      # Weights are drawn with He initialization, std = sqrt(2 / in_features).
+      #
+      # @param in_features [Integer] In
+      # @param out_features [Integer] Out
+      # @param bias [Boolean] whether the layer has a bias
+      # @param seed [Integer, nil] for reproducible weight initialization.
+      #   Without it, weight init draws from Numo's global RNG, which
+      #   Maurograd.seed!(n) can seed for a whole run at once instead of
+      #   passing seed: to every layer.
       def initialize(in_features, out_features, bias: true, seed: nil)
         # He initialization is usually associated with ReLU.
         # For a generic Linear layer, Xavier (Glorot) is also common.
@@ -35,6 +40,8 @@ module Maurograd
         end
       end
 
+      # @param input [Tensor] [N, In]
+      # @return [Tensor] [N, Out]
       def forward(input)
         Maurograd::Ops::Linear.apply(input, @weights, @bias)
       end

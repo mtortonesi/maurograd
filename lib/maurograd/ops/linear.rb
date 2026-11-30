@@ -32,6 +32,13 @@ module Maurograd
     # - db = sum(dY over batch axis) -> [Out] (then reshape to bias.shape)
     #
     class Linear
+      # x W^T + b (Tensor#linear, Layers::Linear).
+      #
+      # @param input [Tensor] [N, In]
+      # @param weight [Tensor] [Out, In]
+      # @param bias [Tensor, nil] [Out] or [1, Out]
+      # @return [Tensor] [N, Out]
+      # @raise [RuntimeError] if the input's last dimension isn't In
       def self.apply(input, weight, bias = nil)
         new(input, weight, bias).forward
       end
@@ -46,6 +53,7 @@ module Maurograd
         @w = nil
       end
 
+      # (see Maurograd::Ops::Add#forward)
       def forward
         input, weight, bias = @inputs
         @backend = bk = Ops.backend_of(*@inputs)
@@ -78,6 +86,7 @@ module Maurograd
         out
       end
 
+      # (see Maurograd::Ops::Add#backward)
       def backward(grad_output)
         Maurograd::Utils.assert_finite!(grad_output, where: "Linear backward: grad_output")
 

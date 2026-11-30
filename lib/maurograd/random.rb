@@ -16,21 +16,39 @@ module Maurograd
   class << self
     # Samples of the standard normal distribution N(0, 1), as a float32
     # tensor of the given shape: randn(2, 3) or randn([2, 3]).
+    #
+    # @param shape [Array<Integer>] the dimensions, or one Array of them
+    # @param backend [Symbol, Module, nil] the default backend if nil
+    # @param requires_grad [Boolean]
+    # @return [Tensor]
+    # @raise [ArgumentError] for a negative or non-Integer dimension
     def randn(*shape, backend: nil, requires_grad: false)
       random_tensor(:normal, shape, backend, requires_grad)
     end
 
     # Samples of the uniform distribution on [0, 1).
+    #
+    # @param shape [Array<Integer>] the dimensions, or one Array of them
+    # @param backend [Symbol, Module, nil] the default backend if nil
+    # @param requires_grad [Boolean]
+    # @return [Tensor]
+    # @raise [ArgumentError] for a negative or non-Integer dimension
     def rand(*shape, backend: nil, requires_grad: false)
       random_tensor(:uniform, shape, backend, requires_grad)
     end
 
     # randn with the shape and backend of `tensor`.
+    #
+    # @param tensor [Tensor]
+    # @return [Tensor]
     def randn_like(tensor)
       randn(tensor.shape, backend: tensor.backend)
     end
 
     # rand with the shape and backend of `tensor`.
+    #
+    # @param tensor [Tensor]
+    # @return [Tensor]
     def rand_like(tensor)
       rand(tensor.shape, backend: tensor.backend)
     end

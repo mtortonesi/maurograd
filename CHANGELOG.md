@@ -9,6 +9,20 @@ version.
 
 ## [Unreleased]
 
+### Added
+
+- YARD tags (`@param`, `@return`, `@raise`) on every public method in `lib/`,
+  with the types and shapes of arguments and results; the prose that listed
+  arguments became tags. The ops share one description of the op protocol
+  (on `Maurograd::Ops` and `Ops::Add#forward`/`#backward`), and the MLX
+  backend's methods refer to the CPU backend's, which documents the backend
+  interface. `.yardopts`, and YARD as a development dependency.
+
+### Fixed
+
+- The `Optim::EMA` example saved the averaged model with a `model.save`
+  method that doesn't exist; it now uses `SafeTensors.save(model.state_dict, ...)`.
+
 ## [0.3.0] - 2026-11-29
 
 ### Added

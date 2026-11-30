@@ -23,11 +23,29 @@ module Maurograd
     # convolutions: dx = conv2d(dy, w), and dw is a convolution's weight
     # gradient with dy as the input and x as the output's gradient.
     class ConvTranspose2D
+      # A transposed convolution (Tensor#conv_transpose2d,
+      # Layers::ConvTranspose2D).
+      #
+      # @param input [Tensor] [N, Cin, H, W]
+      # @param weight [Tensor] [Cin, Cout, Kh, Kw]
+      # @param bias [Tensor, nil] [Cout]
+      # @param stride [Integer] positive
+      # @param padding [Integer] non-negative, cropped from each border of the output
+      # @param output_padding [Integer] in 0...stride, added at the bottom and right
+      # @return [Tensor] [N, Cout, OH, OW], OH = (H - 1) stride - 2 padding + Kh + output_padding
+      # @raise [ArgumentError] for inconsistent shapes or arguments, or no output left
       def self.apply(input, weight, bias = nil, stride: 1, padding: 0, output_padding: 0)
         new(input, weight, bias, stride: stride, padding: padding, output_padding: output_padding).forward
       end
 
       # [OH, OW] for an input [N, Cin, H, W] and a weight [Cin, Cout, Kh, Kw].
+      #
+      # @param input_shape [Array<Integer>] [N, Cin, H, W]
+      # @param weight_shape [Array<Integer>] [Cin, Cout, Kh, Kw]
+      # @param stride [Integer]
+      # @param padding [Integer]
+      # @param output_padding [Integer]
+      # @return [Array<Integer>] [OH, OW]
       def self.output_size(input_shape, weight_shape, stride, padding, output_padding)
         _, _, h, w = input_shape
         _, _, kh, kw = weight_shape
@@ -62,6 +80,7 @@ module Maurograd
         @output_padding = output_padding
       end
 
+      # (see Maurograd::Ops::Add#forward)
       def forward
         input, weight, bias = @inputs
         @backend = Ops.backend_of(*@inputs)
@@ -74,6 +93,7 @@ module Maurograd
         out
       end
 
+      # (see Maurograd::Ops::Add#backward)
       def backward(grad_output)
         input, weight, bias = @inputs
         go = grad_output.is_a?(Tensor) ? grad_output.data : grad_output

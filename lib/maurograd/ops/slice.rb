@@ -21,14 +21,25 @@ module Maurograd
     # that outputs [mean, log-variance] side by side, or a coupling layer
     # that transforms half of its input (see Tensor#chunk).
     class Slice
+      # The elements in range along axis (Tensor#slice, Tensor#chunk).
+      #
+      # @param input [Tensor]
+      # @param axis [Integer] negative axes count from the end
+      # @param range [Range<Integer>] any Ruby Range of Integers, negative and endless ones included
+      # @return [Tensor] the input's shape, with the range's length on axis
+      # @raise [ArgumentError] for an axis out of range or a range that selects nothing
       def self.apply(input, axis, range)
         new(input, axis, range).forward
       end
 
       # Turns `range` (any Ruby Range of Integers: 1...3, 2.., ..-1, -2..)
       # into [start, stop] with 0 <= start < stop <= size, stop excluded, as
-      # Array#[] reads ranges. Raises ArgumentError for a range that selects
-      # nothing.
+      # Array#[] reads ranges.
+      #
+      # @param range [Range<Integer>]
+      # @param size [Integer] the size of the axis
+      # @return [Array<Integer>] [start, stop]
+      # @raise [ArgumentError] for a range of non-Integers, or one that selects nothing
       def self.resolve_range(range, size)
         raise ArgumentError, "slice needs a Range, got #{range.inspect}" unless range.is_a?(Range)
 
@@ -59,6 +70,7 @@ module Maurograd
         @start, @stop = self.class.resolve_range(range, input.shape[@axis])
       end
 
+      # (see Maurograd::Ops::Add#forward)
       def forward
         input = @inputs.first
         y = input.backend.slice(input.data, @axis, @start, @stop)
@@ -69,6 +81,7 @@ module Maurograd
         out
       end
 
+      # (see Maurograd::Ops::Add#backward)
       def backward(grad_output)
         input = @inputs.first
         return unless input.requires_grad

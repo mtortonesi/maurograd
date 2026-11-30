@@ -43,6 +43,12 @@ module Maurograd
     class Adam < Optimizer
       attr_reader :lr, :beta1, :beta2, :eps, :weight_decay, :t
 
+      # @param params [Array<Tensor>] e.g. model.parameters
+      # @param lr [Float] the learning rate
+      # @param betas [Array(Float, Float)] the decays of the two moment estimates, each in [0, 1)
+      # @param eps [Float] added to sqrt(v_hat)
+      # @param weight_decay [Float] the L2 penalty's coefficient
+      # @raise [ArgumentError] for betas outside [0, 1) or a negative weight decay
       def initialize(params, lr: 1e-3, betas: [0.9, 0.999], eps: 1e-8, weight_decay: 0.0)
         super(params)
         @beta1, @beta2 = betas
@@ -63,6 +69,10 @@ module Maurograd
         @v = Array.new(params.size)
       end
 
+      # Applies one optimization step, skipping parameters without a
+      # gradient.
+      #
+      # @return [void]
       def step
         @t += 1
         bias_correction1 = 1.0 - (@beta1**@t)

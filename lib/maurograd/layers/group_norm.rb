@@ -23,6 +23,11 @@ module Maurograd
     class GroupNorm < Module
       attr_reader :num_groups, :num_channels, :eps, :gamma, :beta
 
+      # @param num_groups [Integer] a divisor of num_channels
+      # @param num_channels [Integer] C
+      # @param eps [Float] added to the variance
+      # @param affine [Boolean] whether to learn gamma and beta
+      # @raise [ArgumentError] if num_groups doesn't divide num_channels
       def initialize(num_groups, num_channels, eps: 1e-5, affine: true)
         unless num_groups.is_a?(Integer) && num_groups.positive? && (num_channels % num_groups).zero?
           raise ArgumentError, "num_channels (#{num_channels}) must be a multiple of num_groups (#{num_groups.inspect})"
@@ -37,6 +42,9 @@ module Maurograd
         @beta = Tensor.new(::Numo::SFloat.zeros(num_channels), requires_grad: true)
       end
 
+      # @param input [Tensor] [N, C, ...]
+      # @return [Tensor] of the input's shape
+      # @raise [ArgumentError] if the input doesn't have C channels
       def forward(input)
         unless input.ndim >= 2 && input.shape[1] == @num_channels
           raise ArgumentError, "GroupNorm expects [N, #{@num_channels}, ...], got #{input.shape.inspect}"

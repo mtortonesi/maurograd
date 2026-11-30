@@ -54,6 +54,15 @@ module Maurograd
     #   and finally col2im(dX_col) -> dX: [N, C_in, H, W]
     #
     class Conv2D
+      # A 2D convolution (Tensor#conv2d, Layers::Conv2D).
+      #
+      # @param input [Tensor] [N, C_in, H, W]
+      # @param weight [Tensor] [C_out, C_in, KH, KW]
+      # @param bias [Tensor, nil] [C_out]
+      # @param stride [Integer] positive
+      # @param padding [Integer] zeros added on each side of H and W
+      # @return [Tensor] [N, C_out, OH, OW]
+      # @raise [ArgumentError] for inconsistent shapes, a non-positive stride or a negative padding
       def self.apply(input, weight, bias = nil, stride = 1, padding = 0)
         new(input, weight, bias, stride, padding).forward
       end
@@ -70,6 +79,7 @@ module Maurograd
         @ctx = nil # backend-specific state saved by forward for backward
       end
 
+      # (see Maurograd::Ops::Add#forward)
       def forward
         input, weight, bias = @inputs
         @backend = Ops.backend_of(*@inputs)
@@ -84,6 +94,7 @@ module Maurograd
         out
       end
 
+      # (see Maurograd::Ops::Add#backward)
       def backward(grad_output)
         input, weight, bias = @inputs
 

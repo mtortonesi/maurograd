@@ -25,6 +25,9 @@ module Maurograd
 
       attr_accessor :gamma, :beta, :running_mean, :running_var, :momentum, :eps
 
+      # @param num_features [Integer] the channels, C
+      # @param momentum [Float] the weight of each batch in the running statistics
+      # @param eps [Float] added to the variance
       def initialize(num_features, momentum: 0.1, eps: 1e-5)
         @momentum = momentum
         @eps = eps
@@ -36,6 +39,11 @@ module Maurograd
         @running_var = @gamma.backend.ones([num_features])
       end
 
+      # Normalizes by the batch's statistics in training mode (updating the
+      # running ones), by the running statistics in evaluation mode.
+      #
+      # @param input [Tensor] [N, C, H, W]
+      # @return [Tensor] [N, C, H, W]
       def forward(input)
         Maurograd::Ops::BatchNorm2D.apply(
           input, @gamma, @beta,

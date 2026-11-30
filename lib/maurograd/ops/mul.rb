@@ -13,6 +13,11 @@ module Maurograd
     # If broadcasting happened in forward, we must "undo" it in backward by summing
     # gradients across broadcasted dimensions (Utils.unbroadcast).
     class Mul
+      # a * b, elementwise (Tensor#*).
+      #
+      # @param a [Tensor]
+      # @param b [Tensor] broadcastable against a
+      # @return [Tensor] of the broadcast shape
       def self.apply(a, b)
         new(a, b).forward
       end
@@ -23,6 +28,7 @@ module Maurograd
         @inputs = [a, b]
       end
 
+      # (see Maurograd::Ops::Add#forward)
       def forward
         a, b = @inputs
         @backend = Ops.backend_of(a, b)
@@ -33,6 +39,7 @@ module Maurograd
         out
       end
 
+      # (see Maurograd::Ops::Add#backward)
       def backward(grad_output)
         a, b = @inputs
         gout = grad_output.is_a?(Tensor) ? grad_output.data : grad_output

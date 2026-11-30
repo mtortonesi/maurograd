@@ -29,6 +29,14 @@ module Maurograd
     # col2im. Same result (bar ties, which it split across ALL tied
     # elements), but several times slower and far more memory-hungry.
     class MaxPool2D
+      # Max pooling over KH x KW windows of every channel (Tensor#maxpool2d).
+      #
+      # @param input [Tensor] [N, C, H, W]
+      # @param kernel_h [Integer] KH
+      # @param kernel_w [Integer] KW
+      # @param stride [Integer, nil] the step between windows; KH if nil
+      # @param padding [Integer] zeros added on each side of H and W
+      # @return [Tensor] [N, C, OH, OW]
       def self.apply(input, kernel_h, kernel_w, stride = nil, padding = 0)
         stride ||= kernel_h
         new(input, kernel_h, kernel_w, stride, padding).forward
@@ -48,6 +56,7 @@ module Maurograd
         @ctx = nil
       end
 
+      # (see Maurograd::Ops::Add#forward)
       def forward
         # NOTE ON PADDING FOR MAXPOOL:
         # ----------------------------
@@ -75,6 +84,7 @@ module Maurograd
         out
       end
 
+      # (see Maurograd::Ops::Add#backward)
       def backward(grad_output)
         Maurograd::Utils.assert_finite!(grad_output, where: "MaxPool2D backward: grad_output")
 

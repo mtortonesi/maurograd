@@ -6,14 +6,22 @@ require "digest"
 require "numo/narray"
 
 module Maurograd
+  # Datasets for the examples, and minibatching.
   module Datasets
+    # The MNIST handwritten digits: 60,000 training and 10,000 test images,
+    # 28 x 28 grayscale, with their labels 0-9.
+    #
+    #   Maurograd::Datasets::MNIST.download            # once, into data/mnist/raw
+    #   x, y = Maurograd::Datasets::MNIST.load(split: :train)
     module MNIST
+      # Where the files are downloaded from, tried in order.
       MIRRORS = [
         "https://ossci-datasets.s3.amazonaws.com/mnist/",
         "https://yann.lecun.com/exdb/mnist/", # Try HTTPS first
         "http://yann.lecun.com/exdb/mnist/"
       ].freeze
 
+      # The four gzipped IDX files: training and test images and labels.
       FILES = [
         "train-images-idx3-ubyte.gz",
         "train-labels-idx1-ubyte.gz",
@@ -21,6 +29,7 @@ module Maurograd
         "t10k-labels-idx1-ubyte.gz"
       ].freeze
 
+      # The MD5 checksum of each file, checked after downloading.
       MD5 = {
         "train-images-idx3-ubyte.gz" => "f68b3c2dcbeaaa9fbdd348bbdeb94873",
         "train-labels-idx1-ubyte.gz" => "d53e105ee54ea40749a09fcbcd1e9432",
@@ -87,6 +96,14 @@ module Maurograd
       end
       private_class_method :fetch
 
+      # Downloads and unzips the four files into root/mnist/raw, skipping
+      # those already there.
+      #
+      # @param root [String] the data directory
+      # @param force [Boolean] download again even if the files exist
+      # @param verify_md5 [Boolean] check each download's checksum
+      # @return [String] the directory of the raw files
+      # @raise [RuntimeError] if every mirror fails for a file
       def self.download(root: "data", force: false, verify_md5: true)
         raw_dir = File.join(root, "mnist", "raw")
         FileUtils.mkdir_p(raw_dir)
@@ -113,6 +130,14 @@ module Maurograd
         raw_dir
       end
 
+      # Reads a split from the files #download wrote.
+      #
+      # @param root [String] the data directory
+      # @param split [Symbol] :train or :test
+      # @param normalize [Boolean] scale the pixels to [0, 1], or keep them in 0..255
+      # @return [Array(Numo::SFloat, Numo::UInt8)] the images [N, 1, 28, 28] and the labels [N]
+      # @raise [ArgumentError] for an unknown split
+      # @raise [RuntimeError] for a file that isn't in IDX format
       def self.load(root: "data", split: :train, normalize: true)
         raw_dir = File.join(root, "mnist", "raw")
 

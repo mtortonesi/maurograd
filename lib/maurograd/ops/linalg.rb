@@ -19,6 +19,12 @@ module Maurograd
     #   d/db = A^-T g               (another solve, with the transpose)
     #   d/dA = -(A^-T g) x^T        (an outer product, for each column of b)
     class Solve
+      # x with a x = b (Maurograd.solve, Tensor#solve).
+      #
+      # @param a [Tensor] [n, n], invertible
+      # @param b [Tensor] [n] or [n, k]
+      # @return [Tensor] x, of b's shape
+      # @raise [ArgumentError] if a isn't square or b's shape doesn't match it
       def self.apply(a, b)
         new(a, b).forward
       end
@@ -37,6 +43,7 @@ module Maurograd
         @inputs = [a, b]
       end
 
+      # (see Maurograd::Ops::Add#forward)
       def forward
         a, b = @inputs
         bk = @backend = Ops.backend_of(a, b)
@@ -48,6 +55,7 @@ module Maurograd
         out
       end
 
+      # (see Maurograd::Ops::Add#backward)
       def backward(grad_output)
         a, b = @inputs
         bk = @backend
@@ -72,6 +80,11 @@ module Maurograd
     #
     # Backward (Jacobi's formula): d log|det A| / dA = A^-T.
     class LogDet
+      # log |det a| (Tensor#logdet).
+      #
+      # @param a [Tensor] [n, n]
+      # @return [Tensor] a scalar, -Infinity for a singular matrix
+      # @raise [ArgumentError] if a isn't square
       def self.apply(a)
         new(a).forward
       end
@@ -86,6 +99,7 @@ module Maurograd
         @inputs = [a]
       end
 
+      # (see Maurograd::Ops::Add#forward)
       def forward
         a = @inputs.first
         bk = @backend = a.backend
@@ -95,6 +109,7 @@ module Maurograd
         out
       end
 
+      # (see Maurograd::Ops::Add#backward)
       def backward(grad_output)
         a = @inputs.first
         bk = @backend
@@ -106,6 +121,11 @@ module Maurograd
 
   class << self
     # x with a x = b (see Ops::Solve): Maurograd.solve(a, b).
+    #
+    # @param a [Tensor] [n, n], invertible
+    # @param b [Tensor] [n] or [n, k]
+    # @return [Tensor] x, of b's shape
+    # @raise [ArgumentError] if a isn't square or b's shape doesn't match it
     def solve(a, b)
       Ops::Solve.apply(a, b)
     end

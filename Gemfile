@@ -27,4 +27,5 @@ group :development do
   gem "debug", "~> 1.11"
   gem "stackprof", "~> 0.2.27"
   gem "standard", "~> 1.56.0"
+  gem "yard", "~> 0.9"
 end

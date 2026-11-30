@@ -22,6 +22,13 @@ module Maurograd
     # log-likelihood of a mixture of Gaussians, the VampPrior's log-density,
     # and an importance-sampled log-likelihood estimate are all logsumexps.
     class LogSumExp
+      # log(sum(exp(x))) over all elements or the given axes (Tensor#logsumexp).
+      #
+      # @param input [Tensor]
+      # @param axis [Integer, Array<Integer>, nil] the axes to reduce; all if nil
+      # @param keepdims [Boolean] keep the reduced axes, with size 1
+      # @return [Tensor] a scalar, or the shape without (or with size-1) reduced axes
+      # @raise [ArgumentError] for an axis out of range or repeated
       def self.apply(input, axis: nil, keepdims: false)
         new(input, axis: axis, keepdims: keepdims).forward
       end
@@ -34,6 +41,7 @@ module Maurograd
         @keepdims = keepdims
       end
 
+      # (see Maurograd::Ops::Add#forward)
       def forward
         input = @inputs.first
         bk = input.backend
@@ -49,6 +57,7 @@ module Maurograd
         out
       end
 
+      # (see Maurograd::Ops::Add#backward)
       def backward(grad_output)
         input = @inputs.first
         return unless input.requires_grad
@@ -82,6 +91,12 @@ module Maurograd
     #
     #     dx = dy - p * sum(dy)        (the sum along the axis)
     class LogSoftmax
+      # x - logsumexp(x) along axis (Tensor#log_softmax).
+      #
+      # @param input [Tensor] logits
+      # @param axis [Integer] the classes' axis
+      # @return [Tensor] log-probabilities, of the input's shape
+      # @raise [ArgumentError] for an axis out of range
       def self.apply(input, axis: -1)
         new(input, axis: axis).forward
       end
@@ -93,6 +108,7 @@ module Maurograd
         @axis = Sum.normalize_axes(axis, input.ndim).first
       end
 
+      # (see Maurograd::Ops::Add#forward)
       def forward
         input = @inputs.first
         bk = input.backend
@@ -108,6 +124,7 @@ module Maurograd
         out
       end
 
+      # (see Maurograd::Ops::Add#backward)
       def backward(grad_output)
         input = @inputs.first
         return unless input.requires_grad

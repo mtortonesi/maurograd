@@ -8,6 +8,7 @@ module Maurograd
   @debug = ENV["MAUROGRAD_DEBUG"] == "1"
 
   class << self
+    # @return [Boolean] whether expensive checks such as Utils.assert_finite! run
     attr_accessor :debug
   end
 end

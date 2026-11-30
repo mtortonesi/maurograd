@@ -25,8 +25,14 @@ module Maurograd
     # them up, e.g. for a Bernoulli log-likelihood summed over the pixels of
     # an image.
     class BCEWithLogits
+      # The reductions .apply accepts.
       REDUCTIONS = %i[mean sum].freeze
 
+      # @param logits [Tensor] any shape
+      # @param target [Tensor] of the logits' shape, in [0, 1]
+      # @param reduction [Symbol] :mean or :sum, over every element
+      # @return [Tensor] a scalar
+      # @raise [ArgumentError] for an unknown reduction, or shapes that differ
       def self.apply(logits, target, reduction: :mean)
         new(logits, target, reduction: reduction).forward
       end
@@ -42,6 +48,7 @@ module Maurograd
         @reduction = reduction
       end
 
+      # (see Maurograd::Ops::Add#forward)
       def forward
         logits, target = @inputs
         unless logits.shape == target.shape
@@ -62,6 +69,7 @@ module Maurograd
         out
       end
 
+      # (see Maurograd::Ops::Add#backward)
       def backward(grad_output)
         logits, target = @inputs
         bk = @backend

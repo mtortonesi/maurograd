@@ -17,6 +17,14 @@ module Maurograd
     # the op costs one pass forward and two backward, instead of the dozen
     # a composition of autograd ops would take.
     class GroupNorm
+      # Group normalization (Layers::GroupNorm).
+      #
+      # @param input [Tensor] [N, C, ...]
+      # @param gamma [Tensor, nil] the scale, [C]
+      # @param beta [Tensor, nil] the shift, [C]
+      # @param groups [Integer] a divisor of C
+      # @param eps [Float] added to the variance
+      # @return [Tensor] of the input's shape
       def self.apply(input, gamma, beta, groups:, eps: 1e-5)
         new(input, gamma, beta, groups, eps).forward
       end
@@ -32,6 +40,7 @@ module Maurograd
         @eps = eps
       end
 
+      # (see Maurograd::Ops::Add#forward)
       def forward
         @backend = bk = Ops.backend_of(*@inputs)
         y, @ctx = bk.group_norm_forward(@input.data, @gamma&.data, @beta&.data, @groups, @eps)
@@ -43,6 +52,7 @@ module Maurograd
         out
       end
 
+      # (see Maurograd::Ops::Add#backward)
       def backward(grad_output)
         dout = grad_output.is_a?(Tensor) ? grad_output.data : grad_output
         dx, dgamma, dbeta = @backend.group_norm_backward(@ctx, dout)

@@ -17,6 +17,10 @@ module Maurograd
     #
     # where N is the number of elements.
     class MSE
+      # @param pred [Tensor] any shape
+      # @param target [Tensor] of pred's shape
+      # @return [Tensor] mean((pred - target)^2), a scalar
+      # @raise [RuntimeError] if the shapes differ
       def self.apply(pred, target)
         new(pred, target).forward
       end
@@ -29,6 +33,7 @@ module Maurograd
         @n_elems = nil
       end
 
+      # (see Maurograd::Ops::Add#forward)
       def forward
         pred, target = @inputs
 
@@ -49,6 +54,7 @@ module Maurograd
         out
       end
 
+      # (see Maurograd::Ops::Add#backward)
       def backward(grad_output)
         pred, target = @inputs
 

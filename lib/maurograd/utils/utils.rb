@@ -3,6 +3,7 @@ require_relative "../debug"
 require_relative "../seed"
 
 module Maurograd
+  # Helpers shared by ops, layers and training loops.
   module Utils
     # Reduce ("undo") broadcasting for gradients.
     #
@@ -20,13 +21,11 @@ module Maurograd
     # broadcast (i.e., every axis where the original shape had size 1, and any
     # extra leading axes that were added).
     #
-    # Params:
-    # - grad:    native array gradient (shape = broadcasted shape)
-    # - shape:   target/original shape we want to reduce back to
-    # - backend: the backend `grad` belongs to
-    #
-    # Returns:
-    # - A native array with shape == `shape`
+    # @param grad [native array] the gradient, of the broadcast shape
+    # @param shape [Array<Integer>] the original shape to reduce back to
+    # @param backend [Module] the backend grad belongs to
+    # @return [native array] of the given shape
+    # @raise [ArgumentError] if grad's shape doesn't broadcast from shape
     def self.unbroadcast(grad, shape, backend = Maurograd.backend)
       # If shapes already match, nothing to do.
       return grad if grad.shape == shape
@@ -73,13 +72,10 @@ module Maurograd
     # Padding is applied only on the spatial dimensions (H and W), leaving batch (N)
     # and channels (C) unchanged.
     #
-    # Params:
-    # - x:        Numo::NArray (expected float type), shape [N, C, H, W]
-    # - padding:  integer P
-    #
-    # Returns:
-    # - If padding == 0: returns x (no copy)
-    # - Else: a new tensor with x copied into the centered region
+    # @param x [Numo::NArray] [N, C, H, W], a float type
+    # @param padding [Integer] P
+    # @return [Numo::NArray] x itself if P is 0, otherwise a new
+    #   [N, C, H + 2P, W + 2P] array with x in the centered region
     def self.pad_nchw(x, padding)
       return x if padding == 0
 
@@ -93,10 +89,20 @@ module Maurograd
       out
     end
 
+    # The C extension's im2col: each receptive field of an NCHW array as a
+    # row of a matrix, [N * OH * OW, C * KH * KW] (see Ops::Conv2D).
+    #
+    # @param args [Array] the arguments of Ext.im2col
+    # @return [Numo::SFloat]
     def self.im2col(*args)
       Maurograd::Ext.im2col(*args)
     end
 
+    # The C extension's col2im, the adjoint of im2col: sums each row back
+    # into the receptive field it came from.
+    #
+    # @param args [Array] the arguments of Ext.col2im
+    # @return [Numo::SFloat]
     def self.col2im(*args)
       Maurograd::Ext.col2im(*args)
     end
@@ -104,10 +110,20 @@ module Maurograd
     # 2D transpose helper.
     # In Numo, transpose(*axes) is a general axis permutation.
     # For a true 2D matrix transpose you want transpose(1, 0), not transpose(0, 1).
+    #
+    # @param x [Numo::NArray] 2D
+    # @return [Numo::NArray] its transpose
     def self.t2d(x)
       x.transpose(1, 0)
     end
 
+    # Raises if an array holds NaNs or infinite (or huge, above 1e30)
+    # values; a no-op unless Maurograd.debug is on.
+    #
+    # @param na [native array, Numo::NArray, Tensor]
+    # @param where [String] named in the error message
+    # @return [void]
+    # @raise [RuntimeError] for a non-finite value
     def self.assert_finite!(na, where:)
       # Off by default (see Maurograd.debug): this walks the entire array,
       # which is pure overhead on every forward/backward call once a model
@@ -142,6 +158,12 @@ module Maurograd
     # Random.new(seed) instance plus a Box-Muller transform, matching the
     # same seeding pattern Datasets::Batching already uses, so a seed here
     # affects only this call.
+    #
+    # @param shape [Array<Integer>] the dimensions
+    # @param mean [Float]
+    # @param std [Float]
+    # @param seed [Integer, nil]
+    # @return [Numo::SFloat]
     def self.rand_norm(*shape, mean: 0.0, std: 1.0, seed: nil)
       return Numo::SFloat.new(*shape).rand_norm(mean, std) if seed.nil?
 
@@ -159,9 +181,15 @@ module Maurograd
       Numo::SFloat.asarray(data).reshape(*shape)
     end
 
+    # Scales the gradients of params down, in place, so that their global
+    # L2 norm (of all of them together) is at most max_norm, as PyTorch's
+    # clip_grad_norm_. Call it between backward and the optimizer's step.
+    #
+    # @param params [Array<Tensor>] e.g. model.parameters; those without a gradient are skipped
+    # @param max_norm [Float]
+    # @param eps [Float] keeps the scale finite
+    # @return [Float] the norm before clipping
     def self.clip_grad_norm_(params, max_norm, eps: 1e-6)
-      # params: array of Tensor (model parameters).
-      # Assumes p.grad is a Numo::NArray float.
       total_sq = 0.0
 
       params.each do |p|

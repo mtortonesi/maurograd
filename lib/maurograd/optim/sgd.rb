@@ -32,6 +32,11 @@ module Maurograd
     class SGD < Optimizer
       attr_reader :lr, :momentum, :weight_decay
 
+      # @param params [Array<Tensor>] e.g. model.parameters
+      # @param lr [Float] the learning rate
+      # @param momentum [Float] 0 for plain SGD
+      # @param weight_decay [Float] the L2 penalty's coefficient
+      # @raise [ArgumentError] for a negative momentum or weight decay
       def initialize(params, lr: 1e-2, momentum: 0.0, weight_decay: 0.0)
         super(params)
         raise ArgumentError, "momentum must be >= 0, got #{momentum}" if momentum.negative?
@@ -53,6 +58,8 @@ module Maurograd
       # - If a parameter has no gradient yet (grad=nil), we skip it.
       # - We replace `.data` with the updated array (like typical optimizers,
       #   the parameter Tensor object itself stays the same).
+      #
+      # @return [void]
       def step
         each_updatable_param do |p, grad, i|
           g = grad

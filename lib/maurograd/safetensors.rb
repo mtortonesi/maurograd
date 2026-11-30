@@ -21,6 +21,7 @@ module Maurograd
   #                             "data_offsets": [0, 24]}, ...}
   #   the rest     the tensors' raw bytes, row-major, little-endian
   module SafeTensors
+    # The safetensors dtype of each Numo array class.
     DTYPES = {
       ::Numo::SFloat => "F32", ::Numo::DFloat => "F64",
       ::Numo::Int8 => "I8", ::Numo::Int16 => "I16", ::Numo::Int32 => "I32", ::Numo::Int64 => "I64",
@@ -35,6 +36,13 @@ module Maurograd
       # Writes `tensors`, a Hash from names to Numo arrays (or Tensors, or
       # anything Numo can cast), to `path`. `metadata` is an optional Hash
       # of strings, stored in the header.
+      #
+      # @param tensors [Hash{String, Symbol => Numo::NArray, Tensor, Array}]
+      # @param path [String]
+      # @param metadata [Hash, nil] stored as strings
+      # @return [String] path
+      # @raise [ArgumentError] for an array whose dtype safetensors doesn't have
+      # @raise [NotImplementedError] on a big-endian machine
       def save(tensors, path, metadata: nil)
         check_little_endian!
         header = {}
@@ -60,7 +68,11 @@ module Maurograd
       end
 
       # Reads a safetensors file into a Hash from names to Numo arrays.
-      # Raises ArgumentError if the file is malformed.
+      #
+      # @param path [String]
+      # @return [Hash{String => Numo::NArray}]
+      # @raise [ArgumentError] if the file is malformed
+      # @raise [NotImplementedError] on a big-endian machine
       def load(path)
         check_little_endian!
         File.open(path, "rb") do |f|

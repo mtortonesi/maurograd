@@ -1,6 +1,16 @@
 module Maurograd
   module Ops
+    # Elementwise power with a constant exponent: x ** n.
+    #
+    # Forward: out = x ** n
+    # Backward: dL/dx = grad_output * n * x ** (n - 1)
     class Power
+      # x ** exponent (Tensor#**, and Tensor#/ by a Tensor).
+      #
+      # @param tensor [Tensor]
+      # @param exponent [Numeric]
+      # @return [Tensor] of the tensor's shape
+      # @raise [ArgumentError] if the exponent isn't a number
       def self.apply(tensor, exponent)
         new(tensor, exponent).forward
       end
@@ -18,6 +28,7 @@ module Maurograd
         @exponent = exponent
       end
 
+      # (see Maurograd::Ops::Add#forward)
       def forward
         tensor = @inputs.first
         result_data = tensor.data**@exponent
@@ -29,6 +40,7 @@ module Maurograd
         result
       end
 
+      # (see Maurograd::Ops::Add#backward)
       def backward(grad_output)
         tensor = @inputs.first
         return unless tensor.requires_grad

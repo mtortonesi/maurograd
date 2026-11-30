@@ -24,6 +24,13 @@ module Maurograd
     class ConvTranspose2D < Module
       attr_accessor :weights, :bias, :stride, :padding, :output_padding
 
+      # @param in_channels [Integer] Cin
+      # @param out_channels [Integer] Cout
+      # @param kernel_size [Integer, Array<Integer>] e.g. 4, or [kh, kw]
+      # @param stride [Integer] the upsampling factor
+      # @param padding [Integer] cropped from each border of the output
+      # @param output_padding [Integer] in 0...stride, added at the bottom and right
+      # @param seed [Integer, nil] for reproducible weight initialization
       def initialize(in_channels, out_channels, kernel_size, stride: 1, padding: 0, output_padding: 0, seed: nil)
         @stride = stride
         @padding = padding
@@ -36,6 +43,9 @@ module Maurograd
         @bias = Maurograd::Tensor.new(Numo::SFloat.zeros(out_channels), requires_grad: true)
       end
 
+      # @param input [Tensor] [N, Cin, H, W]
+      # @return [Tensor] [N, Cout, OH, OW], OH = (H - 1) stride - 2 padding + Kh + output_padding
+      # @raise [ArgumentError] for an input that doesn't match the weights
       def forward(input)
         Maurograd::Ops::ConvTranspose2D.apply(input, @weights, @bias,
           stride: @stride, padding: @padding, output_padding: @output_padding)

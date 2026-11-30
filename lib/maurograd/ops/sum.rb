@@ -20,14 +20,25 @@ module Maurograd
     #
     # Mean is this sum times 1/count (Tensor#mean).
     class Sum
+      # The sum of all elements, or over the given axes (Tensor#sum).
+      #
+      # @param tensor [Tensor]
+      # @param axis [Integer, Array<Integer>, nil] the axes to sum over; all if nil
+      # @param keepdims [Boolean] keep the summed axes, with size 1
+      # @return [Tensor] a scalar, or the shape without (or with size-1) summed axes
+      # @raise [ArgumentError] for an axis out of range or repeated
       def self.apply(tensor, axis: nil, keepdims: false)
         new(tensor, axis: axis, keepdims: keepdims).forward
       end
 
       # Turns `axis` (nil, an Integer or an Array of them) into a sorted
       # Array of non-negative axes for a tensor with `ndim` dimensions, or
-      # nil for "all axes". Raises ArgumentError for an axis out of range or
-      # given twice.
+      # nil for "all axes".
+      #
+      # @param axis [Integer, Array<Integer>, nil] negative axes count from the end
+      # @param ndim [Integer]
+      # @return [Array<Integer>, nil]
+      # @raise [ArgumentError] for an axis out of range or given twice
       def self.normalize_axes(axis, ndim)
         return nil if axis.nil?
 
@@ -53,6 +64,7 @@ module Maurograd
         @keepdims = keepdims
       end
 
+      # (see Maurograd::Ops::Add#forward)
       def forward
         tensor = @inputs.first
         bk = tensor.backend
@@ -71,6 +83,7 @@ module Maurograd
         result
       end
 
+      # (see Maurograd::Ops::Add#backward)
       def backward(grad_output)
         tensor = @inputs.first
         return unless tensor.requires_grad

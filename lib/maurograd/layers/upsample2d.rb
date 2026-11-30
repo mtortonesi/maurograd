@@ -11,12 +11,16 @@ module Maurograd
     class Upsample2D < Module
       attr_reader :scale
 
+      # @param scale [Integer] the upsampling factor, positive
+      # @raise [ArgumentError] for a scale that isn't a positive Integer
       def initialize(scale: 2)
         raise ArgumentError, "scale must be a positive Integer, got #{scale.inspect}" unless scale.is_a?(Integer) && scale.positive?
 
         @scale = scale
       end
 
+      # @param input [Tensor] [N, C, H, W]
+      # @return [Tensor] [N, C, H * scale, W * scale]
       def forward(input) = input.upsample2d(@scale)
     end
   end

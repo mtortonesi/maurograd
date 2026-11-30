@@ -17,6 +17,15 @@ module Maurograd
     # Subclasses with a parameter (LeakyReLU's slope, Clamp's bounds) take
     # it as a keyword argument after the input.
     class Elementwise
+      # f(x), elementwise (Tensor#exp, #log, #sigmoid, #tanh, #silu,
+      # #softplus, #log_sigmoid, #leaky_relu, #clamp).
+      #
+      # After the input come the subclass's keyword arguments, if any:
+      # negative_slope: for LeakyReLU, min: and max: for Clamp.
+      #
+      # @param input [Tensor]
+      # @return [Tensor] of the input's shape
+      # @raise [ArgumentError] for invalid Clamp bounds
       def self.apply(input, ...)
         new(input, ...).forward
       end
@@ -27,6 +36,7 @@ module Maurograd
         @inputs = [input]
       end
 
+      # (see Maurograd::Ops::Add#forward)
       def forward
         input = @inputs.first
         @y = compute(input.backend, input.data)
@@ -37,6 +47,7 @@ module Maurograd
         out
       end
 
+      # (see Maurograd::Ops::Add#backward)
       def backward(grad_output)
         input = @inputs.first
         return unless input.requires_grad

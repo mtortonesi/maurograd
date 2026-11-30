@@ -27,10 +27,22 @@ module Maurograd
     # The mask is drawn from the backend's random number generator, so
     # Maurograd.seed! makes it reproducible.
     class Dropout
+      # Inverted dropout (Layers::Dropout).
+      #
+      # @param input [Tensor]
+      # @param p [Float] the probability of dropping each element, in [0, 1]
+      # @param training [Boolean] drop, or return the input unchanged
+      # @return [Tensor] of the input's shape (the input itself in eval mode or for p = 0)
+      # @raise [ArgumentError] for p outside [0, 1]
       def self.apply(input, p: 0.5, training: true)
         new(input, p, training).forward
       end
 
+      # Checks a dropout probability.
+      #
+      # @param p [Numeric]
+      # @return [void]
+      # @raise [ArgumentError] unless p is in [0, 1]
       def self.validate_p!(p)
         return if p.is_a?(Numeric) && p >= 0.0 && p <= 1.0
 
@@ -47,6 +59,7 @@ module Maurograd
         @mask = nil
       end
 
+      # (see Maurograd::Ops::Add#forward)
       def forward
         input = @inputs.first
 
@@ -70,6 +83,7 @@ module Maurograd
         out
       end
 
+      # (see Maurograd::Ops::Add#backward)
       def backward(grad_output)
         input = @inputs.first
         return unless input.requires_grad
