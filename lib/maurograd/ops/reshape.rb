@@ -68,6 +68,9 @@ module Maurograd
 
       attr_reader :inputs, :shape
 
+      # Builds the op without running it: use .apply.
+      #
+      # @private
       def initialize(input, shape)
         @inputs = [input]
         @shape = self.class.resolve_shape(shape, input.size)

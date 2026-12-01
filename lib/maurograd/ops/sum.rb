@@ -57,6 +57,9 @@ module Maurograd
 
       attr_reader :inputs, :axes
 
+      # Builds the op without running it: use .apply.
+      #
+      # @private
       def initialize(tensor, axis: nil, keepdims: false)
         # Store the tensor in inputs for backtracking.
         @inputs = [tensor]

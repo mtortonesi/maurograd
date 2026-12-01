@@ -44,6 +44,9 @@ module Maurograd
 
       attr_reader :inputs, :kernel_h, :kernel_w, :stride, :padding
 
+      # Builds the op without running it: use .apply.
+      #
+      # @private
       def initialize(input, kernel_h, kernel_w, stride, padding)
         @inputs = [input]
         @kernel_h = kernel_h

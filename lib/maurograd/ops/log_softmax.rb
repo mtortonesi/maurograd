@@ -35,6 +35,9 @@ module Maurograd
 
       attr_reader :inputs, :axes
 
+      # Builds the op without running it: use .apply.
+      #
+      # @private
       def initialize(input, axis: nil, keepdims: false)
         @inputs = [input]
         @axes = Sum.normalize_axes(axis, input.ndim) || (0...input.ndim).to_a
@@ -103,6 +106,9 @@ module Maurograd
 
       attr_reader :inputs, :axis
 
+      # Builds the op without running it: use .apply.
+      #
+      # @private
       def initialize(input, axis: -1)
         @inputs = [input]
         @axis = Sum.normalize_axes(axis, input.ndim).first

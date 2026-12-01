@@ -28,6 +28,9 @@ module Maurograd
 
       attr_reader :inputs, :axis
 
+      # Builds the op without running it: use .apply.
+      #
+      # @private
       def initialize(tensors, axis: 0)
         unless tensors.is_a?(Array) && !tensors.empty? && tensors.all?(Tensor)
           raise ArgumentError, "concat needs a non-empty Array of Tensors"

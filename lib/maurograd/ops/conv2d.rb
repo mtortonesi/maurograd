@@ -69,6 +69,9 @@ module Maurograd
 
       attr_reader :inputs, :stride, :padding
 
+      # Builds the op without running it: use .apply.
+      #
+      # @private
       def initialize(input, weight, bias = nil, stride = 1, padding = 0)
         # Store only non-nil inputs so that graph traversal is easy.
         # Backward must mirror the same order.

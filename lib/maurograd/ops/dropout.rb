@@ -51,6 +51,9 @@ module Maurograd
 
       attr_reader :inputs
 
+      # Builds the op without running it: use .apply.
+      #
+      # @private
       def initialize(input, p, training)
         self.class.validate_p!(p)
         @inputs = [input]

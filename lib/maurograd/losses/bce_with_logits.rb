@@ -39,6 +39,9 @@ module Maurograd
 
       attr_reader :inputs
 
+      # Builds the op without running it: use .apply.
+      #
+      # @private
       def initialize(logits, target, reduction: :mean)
         unless REDUCTIONS.include?(reduction)
           raise ArgumentError, "reduction must be one of #{REDUCTIONS.inspect}, got #{reduction.inspect}"

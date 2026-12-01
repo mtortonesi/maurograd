@@ -243,6 +243,7 @@ module Maurograd
         Lib.greater_equal(a, b)
       end
 
+      # (see CPU.all_finite?)
       def all_finite?(x)
         CPU.all_finite?(to_numo(x))
       end
@@ -400,6 +401,12 @@ module Maurograd
       # Whether the pooling windows tile the input exactly: no padding, a
       # stride equal to the kernel, and sizes divisible by it.
       #
+      # @param h [Integer] the input's height
+      # @param w [Integer] the input's width
+      # @param kh [Integer]
+      # @param kw [Integer]
+      # @param stride [Integer]
+      # @param padding [Integer]
       # @return [Boolean]
       def tiling_pool?(h, w, kh, kw, stride, padding)
         padding.zero? && stride == kh && stride == kw && (h % kh).zero? && (w % kw).zero?

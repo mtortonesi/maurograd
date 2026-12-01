@@ -31,6 +31,9 @@ module Maurograd
 
       attr_reader :inputs
 
+      # Builds the op without running it: use .apply.
+      #
+      # @private
       def initialize(a, b)
         n = a.shape[0]
         unless a.ndim == 2 && a.shape[1] == n
@@ -91,6 +94,9 @@ module Maurograd
 
       attr_reader :inputs
 
+      # Builds the op without running it: use .apply.
+      #
+      # @private
       def initialize(a)
         unless a.ndim == 2 && a.shape[0] == a.shape[1]
           raise ArgumentError, "logdet needs a square matrix, got shape #{a.shape.inspect}"

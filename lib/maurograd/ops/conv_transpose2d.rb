@@ -55,6 +55,9 @@ module Maurograd
 
       attr_reader :inputs, :stride, :padding, :output_padding
 
+      # Builds the op without running it: use .apply.
+      #
+      # @private
       def initialize(input, weight, bias = nil, stride: 1, padding: 0, output_padding: 0)
         unless input.ndim == 4 && weight.ndim == 4 && input.shape[1] == weight.shape[0]
           raise ArgumentError, "conv_transpose2d expects input [N, Cin, H, W] and weight [Cin, Cout, Kh, Kw], " \

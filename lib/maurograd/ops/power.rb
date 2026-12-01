@@ -17,6 +17,9 @@ module Maurograd
 
       attr_reader :inputs
 
+      # Builds the op without running it: use .apply.
+      #
+      # @private
       def initialize(tensor, exponent)
         # Check that the exponent is a number (Integer, Float, etc.)
         unless exponent.is_a?(Numeric)

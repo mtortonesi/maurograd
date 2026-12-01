@@ -45,6 +45,9 @@ module Maurograd
 
       attr_reader :inputs
 
+      # Builds the op without running it: use .apply.
+      #
+      # @private
       def initialize(input, weight, bias = nil)
         @inputs = [input, weight, bias].compact
 

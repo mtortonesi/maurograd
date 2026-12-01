@@ -64,6 +64,9 @@ module Maurograd
 
       attr_reader :inputs, :axis, :start, :stop
 
+      # Builds the op without running it: use .apply.
+      #
+      # @private
       def initialize(input, axis, range)
         @inputs = [input]
         @axis = Sum.normalize_axes(axis, input.ndim).first

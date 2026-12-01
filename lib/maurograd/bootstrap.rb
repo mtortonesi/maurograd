@@ -21,6 +21,8 @@ module Maurograd
     # This must run before those libraries are loaded: both read the
     # variables once, when they initialize. To experiment with threading,
     # set the variables explicitly in the environment of the process.
+    #
+    # @return [void]
     def self.limit_blas_threads!
       BLAS_THREAD_VARS.each { |var| ENV[var] ||= "1" }
     end

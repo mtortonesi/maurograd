@@ -375,24 +375,38 @@ module Maurograd
     # returns a Tensor of the same shape.
 
     # e^x (Ops::Exp).
+    #
+    # @return [Tensor] of the same shape
     def exp = Ops::Exp.apply(self)
 
     # The natural logarithm (Ops::Log): -Infinity at 0, NaN below.
+    #
+    # @return [Tensor] of the same shape
     def log = Ops::Log.apply(self)
 
     # 1 / (1 + e^-x) (Ops::Sigmoid).
+    #
+    # @return [Tensor] of the same shape
     def sigmoid = Ops::Sigmoid.apply(self)
 
     # The hyperbolic tangent (Ops::Tanh).
+    #
+    # @return [Tensor] of the same shape
     def tanh = Ops::Tanh.apply(self)
 
     # x * sigmoid(x) (Ops::SiLU).
+    #
+    # @return [Tensor] of the same shape
     def silu = Ops::SiLU.apply(self)
 
     # log(1 + e^x), computed without overflow.
+    #
+    # @return [Tensor] of the same shape
     def softplus = Ops::Softplus.apply(self)
 
     # log(sigmoid(x)), computed without underflow.
+    #
+    # @return [Tensor] of the same shape
     def log_sigmoid = Ops::LogSigmoid.apply(self)
 
     # x for x > 0, negative_slope * x otherwise (Ops::LeakyReLU).

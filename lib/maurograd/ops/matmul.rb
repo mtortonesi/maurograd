@@ -30,6 +30,9 @@ module Maurograd
 
       attr_reader :inputs
 
+      # Builds the op without running it: use .apply.
+      #
+      # @private
       def initialize(a, b)
         @inputs = [a, b]
       end

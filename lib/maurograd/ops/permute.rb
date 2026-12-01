@@ -56,6 +56,9 @@ module Maurograd
 
       attr_reader :inputs, :axes
 
+      # Builds the op without running it: use .apply.
+      #
+      # @private
       def initialize(input, axes)
         @inputs = [input]
         @axes = self.class.normalize_axes(axes, input.ndim)
