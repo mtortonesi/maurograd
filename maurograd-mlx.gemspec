@@ -33,7 +33,7 @@ Gem::Specification.new do |spec|
   spec.files = Dir.chdir(__dir__) do
     `git ls-files -z`.split("\x0").select do |f|
       f.start_with?("ext/maurograd_mlx/") ||
-        %w[lib/maurograd/backends/mlx.rb lib/maurograd-mlx.rb LICENSE].include?(f)
+        %w[lib/maurograd/backends/mlx.rb lib/maurograd-mlx.rb sig/maurograd_mlx.rbs LICENSE].include?(f)
     end
   end
 

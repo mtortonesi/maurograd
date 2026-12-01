@@ -1,0 +1,98 @@
+# Signatures of the maurograd-mlx gem: the bindings to mlx-c, and the MLX
+# backend built on them. Types shared with maurograd (the backend
+# interface, native arrays) are in maurograd.rbs.
+
+module Maurograd
+  # The maurograd_mlx extension: a thin binding to mlx-c. MLX is lazy:
+  # operations record a graph, computed by eval or when read back.
+  module MLX
+    # Raised when an MLX call fails.
+    class Error < StandardError
+    end
+
+    # One MLX array, released when Ruby collects the wrapper.
+    class Array
+      include Backends::_NativeArray
+
+      def coerce: (Numeric other) -> [Array, Array]
+      def dtype: () -> (:float32 | :int32 | :bool | :other)
+      def to_numo: () -> Numo::NArray
+    end
+
+    type axes = ::Array[Integer]
+
+    def self.from_numo: (Numo::NArray x) -> Array
+    def self.to_numo: (Array x) -> Numo::NArray
+
+    def self.zeros: (axes shape) -> Array
+    def self.ones: (axes shape) -> Array
+    def self.arange: (Integer n) -> Array
+    def self.bernoulli: (axes shape, Float keep_prob) -> Array
+    def self.normal: (axes shape) -> Array
+    def self.uniform: (axes shape) -> Array
+    def self.seed: (Integer n) -> nil
+
+    def self.reshape: (Array x, axes shape) -> Array
+    def self.transpose: (Array x, axes axes) -> Array
+    def self.slice: (Array x, axes start, axes stop, axes strides) -> Array
+    def self.stack: (::Array[Array] arrays) -> Array
+    def self.concatenate: (::Array[Array] arrays, Integer axis) -> Array
+    def self.pad: (Array x, axes axes, axes before, axes after, Float value) -> Array
+
+    def self.sum: (Array x, (Integer | axes)? axes, bool keepdims) -> Array
+    def self.mean: (Array x, (Integer | axes)? axes, bool keepdims) -> Array
+    def self.max: (Array x, (Integer | axes)? axes, bool keepdims) -> Array
+    def self.argmax: (Array x, Integer axis) -> Array
+
+    def self.exp: (Array x) -> Array
+    def self.log: (Array x) -> Array
+    def self.sqrt: (Array x) -> Array
+    def self.log1p: (Array x) -> Array
+    def self.abs: (Array x) -> Array
+    def self.maximum: (Array a, Array | Numeric b) -> Array
+    def self.minimum: (Array a, Array | Numeric b) -> Array
+    def self.greater: (Array a, Array | Numeric b) -> Array
+    def self.greater_equal: (Array a, Array | Numeric b) -> Array
+    def self.equal: (Array a, Array | Numeric b) -> Array
+
+    def self.matmul: (Array a, Array b) -> Array
+    def self.solve: (Array a, Array b) -> Array
+    def self.inv: (Array a) -> Array
+    def self.logdet: (Array a) -> Array
+    def self.one_hot: (Array indices, Integer num_classes) -> Array
+
+    # Channels-last: x [N, H, W, C], w [Cout, KH, KW, C].
+    def self.conv2d: (Array x, Array w, Integer stride, Integer padding) -> Array
+    # x [N, H, W, Cin], w [Cout, Kh, Kw, Cin].
+    def self.conv_transpose2d: (Array x, Array w, Integer stride, Integer padding, Integer output_padding) -> Array
+
+    def self.eval: (::Array[Array?] arrays) -> nil
+    def self.async_eval: (::Array[Array?] arrays) -> nil
+
+    # MLX's reverse-mode differentiation of the function the block
+    # defines.
+    # @parameter primals the block's inputs.
+    # @parameter cotangents the gradients of its outputs.
+    # @returns the gradient of each primal.
+    def self.vjp: (::Array[Array] primals, ::Array[Array] cotangents) { (*Array) -> ::Array[Array] } -> ::Array[Array]
+
+    def self.device: () -> (:gpu | :cpu)
+    def self.device=: (:gpu | :cpu) -> (:gpu | :cpu)
+  end
+
+  module Backends
+    # The Apple Silicon backend, on MLX.
+    module MLX
+      extend _Backend
+
+      Lib: singleton(Maurograd::MLX)
+
+      def self.first_max_mask: (Maurograd::MLX::Array windows, Maurograd::MLX::Array max, Maurograd::MLX::Array offsets, Integer axis) -> Maurograd::MLX::Array
+      def self.tiling_pool?: (Integer h, Integer w, Integer kh, Integer kw, Integer stride, Integer padding) -> bool
+      def self.conv2d_nchw: (Maurograd::MLX::Array x, Maurograd::MLX::Array w, Integer stride, Integer padding) -> Maurograd::MLX::Array
+      def self.conv_transpose2d_nchw: (Maurograd::MLX::Array x, Maurograd::MLX::Array w, Integer stride, Integer padding, Integer output_padding) -> Maurograd::MLX::Array
+      def self.pool_windows: (Maurograd::MLX::Array x, Integer kh, Integer kw, Integer stride, Integer padding) -> Maurograd::MLX::Array
+      def self.integer_type?: (Numo::NArray x) -> bool
+    end
+  end
+end

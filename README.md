@@ -57,6 +57,12 @@ To work on Maurograd itself: `bundle install`, then `./bin/build_ext` to
 build the extensions (the MLX one is skipped without mlx-c) and
 `bundle exec bake ci` to build and run the tests.
 
+The API is documented with YARD (`bundle exec yard doc`, then open
+`doc/index.html`), and typed by the RBS signatures in `sig/`, which ship
+with the gems. `bundle exec bake documentation signatures` checks that
+every public method has both; `bundle exec bake signatures_test` runs the
+tests with every call checked against its signature.
+
 
 ## Examples
 

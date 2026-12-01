@@ -53,6 +53,31 @@ def lint_fix
   system("bundle", "exec", "standardrb", "--fix", exception: true)
 end
 
+# Check that every public object in lib/ has YARD documentation, and that
+# YARD finds nothing to warn about (e.g. a link it can't resolve).
+def documentation
+  require "open3"
+  output, status = Open3.capture2e("bundle", "exec", "yard", "stats", "--list-undoc", chdir: ROOT)
+  puts output
+  return if status.success? && output.include?("100.00% documented") && !output.include?("[warn]")
+
+  raise "the documentation is incomplete, or YARD warned (see above)"
+end
+
+# Check that the signatures in sig/ are well-formed, and that every public
+# method in lib/ has one (see script/signature_coverage.rb).
+def signatures
+  system("bundle", "exec", "rbs", "-I", "sig", "validate", exception: true, chdir: ROOT)
+  system("bundle", "exec", "ruby", "script/signature_coverage.rb", exception: true, chdir: ROOT)
+end
+
+# Run the test suite with the signatures checked at runtime: every call to
+# a method they declare must match its types (see script/rbs_test_setup.rb).
+def signatures_test
+  env = {"RBS_TEST_TARGET" => "Maurograd::*", "RBS_TEST_OPT" => "-I sig", "RBS_TEST_LOGLEVEL" => "error"}
+  system(env, "bundle", "exec", "ruby", "-r", "./script/rbs_test_setup", "-S", "sus", exception: true, chdir: ROOT)
+end
+
 private
 
 def gem_version

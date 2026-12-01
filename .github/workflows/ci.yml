@@ -58,9 +58,11 @@ jobs:
           # with "undefined symbol: LAPACKE_sgesv").
           cache-version: 3
 
-      - name: Lint
+      # Style, the API documentation (complete, no YARD warnings) and the
+      # signatures in sig/ (well-formed, one for every public method).
+      - name: Lint, documentation and signatures
         if: matrix.lint
-        run: bundle exec bake lint
+        run: bundle exec bake lint documentation signatures
 
       - name: Build extension and run test suite
         env:
@@ -68,6 +70,12 @@ jobs:
           # if the backend doesn't build or load.
           MAUROGRAD_REQUIRE_MLX: ${{ matrix.mlx && '1' || '' }}
         run: bundle exec bake ci
+
+      # The test suite again, with every call to a method the signatures
+      # declare checked against its types. Here, where both backends run.
+      - name: Check the signatures at runtime
+        if: matrix.mlx
+        run: bundle exec bake signatures_test
 
   # Builds the gems, installs them outside the checkout and trains a few
   # steps with the installed copy: catches files missing from the gemspec,

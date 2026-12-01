@@ -1,0 +1,724 @@
+# Signatures of the maurograd gem's public API. The documentation of each
+# method, with the shapes of its arguments, is in the YARD comments of
+# lib/; this file gives the types, and spells out the contracts the
+# pieces share: native arrays, backends, ops and modules.
+
+# Only the Numo classes these signatures name, without their methods:
+# numo-narray-alt ships no signatures of its own. The superclasses are the
+# real ones, so these declarations merge with any that appear later.
+module Numo
+  class NArray
+  end
+
+  class SFloat < NArray
+  end
+
+  class DFloat < NArray
+  end
+
+  class Int32 < NArray
+  end
+
+  class UInt8 < NArray
+  end
+end
+
+module Maurograd
+  VERSION: String
+
+  # The thread variable that Maurograd.no_grad sets to false.
+  GRAD_ENABLED_KEY: Symbol
+
+  # Whether expensive checks such as Utils.assert_finite! run.
+  attr_accessor self.debug: bool
+
+  # Data a Tensor can be built from: host data, a native array of any
+  # backend, or another Tensor.
+  type tensor_data = Numeric | Array[untyped] | Numo::NArray | Backends::_NativeArray | Tensor
+
+  # A backend, or its name (:cpu, :mlx).
+  type backend_spec = Symbol | String | Backends::_Backend
+
+  # An axis, several axes, or nil for all of them.
+  type axes = Integer | Array[Integer] | nil
+
+  def self.backend: () -> Backends::_Backend
+  def self.backend=: (backend_spec name_or_backend) -> backend_spec
+
+  # Runs the block without recording a graph (per thread, nestable).
+  # @returns the block's value.
+  def self.no_grad: [T] () { () -> T } -> T
+  def self.grad_enabled?: () -> bool
+
+  def self.seed!: (Integer n) -> Integer
+
+  def self.randn: (*Integer | Array[Integer] shape, ?backend: backend_spec?, ?requires_grad: bool) -> Tensor
+  def self.rand: (*Integer | Array[Integer] shape, ?backend: backend_spec?, ?requires_grad: bool) -> Tensor
+  def self.randn_like: (Tensor tensor) -> Tensor
+  def self.rand_like: (Tensor tensor) -> Tensor
+
+  def self.concat: (Array[Tensor] tensors, ?axis: Integer) -> Tensor
+  def self.solve: (Tensor a, Tensor b) -> Tensor
+
+  # Sets the BLAS and OpenMP thread counts before those libraries load.
+  module Bootstrap
+    BLAS_THREAD_VARS: Array[String]
+
+    def self.limit_blas_threads!: () -> void
+  end
+
+  module Backends
+    # What every backend's arrays support directly, so that op and
+    # optimizer formulas read like the math: arithmetic between two arrays
+    # (with broadcasting) and with Numerics (on either side, through
+    # coerce), and their shape. Everything else is a method of the backend.
+    interface _NativeArray
+      def shape: () -> Array[Integer]
+      def size: () -> Integer
+      def +: (_NativeArray | Numeric other) -> _NativeArray
+      def -: (_NativeArray | Numeric other) -> _NativeArray
+      def *: (_NativeArray | Numeric other) -> _NativeArray
+      def /: (_NativeArray | Numeric other) -> _NativeArray
+      def **: (_NativeArray | Numeric other) -> _NativeArray
+      def -@: () -> _NativeArray
+    end
+
+    # The backend interface: where tensor data lives, and the operations
+    # the ops need on it. Backends::CPU is the reference implementation,
+    # with the semantics of each method in its YARD comments; the other
+    # backends must match it.
+    #
+    # The fused NN kernels return their result with an opaque `ctx`, which
+    # the matching *_backward takes back: what each backend saves for the
+    # backward pass is its own business.
+    interface _Backend
+      def name: () -> Symbol
+
+      # Conversion
+      def native?: (untyped x) -> bool
+      def from: (Numeric | Array[untyped] | Numo::NArray x) -> _NativeArray
+      def to_numo: (_NativeArray x) -> Numo::NArray
+      def item: (_NativeArray x) -> Float
+      def eval: (Array[_NativeArray?] arrays) -> void
+      def eval_async: (Array[_NativeArray?] arrays) -> void
+
+      # Creation and randomness
+      def zeros: (Array[Integer] shape) -> _NativeArray
+      def ones: (Array[Integer] shape) -> _NativeArray
+      def bernoulli: (Array[Integer] shape, Float keep_prob) -> _NativeArray
+      def normal: (Array[Integer] shape) -> _NativeArray
+      def uniform: (Array[Integer] shape) -> _NativeArray
+      def seed: (Integer n) -> void
+
+      # Shape
+      def reshape: (_NativeArray x, *Integer shape) -> _NativeArray
+      def transpose: (_NativeArray x, *Integer axes) -> _NativeArray
+      def slice: (_NativeArray x, Integer axis, Integer start, Integer stop) -> _NativeArray
+      def pad: (_NativeArray x, Integer axis, Integer before, Integer after) -> _NativeArray
+      def concat: (Array[_NativeArray] arrays, Integer axis) -> _NativeArray
+
+      # Reductions: a 0-dimensional array for axis: nil
+      def sum: (_NativeArray x, ?axis: axes, ?keepdims: bool) -> _NativeArray
+      def mean: (_NativeArray x, ?axis: axes, ?keepdims: bool) -> _NativeArray
+      def max: (_NativeArray x, ?axis: axes, ?keepdims: bool) -> _NativeArray
+
+      # Elementwise math; comparisons give float 0/1 masks
+      def exp: (_NativeArray x) -> _NativeArray
+      def log: (_NativeArray x) -> _NativeArray
+      def sqrt: (_NativeArray x) -> _NativeArray
+      def log1p: (_NativeArray x) -> _NativeArray
+      def abs: (_NativeArray x) -> _NativeArray
+      def maximum: (_NativeArray a, _NativeArray | Numeric b) -> _NativeArray
+      def minimum: (_NativeArray a, _NativeArray | Numeric b) -> _NativeArray
+      def greater: (_NativeArray a, _NativeArray | Numeric b) -> _NativeArray
+      def greater_equal: (_NativeArray a, _NativeArray | Numeric b) -> _NativeArray
+      def all_finite?: (_NativeArray x) -> bool
+
+      # Linear algebra
+      def matmul: (_NativeArray a, _NativeArray b) -> _NativeArray
+      def solve: (_NativeArray a, _NativeArray b) -> _NativeArray
+      def inv: (_NativeArray a) -> _NativeArray
+      def logdet: (_NativeArray a) -> _NativeArray
+      def one_hot: (_NativeArray | Array[Integer] indices, Integer num_classes) -> _NativeArray
+
+      # Fused NN kernels, on NCHW arrays
+      # @returns [y, ctx]
+      def conv2d_forward: (_NativeArray x, _NativeArray w, _NativeArray? b, Integer stride, Integer padding) -> [_NativeArray, untyped]
+      # @returns [dx, dw, db], nil for each gradient not wanted
+      def conv2d_backward: (untyped ctx, _NativeArray dout, want_dx: bool, want_dw: bool, want_db: bool) -> [_NativeArray?, _NativeArray?, _NativeArray?]
+      def conv_transpose2d_forward: (_NativeArray x, _NativeArray w, _NativeArray? b, Integer stride, Integer padding, Integer output_padding) -> [_NativeArray, untyped]
+      def conv_transpose2d_backward: (untyped ctx, _NativeArray dout, want_dx: bool, want_dw: bool, want_db: bool) -> [_NativeArray?, _NativeArray?, _NativeArray?]
+      def maxpool2d_forward: (_NativeArray x, Integer kh, Integer kw, Integer stride, Integer padding) -> [_NativeArray, untyped]
+      def maxpool2d_backward: (untyped ctx, _NativeArray dout) -> _NativeArray
+      def relu_forward: (_NativeArray x) -> [_NativeArray, untyped]
+      def relu_backward: (untyped ctx, _NativeArray dout) -> _NativeArray
+      # @returns [y, ctx, batch_mean, batch_var]
+      def batchnorm2d_forward: (_NativeArray x, _NativeArray? mean, _NativeArray? var, _NativeArray? gamma, _NativeArray? beta, Float eps) -> [_NativeArray, untyped, _NativeArray, _NativeArray]
+      # @returns [dx, dgamma, dbeta]
+      def batchnorm2d_backward: (untyped ctx, _NativeArray dout, training: bool) -> [_NativeArray, _NativeArray?, _NativeArray?]
+      def group_norm_forward: (_NativeArray x, _NativeArray? gamma, _NativeArray? beta, Integer groups, Float eps) -> [_NativeArray, untyped]
+      def group_norm_backward: (untyped ctx, _NativeArray dout) -> [_NativeArray, _NativeArray?, _NativeArray?]
+    end
+
+    def self.register: (Symbol | String name, _Backend backend) -> _Backend
+    def self.register_loader: (Symbol | String name) { () -> void } -> Proc
+    def self.fetch: (backend_spec name_or_backend) -> _Backend
+    def self.loaded: () -> Array[_Backend]
+    def self.available: () -> Array[Symbol]
+
+    # The reference backend: Numo arrays, BLAS and the C extension.
+    module CPU
+      extend _Backend
+
+      def self.contiguous_sfloat: (Numo::NArray a) -> Numo::SFloat
+    end
+  end
+
+  # The node of the autograd graph: data on a backend, its gradient, and
+  # the op that computed it.
+  class Tensor
+    attr_accessor data: Backends::_NativeArray
+    attr_accessor grad: Backends::_NativeArray?
+    attr_accessor creator: Ops::_Op?
+    attr_reader requires_grad: bool
+    attr_reader backend: Backends::_Backend
+
+    def initialize: (tensor_data data, ?requires_grad: bool, ?backend: backend_spec?) -> void
+    def self.to_native: (tensor_data x, Backends::_Backend backend) -> Backends::_NativeArray
+
+    def device: () -> Symbol
+    def to_numo: () -> Numo::NArray
+    def item: () -> Float
+    def shape: () -> Array[Integer]
+    def ndim: () -> Integer
+    def size: () -> Integer
+    def to: (backend_spec backend) -> self
+
+    # Autograd
+    def backward: (?(Backends::_NativeArray | Numo::NArray | Tensor)? gradient) -> void
+    def accumulate_grad: (Backends::_NativeArray | Numo::NArray | Tensor gradient) -> void
+    def zero_grad: () -> void
+    def detach: () -> Tensor
+
+    # Arithmetic, with broadcasting
+    def +: (tensor_data other) -> Tensor
+    def -: (tensor_data other) -> Tensor
+    def *: (tensor_data other) -> Tensor
+    def /: (tensor_data other) -> Tensor
+    def **: (Numeric other) -> Tensor
+    def -@: () -> Tensor
+
+    # Reductions
+    def sum: (?axis: axes, ?keepdims: bool) -> Tensor
+    def mean: (?axis: axes, ?keepdims: bool) -> Tensor
+    def logsumexp: (?axis: axes, ?keepdims: bool) -> Tensor
+
+    # Elementwise functions
+    def exp: () -> Tensor
+    def log: () -> Tensor
+    def sigmoid: () -> Tensor
+    def tanh: () -> Tensor
+    def silu: () -> Tensor
+    def softplus: () -> Tensor
+    def log_sigmoid: () -> Tensor
+    def relu: () -> Tensor
+    def leaky_relu: (?negative_slope: Float) -> Tensor
+    def clamp: (?min: Numeric?, ?max: Numeric?) -> Tensor
+    def log_softmax: (?axis: Integer) -> Tensor
+    def softmax: (?axis: Integer) -> Tensor
+
+    # Linear algebra
+    def matmul: (tensor_data other) -> Tensor
+    def linear: (tensor_data weight, ?tensor_data? bias) -> Tensor
+    def solve: (tensor_data b) -> Tensor
+    def logdet: () -> Tensor
+
+    # Shape
+    def reshape: (*Integer | Array[Integer] shape) -> Tensor
+    def flatten: () -> Tensor
+    def transpose: (?Integer ax0, ?Integer ax1) -> Tensor
+    def permute: (*Integer axes) -> Tensor
+    def slice: (Integer axis, Range[Integer?] range) -> Tensor
+    def chunk: (Integer n, ?axis: Integer) -> Array[Tensor]
+
+    # Images (NCHW)
+    def conv2d: (tensor_data other) -> Tensor
+    def conv_transpose2d: (Tensor weight, ?Tensor? bias, ?stride: Integer, ?padding: Integer, ?output_padding: Integer) -> Tensor
+    def maxpool2d: (Integer | [Integer, Integer] kernel_size, ?stride: Integer?, ?padding: Integer) -> Tensor
+    def upsample2d: (?Integer scale) -> Tensor
+  end
+
+  # Autograd operations. Each op class has an `apply` class method, which
+  # builds the op and runs it, and its instances follow _Op.
+  module Ops
+    # What every op does once built.
+    interface _Op
+      # The input tensors: the edges Tensor#backward follows.
+      def inputs: () -> Array[Tensor]
+
+      # Computes the output, recording the op as its creator when an input
+      # requires grad.
+      def forward: () -> Tensor
+
+      # Adds dL/d(input) to every input that requires grad.
+      # @parameter grad_output dL/d(output), of the output's shape.
+      def backward: (Backends::_NativeArray grad_output) -> void
+    end
+
+    # What Ops::BatchNorm2D reads and updates: Layers::BatchNorm2D.
+    interface _RunningStats
+      def running_mean: () -> Backends::_NativeArray
+      def running_mean=: (Backends::_NativeArray) -> Backends::_NativeArray
+      def running_var: () -> Backends::_NativeArray
+      def running_var=: (Backends::_NativeArray) -> Backends::_NativeArray
+    end
+
+    def self.backend_of: (*Tensor? tensors) -> Backends::_Backend
+    def self.requires_grad?: (*Tensor? tensors) -> bool
+
+    class Add
+      include _Op
+      def self.apply: (Tensor a, Tensor b) -> Tensor
+    end
+
+    class Sub
+      include _Op
+      def self.apply: (Tensor a, Tensor b) -> Tensor
+    end
+
+    class Mul
+      include _Op
+      def self.apply: (Tensor a, Tensor b) -> Tensor
+    end
+
+    class Power
+      include _Op
+      def self.apply: (Tensor tensor, Numeric exponent) -> Tensor
+    end
+
+    class MatMul
+      include _Op
+      def self.apply: (Tensor a, Tensor b) -> Tensor
+    end
+
+    class Sum
+      include _Op
+      attr_reader axes: Array[Integer]?
+      def self.apply: (Tensor tensor, ?axis: axes, ?keepdims: bool) -> Tensor
+      def self.normalize_axes: (axes axis, Integer ndim) -> Array[Integer]?
+    end
+
+    class LogSumExp
+      include _Op
+      attr_reader axes: Array[Integer]
+      def self.apply: (Tensor input, ?axis: axes, ?keepdims: bool) -> Tensor
+    end
+
+    class LogSoftmax
+      include _Op
+      attr_reader axis: Integer
+      def self.apply: (Tensor input, ?axis: Integer) -> Tensor
+    end
+
+    # y = f(x), elementwise. Subclasses with a parameter take it as a
+    # keyword argument of apply.
+    class Elementwise
+      include _Op
+      def self.apply: (Tensor input, **untyped) -> Tensor
+    end
+
+    class Exp < Elementwise
+    end
+
+    class Log < Elementwise
+    end
+
+    class Sigmoid < Elementwise
+    end
+
+    class Tanh < Elementwise
+    end
+
+    class SiLU < Elementwise
+    end
+
+    class Softplus < Elementwise
+    end
+
+    class LogSigmoid < Elementwise
+    end
+
+    class LeakyReLU < Elementwise
+      def self.apply: (Tensor input, ?negative_slope: Float) -> Tensor
+    end
+
+    class Clamp < Elementwise
+      def self.apply: (Tensor input, ?min: Numeric?, ?max: Numeric?) -> Tensor
+    end
+
+    class ReLU
+      include _Op
+      def self.apply: (Tensor input) -> Tensor
+    end
+
+    class Linear
+      include _Op
+      def self.apply: (Tensor input, Tensor weight, ?Tensor? bias) -> Tensor
+    end
+
+    class Conv2D
+      include _Op
+      attr_reader stride: Integer
+      attr_reader padding: Integer
+      def self.apply: (Tensor input, Tensor weight, ?Tensor? bias, ?Integer stride, ?Integer padding) -> Tensor
+    end
+
+    class ConvTranspose2D
+      include _Op
+      attr_reader stride: Integer
+      attr_reader padding: Integer
+      attr_reader output_padding: Integer
+      def self.apply: (Tensor input, Tensor weight, ?Tensor? bias, ?stride: Integer, ?padding: Integer, ?output_padding: Integer) -> Tensor
+      def self.output_size: (Array[Integer] input_shape, Array[Integer] weight_shape, Integer stride, Integer padding, Integer output_padding) -> [Integer, Integer]
+    end
+
+    class MaxPool2D
+      include _Op
+      attr_reader kernel_h: Integer
+      attr_reader kernel_w: Integer
+      attr_reader stride: Integer
+      attr_reader padding: Integer
+      def self.apply: (Tensor input, Integer kernel_h, Integer kernel_w, ?Integer? stride, ?Integer padding) -> Tensor
+    end
+
+    class BatchNorm2D
+      include _Op
+      def self.apply: (Tensor input, Tensor? gamma, Tensor? beta, stats: _RunningStats, ?training: bool, ?momentum: Float, ?eps: Float) -> Tensor
+    end
+
+    class GroupNorm
+      include _Op
+      def self.apply: (Tensor input, Tensor? gamma, Tensor? beta, groups: Integer, ?eps: Float) -> Tensor
+    end
+
+    class Dropout
+      include _Op
+      def self.apply: (Tensor input, ?p: Float, ?training: bool) -> Tensor
+      def self.validate_p!: (Numeric p) -> void
+    end
+
+    class Flatten
+      include _Op
+      def self.apply: (Tensor input) -> Tensor
+    end
+
+    class Reshape
+      include _Op
+      attr_reader shape: Array[Integer]
+      def self.apply: (Tensor input, Array[Integer] shape) -> Tensor
+      def self.resolve_shape: (Array[Integer] shape, Integer size) -> Array[Integer]
+    end
+
+    class Permute
+      include _Op
+      attr_reader axes: Array[Integer]
+      def self.apply: (Tensor input, Array[Integer] axes) -> Tensor
+      def self.normalize_axes: (Array[Integer] axes, Integer ndim) -> Array[Integer]
+    end
+
+    class Slice
+      include _Op
+      attr_reader axis: Integer
+      attr_reader start: Integer
+      attr_reader stop: Integer
+      def self.apply: (Tensor input, Integer axis, Range[Integer?] range) -> Tensor
+      def self.resolve_range: (Range[Integer?] range, Integer size) -> [Integer, Integer]
+    end
+
+    class Concat
+      include _Op
+      attr_reader axis: Integer
+      def self.apply: (Array[Tensor] tensors, ?axis: Integer) -> Tensor
+    end
+
+    class Solve
+      include _Op
+      def self.apply: (Tensor a, Tensor b) -> Tensor
+    end
+
+    class LogDet
+      include _Op
+      def self.apply: (Tensor a) -> Tensor
+    end
+  end
+
+  # Loss functions: ops whose output is a scalar.
+  module Losses
+    class MSE
+      include Ops::_Op
+      def self.apply: (Tensor pred, Tensor target) -> Tensor
+    end
+
+    class BCE
+      include Ops::_Op
+      def self.apply: (Tensor pred, Tensor target, ?eps: Float) -> Tensor
+    end
+
+    class BCEWithLogits
+      include Ops::_Op
+      REDUCTIONS: Array[Symbol]
+      def self.apply: (Tensor logits, Tensor target, ?reduction: :mean | :sum) -> Tensor
+    end
+
+    class CrossEntropyWithLogits
+      include Ops::_Op
+      def self.apply: (Tensor logits, Tensor target) -> Tensor
+    end
+  end
+
+  module Layers
+    # The base class of layers and models. A subclass implements forward
+    # and keeps its state in instance variables: Tensors that require grad
+    # are its parameters, Modules its children (also inside Arrays and
+    # Hashes), and buffers are declared by name.
+    class Module
+      def self.buffers: (*Symbol | String names) -> Array[String]
+      def self.buffer_names: () -> Array[String]
+      def self.host_copy: (Backends::_NativeArray value) -> Numo::NArray
+
+      # Calls forward.
+      def call: (*untyped, **untyped) -> untyped
+      # @returns the output, usually a Tensor.
+      def forward: (*untyped) -> untyped
+
+      def parameters: () -> Array[Tensor]
+      def named_parameters: () -> Array[[String, Tensor]]
+      def children: () -> Array[Module]
+      def named_children: () -> Array[[String, Module]]
+      def modules: () -> Array[Module]
+      def named_modules: () -> Array[[String, Module]]
+
+      def train: (?bool mode) -> self
+      def eval: () -> self
+      def training?: () -> bool
+      def to: (backend_spec backend) -> self
+
+      def state_dict: () -> Hash[String, Numo::NArray]
+      def load_state_dict: (Hash[String | Symbol, Numo::NArray | Array[untyped]] dict, ?strict: bool) -> self
+    end
+
+    class Sequential < Module
+      attr_reader layers: Array[Module]
+      def initialize: (*Module | Array[Module] layers) -> void
+      def forward: (Tensor x) -> Tensor
+    end
+
+    class Linear < Module
+      attr_accessor weights: Tensor
+      attr_accessor bias: Tensor?
+      def initialize: (Integer in_features, Integer out_features, ?bias: bool, ?seed: Integer?) -> void
+      def forward: (Tensor input) -> Tensor
+    end
+
+    class Conv2D < Module
+      attr_accessor weights: Tensor
+      attr_accessor bias: Tensor
+      attr_accessor stride: Integer
+      attr_accessor padding: Integer
+      def initialize: (Integer in_channels, Integer out_channels, Integer | [Integer, Integer] kernel_size, ?stride: Integer, ?padding: Integer, ?seed: Integer?) -> void
+      def forward: (Tensor input) -> Tensor
+    end
+
+    class ConvTranspose2D < Module
+      attr_accessor weights: Tensor
+      attr_accessor bias: Tensor
+      attr_accessor stride: Integer
+      attr_accessor padding: Integer
+      attr_accessor output_padding: Integer
+      def initialize: (Integer in_channels, Integer out_channels, Integer | [Integer, Integer] kernel_size, ?stride: Integer, ?padding: Integer, ?output_padding: Integer, ?seed: Integer?) -> void
+      def forward: (Tensor input) -> Tensor
+    end
+
+    class MaxPool2D < Module
+      def initialize: (Integer | [Integer, Integer] kernel_size, ?stride: Integer?, ?padding: Integer) -> void
+      def forward: (Tensor input) -> Tensor
+    end
+
+    class Upsample2D < Module
+      attr_reader scale: Integer
+      def initialize: (?scale: Integer) -> void
+      def forward: (Tensor input) -> Tensor
+    end
+
+    class Flatten < Module
+      def forward: (Tensor input) -> Tensor
+    end
+
+    class Reshape < Module
+      attr_reader shape: Array[Integer]
+      def initialize: (*Integer | Array[Integer] shape) -> void
+      def forward: (Tensor input) -> Tensor
+    end
+
+    # Its running statistics make it an Ops::_RunningStats.
+    class BatchNorm2D < Module
+      attr_accessor gamma: Tensor
+      attr_accessor beta: Tensor
+      attr_accessor running_mean: Backends::_NativeArray
+      attr_accessor running_var: Backends::_NativeArray
+      attr_accessor momentum: Float
+      attr_accessor eps: Float
+      def initialize: (Integer num_features, ?momentum: Float, ?eps: Float) -> void
+      def forward: (Tensor input) -> Tensor
+    end
+
+    class GroupNorm < Module
+      attr_reader num_groups: Integer
+      attr_reader num_channels: Integer
+      attr_reader eps: Float
+      attr_reader gamma: Tensor?
+      attr_reader beta: Tensor?
+      def initialize: (Integer num_groups, Integer num_channels, ?eps: Float, ?affine: bool) -> void
+      def forward: (Tensor input) -> Tensor
+    end
+
+    class Dropout < Module
+      attr_reader p: Float
+      def initialize: (?Float p) -> void
+      def forward: (Tensor input) -> Tensor
+    end
+
+    class ReLU < Module
+      def forward: (Tensor input) -> Tensor
+    end
+
+    class Sigmoid < Module
+      def forward: (Tensor input) -> Tensor
+    end
+
+    class Tanh < Module
+      def forward: (Tensor input) -> Tensor
+    end
+
+    class SiLU < Module
+      def forward: (Tensor input) -> Tensor
+    end
+
+    class Softplus < Module
+      def forward: (Tensor input) -> Tensor
+    end
+
+    class LeakyReLU < Module
+      attr_reader negative_slope: Float
+      def initialize: (?negative_slope: Float) -> void
+      def forward: (Tensor input) -> Tensor
+    end
+  end
+
+  module Optim
+    # The base class of optimizers: subclasses implement step.
+    class Optimizer
+      attr_reader params: Array[Tensor]
+      attr_writer lr: Float
+      def initialize: (Array[Tensor] params) -> void
+      def zero_grad: () -> void
+      def step: () -> void
+    end
+
+    class SGD < Optimizer
+      attr_reader lr: Float
+      attr_reader momentum: Float
+      attr_reader weight_decay: Float
+      def initialize: (Array[Tensor] params, ?lr: Float, ?momentum: Float, ?weight_decay: Float) -> void
+    end
+
+    class Adam < Optimizer
+      attr_reader lr: Float
+      attr_reader beta1: Float
+      attr_reader beta2: Float
+      attr_reader eps: Float
+      attr_reader weight_decay: Float
+      attr_reader t: Integer
+      def initialize: (Array[Tensor] params, ?lr: Float, ?betas: [Float, Float], ?eps: Float, ?weight_decay: Float) -> void
+    end
+
+    # An exponential moving average of parameters.
+    class EMA
+      attr_reader params: Array[Tensor]
+      attr_reader decay: Float
+      attr_reader updates: Integer
+      def initialize: (Array[Tensor] params, ?decay: Float, ?warmup: bool) -> void
+      def current_decay: () -> Float
+      def update: () -> self
+      def averages: () -> Array[Backends::_NativeArray]
+      def copy_to_params: () -> self
+      # Runs the block with the averages in the parameters.
+      def swap: () { () -> void } -> void
+    end
+
+    # A learning-rate schedule: subclasses implement lr_at.
+    class LRScheduler
+      attr_reader optimizer: Optimizer & _LR
+      attr_reader base_lr: Float
+      attr_reader step_count: Integer
+      # A subclass's block reaches it through super, unused.
+      def initialize: (Optimizer & _LR optimizer) ?{ (Integer t) -> Float } -> void
+      def lr: () -> Float
+      def step: () -> Float
+      def lr_at: (Integer t) -> Float
+    end
+
+    # An optimizer with a readable learning rate (SGD, Adam).
+    interface _LR
+      def lr: () -> Float
+      def lr=: (Float) -> Float
+    end
+
+    class LambdaLR < LRScheduler
+      def initialize: (Optimizer & _LR optimizer) { (Integer t) -> Float } -> void
+    end
+
+    class StepLR < LRScheduler
+      def initialize: (Optimizer & _LR optimizer, step_size: Integer, ?gamma: Float) -> void
+    end
+
+    class CosineAnnealingLR < LRScheduler
+      def initialize: (Optimizer & _LR optimizer, t_max: Integer, ?eta_min: Float, ?warmup: Integer) -> void
+    end
+  end
+
+  # The safetensors file format, for model weights.
+  module SafeTensors
+    DTYPES: Hash[Class, String]
+    MAX_HEADER_BYTES: Integer
+
+    def self.save: (Hash[String | Symbol, Numo::NArray | Tensor | Array[untyped]] tensors, String path, ?metadata: Hash[untyped, untyped]?) -> String
+    def self.load: (String path) -> Hash[String, Numo::NArray]
+  end
+
+  module Utils
+    def self.unbroadcast: (Backends::_NativeArray grad, Array[Integer] shape, ?Backends::_Backend backend) -> Backends::_NativeArray
+    def self.pad_nchw: (Numo::NArray x, Integer padding) -> Numo::NArray
+    def self.im2col: (*untyped args) -> Numo::SFloat
+    def self.col2im: (*untyped args) -> Numo::SFloat
+    def self.t2d: (Numo::NArray x) -> Numo::NArray
+    def self.assert_finite!: (Backends::_NativeArray | Numo::NArray | Tensor na, where: String) -> void
+    def self.rand_norm: (*Integer shape, ?mean: Float, ?std: Float, ?seed: Integer?) -> Numo::SFloat
+    def self.clip_grad_norm_: (Array[Tensor] params, Float max_norm, ?eps: Float) -> Float
+  end
+
+  module Datasets
+    module MNIST
+      MIRRORS: Array[String]
+      FILES: Array[String]
+      MD5: Hash[String, String]
+
+      def self.download: (?root: String, ?force: bool, ?verify_md5: bool) -> String
+      def self.load: (?root: String, ?split: :train | :test, ?normalize: bool) -> [Numo::SFloat, Numo::UInt8]
+    end
+
+    module Batching
+      def self.batches: (Numo::NArray x, Numo::NArray y, ?batch_size: Integer, ?shuffle: bool, ?seed: Integer, ?drop_last: bool) -> Enumerator[[Numo::NArray, Numo::NArray], void]
+    end
+  end
+end

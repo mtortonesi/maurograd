@@ -18,6 +18,19 @@ version.
   backend's methods refer to the CPU backend's, which documents the backend
   interface. `.yardopts`, and YARD as a development dependency.
 
+- RBS signatures of the public API, in `sig/maurograd.rbs` (shipped in
+  maurograd) and `sig/maurograd_mlx.rbs` (in maurograd-mlx). They declare
+  the contracts the pieces share as interfaces: `Backends::_NativeArray`
+  (what every backend's arrays support), `Backends::_Backend` (the backend
+  interface, which `Backends::CPU` and `Backends::MLX` extend) and
+  `Ops::_Op` (what every op does). Numo publishes no signatures, so the
+  Numo classes they name are declared, without methods.
+- `bake documentation` (every public object documented, no YARD warnings),
+  `bake signatures` (`rbs validate`, and a signature for every public
+  method) and `bake signatures_test` (the test suite with every call
+  checked against its signature, through `rbs/test`). CI runs all three;
+  RBS is a development dependency.
+
 ### Fixed
 
 - The `Optim::EMA` example saved the averaged model with a `model.save`

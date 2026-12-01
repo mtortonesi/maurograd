@@ -30,13 +30,14 @@ Gem::Specification.new do |spec|
 
   # An explicit allowlist, so development files (Gemfile, bake.rb, test/,
   # bench/, config/, ...) never end up in the gem. The MLX backend and its
-  # extension ship in maurograd-mlx (see maurograd-mlx.gemspec).
+  # extension, with their signatures, ship in maurograd-mlx (see
+  # maurograd-mlx.gemspec).
   spec.files = Dir.chdir(__dir__) do
     `git ls-files -z`.split("\x0").select do |f|
       next false if f == "lib/maurograd/backends/mlx.rb" || f == "lib/maurograd-mlx.rb"
 
       f.start_with?("lib/", "ext/maurograd_ext/", "examples/") ||
-        %w[README.md LICENSE CHANGELOG.md].include?(f)
+        %w[sig/maurograd.rbs README.md LICENSE CHANGELOG.md].include?(f)
     end
   end
 
