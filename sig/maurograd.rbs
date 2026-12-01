@@ -105,7 +105,7 @@ module Maurograd
       # Creation and randomness
       def zeros: (Array[Integer] shape) -> _NativeArray
       def ones: (Array[Integer] shape) -> _NativeArray
-      def bernoulli: (Array[Integer] shape, Float keep_prob) -> _NativeArray
+      def bernoulli: (Array[Integer] shape, Numeric keep_prob) -> _NativeArray
       def normal: (Array[Integer] shape) -> _NativeArray
       def uniform: (Array[Integer] shape) -> _NativeArray
       def seed: (Integer n) -> void
@@ -153,10 +153,10 @@ module Maurograd
       def relu_forward: (_NativeArray x) -> [_NativeArray, untyped]
       def relu_backward: (untyped ctx, _NativeArray dout) -> _NativeArray
       # @returns [y, ctx, batch_mean, batch_var]
-      def batchnorm2d_forward: (_NativeArray x, _NativeArray? mean, _NativeArray? var, _NativeArray? gamma, _NativeArray? beta, Float eps) -> [_NativeArray, untyped, _NativeArray, _NativeArray]
+      def batchnorm2d_forward: (_NativeArray x, _NativeArray? mean, _NativeArray? var, _NativeArray? gamma, _NativeArray? beta, Numeric eps) -> [_NativeArray, untyped, _NativeArray, _NativeArray]
       # @returns [dx, dgamma, dbeta]
       def batchnorm2d_backward: (untyped ctx, _NativeArray dout, training: bool) -> [_NativeArray, _NativeArray?, _NativeArray?]
-      def group_norm_forward: (_NativeArray x, _NativeArray? gamma, _NativeArray? beta, Integer groups, Float eps) -> [_NativeArray, untyped]
+      def group_norm_forward: (_NativeArray x, _NativeArray? gamma, _NativeArray? beta, Integer groups, Numeric eps) -> [_NativeArray, untyped]
       def group_norm_backward: (untyped ctx, _NativeArray dout) -> [_NativeArray, _NativeArray?, _NativeArray?]
     end
 
@@ -222,7 +222,7 @@ module Maurograd
     def softplus: () -> Tensor
     def log_sigmoid: () -> Tensor
     def relu: () -> Tensor
-    def leaky_relu: (?negative_slope: Float) -> Tensor
+    def leaky_relu: (?negative_slope: Numeric) -> Tensor
     def clamp: (?min: Numeric?, ?max: Numeric?) -> Tensor
     def log_softmax: (?axis: Integer) -> Tensor
     def softmax: (?axis: Integer) -> Tensor
@@ -349,7 +349,7 @@ module Maurograd
     end
 
     class LeakyReLU < Elementwise
-      def self.apply: (Tensor input, ?negative_slope: Float) -> Tensor
+      def self.apply: (Tensor input, ?negative_slope: Numeric) -> Tensor
     end
 
     class Clamp < Elementwise
@@ -393,17 +393,17 @@ module Maurograd
 
     class BatchNorm2D
       include _Op
-      def self.apply: (Tensor input, Tensor? gamma, Tensor? beta, stats: _RunningStats, ?training: bool, ?momentum: Float, ?eps: Float) -> Tensor
+      def self.apply: (Tensor input, Tensor? gamma, Tensor? beta, stats: _RunningStats, ?training: bool, ?momentum: Numeric, ?eps: Numeric) -> Tensor
     end
 
     class GroupNorm
       include _Op
-      def self.apply: (Tensor input, Tensor? gamma, Tensor? beta, groups: Integer, ?eps: Float) -> Tensor
+      def self.apply: (Tensor input, Tensor? gamma, Tensor? beta, groups: Integer, ?eps: Numeric) -> Tensor
     end
 
     class Dropout
       include _Op
-      def self.apply: (Tensor input, ?p: Float, ?training: bool) -> Tensor
+      def self.apply: (Tensor input, ?p: Numeric, ?training: bool) -> Tensor
       def self.validate_p!: (Numeric p) -> void
     end
 
@@ -461,7 +461,7 @@ module Maurograd
 
     class BCE
       include Ops::_Op
-      def self.apply: (Tensor pred, Tensor target, ?eps: Float) -> Tensor
+      def self.apply: (Tensor pred, Tensor target, ?eps: Numeric) -> Tensor
     end
 
     class BCEWithLogits
@@ -566,25 +566,25 @@ module Maurograd
       attr_accessor beta: Tensor
       attr_accessor running_mean: Backends::_NativeArray
       attr_accessor running_var: Backends::_NativeArray
-      attr_accessor momentum: Float
-      attr_accessor eps: Float
-      def initialize: (Integer num_features, ?momentum: Float, ?eps: Float) -> void
+      attr_accessor momentum: Numeric
+      attr_accessor eps: Numeric
+      def initialize: (Integer num_features, ?momentum: Numeric, ?eps: Numeric) -> void
       def forward: (Tensor input) -> Tensor
     end
 
     class GroupNorm < Module
       attr_reader num_groups: Integer
       attr_reader num_channels: Integer
-      attr_reader eps: Float
+      attr_reader eps: Numeric
       attr_reader gamma: Tensor?
       attr_reader beta: Tensor?
-      def initialize: (Integer num_groups, Integer num_channels, ?eps: Float, ?affine: bool) -> void
+      def initialize: (Integer num_groups, Integer num_channels, ?eps: Numeric, ?affine: bool) -> void
       def forward: (Tensor input) -> Tensor
     end
 
     class Dropout < Module
-      attr_reader p: Float
-      def initialize: (?Float p) -> void
+      attr_reader p: Numeric
+      def initialize: (?Numeric p) -> void
       def forward: (Tensor input) -> Tensor
     end
 
@@ -609,8 +609,8 @@ module Maurograd
     end
 
     class LeakyReLU < Module
-      attr_reader negative_slope: Float
-      def initialize: (?negative_slope: Float) -> void
+      attr_reader negative_slope: Numeric
+      def initialize: (?negative_slope: Numeric) -> void
       def forward: (Tensor input) -> Tensor
     end
   end
@@ -619,36 +619,36 @@ module Maurograd
     # The base class of optimizers: subclasses implement step.
     class Optimizer
       attr_reader params: Array[Tensor]
-      attr_writer lr: Float
+      attr_writer lr: Numeric
       def initialize: (Array[Tensor] params) -> void
       def zero_grad: () -> void
       def step: () -> void
     end
 
     class SGD < Optimizer
-      attr_reader lr: Float
-      attr_reader momentum: Float
-      attr_reader weight_decay: Float
-      def initialize: (Array[Tensor] params, ?lr: Float, ?momentum: Float, ?weight_decay: Float) -> void
+      attr_reader lr: Numeric
+      attr_reader momentum: Numeric
+      attr_reader weight_decay: Numeric
+      def initialize: (Array[Tensor] params, ?lr: Numeric, ?momentum: Numeric, ?weight_decay: Numeric) -> void
     end
 
     class Adam < Optimizer
-      attr_reader lr: Float
-      attr_reader beta1: Float
-      attr_reader beta2: Float
-      attr_reader eps: Float
-      attr_reader weight_decay: Float
+      attr_reader lr: Numeric
+      attr_reader beta1: Numeric
+      attr_reader beta2: Numeric
+      attr_reader eps: Numeric
+      attr_reader weight_decay: Numeric
       attr_reader t: Integer
-      def initialize: (Array[Tensor] params, ?lr: Float, ?betas: [Float, Float], ?eps: Float, ?weight_decay: Float) -> void
+      def initialize: (Array[Tensor] params, ?lr: Numeric, ?betas: [Numeric, Numeric], ?eps: Numeric, ?weight_decay: Numeric) -> void
     end
 
     # An exponential moving average of parameters.
     class EMA
       attr_reader params: Array[Tensor]
-      attr_reader decay: Float
+      attr_reader decay: Numeric
       attr_reader updates: Integer
-      def initialize: (Array[Tensor] params, ?decay: Float, ?warmup: bool) -> void
-      def current_decay: () -> Float
+      def initialize: (Array[Tensor] params, ?decay: Numeric, ?warmup: bool) -> void
+      def current_decay: () -> Numeric
       def update: () -> self
       def averages: () -> Array[Backends::_NativeArray]
       def copy_to_params: () -> self
@@ -659,31 +659,33 @@ module Maurograd
     # A learning-rate schedule: subclasses implement lr_at.
     class LRScheduler
       attr_reader optimizer: Optimizer & _LR
-      attr_reader base_lr: Float
+      attr_reader base_lr: Numeric
       attr_reader step_count: Integer
       # A subclass's block reaches it through super, unused.
-      def initialize: (Optimizer & _LR optimizer) ?{ (Integer t) -> Float } -> void
-      def lr: () -> Float
-      def step: () -> Float
-      def lr_at: (Integer t) -> Float
+      def initialize: (Optimizer & _LR optimizer) ?{ (Integer t) -> Numeric } -> void
+      # The schedules compute with the numbers they're given: a Float,
+      # unless every one of them is an Integer.
+      def lr: () -> Numeric
+      def step: () -> Numeric
+      def lr_at: (Integer t) -> Numeric
     end
 
     # An optimizer with a readable learning rate (SGD, Adam).
     interface _LR
-      def lr: () -> Float
-      def lr=: (Float) -> Float
+      def lr: () -> Numeric
+      def lr=: (Numeric) -> Numeric
     end
 
     class LambdaLR < LRScheduler
-      def initialize: (Optimizer & _LR optimizer) { (Integer t) -> Float } -> void
+      def initialize: (Optimizer & _LR optimizer) { (Integer t) -> Numeric } -> void
     end
 
     class StepLR < LRScheduler
-      def initialize: (Optimizer & _LR optimizer, step_size: Integer, ?gamma: Float) -> void
+      def initialize: (Optimizer & _LR optimizer, step_size: Integer, ?gamma: Numeric) -> void
     end
 
     class CosineAnnealingLR < LRScheduler
-      def initialize: (Optimizer & _LR optimizer, t_max: Integer, ?eta_min: Float, ?warmup: Integer) -> void
+      def initialize: (Optimizer & _LR optimizer, t_max: Integer, ?eta_min: Numeric, ?warmup: Integer) -> void
     end
   end
 
@@ -703,8 +705,8 @@ module Maurograd
     def self.col2im: (*untyped args) -> Numo::SFloat
     def self.t2d: (Numo::NArray x) -> Numo::NArray
     def self.assert_finite!: (Backends::_NativeArray | Numo::NArray | Tensor na, where: String) -> void
-    def self.rand_norm: (*Integer shape, ?mean: Float, ?std: Float, ?seed: Integer?) -> Numo::SFloat
-    def self.clip_grad_norm_: (Array[Tensor] params, Float max_norm, ?eps: Float) -> Float
+    def self.rand_norm: (*Integer shape, ?mean: Numeric, ?std: Numeric, ?seed: Integer?) -> Numo::SFloat
+    def self.clip_grad_norm_: (Array[Tensor] params, Numeric max_norm, ?eps: Numeric) -> Float
   end
 
   module Datasets

@@ -10,27 +10,32 @@
 # - collects the mismatches instead of raising the first, prints them at
 #   exit, and exits with status 1 if there are any;
 # - works around two RBS 4.2 limitations: Tester#install! asks a module
-#   for its name with `klass.name`, which the backends override (CPU.name
-#   is :cpu), and the hooks' table of operator names lacks `**`.
+#   for its name with `klass.name`, which some modules override (the
+#   backends: CPU.name is :cpu, and the datasets: MNIST.name is "mnist"),
+#   and the hooks' table of operator names lacks `**`.
 
 require "rbs"
 require "rbs/test"
 
 RBS::Test::Hook::OPERATORS[:**] ||= "starstar"
 
+# While install! runs, the factory turns the overridden name into the
+# real one.
 module RealModuleName
   def install!(klass, **)
-    Thread.current[:rbs_real_name] = Module.instance_method(:name).bind_call(klass)
+    real = Module.instance_method(:name).bind_call(klass)
+    Thread.current[:rbs_module_name] = [klass.name, real] unless klass.name == real
     super
   ensure
-    Thread.current[:rbs_real_name] = nil
+    Thread.current[:rbs_module_name] = nil
   end
 end
 RBS::Test::Tester.prepend(RealModuleName)
 
 RBS::Factory.prepend(Module.new do
   def type_name(string)
-    super((string.is_a?(Symbol) && Thread.current[:rbs_real_name]) || string)
+    names = Thread.current[:rbs_module_name]
+    super((names && string == names[0]) ? names[1] : string)
   end
 end)
 
