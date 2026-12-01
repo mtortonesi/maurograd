@@ -31,6 +31,14 @@ version.
   checked against its signature, through `rbs/test`). CI runs all three;
   RBS is a development dependency.
 
+### Changed
+
+- Breaking: `Backends::CPU.name` and `Backends::MLX.name` are now
+  `backend_name` (`Tensor#device` is unchanged). They overrode Ruby's
+  `Module#name`, so `Backends::CPU.name` returned `:cpu` instead of
+  `"Maurograd::Backends::CPU"`, which broke tools that rely on it, such as
+  RBS's runtime checker.
+
 ### Fixed
 
 - The `Optim::EMA` example saved the averaged model with a `model.save`

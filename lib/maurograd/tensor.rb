@@ -107,7 +107,7 @@ module Maurograd
     #
     # @return [Symbol] e.g. :cpu
     def device
-      @backend.name
+      @backend.backend_name
     end
 
     # Copy of the data in host memory, as a Numo array.

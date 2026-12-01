@@ -65,7 +65,7 @@ module Maurograd
       # The backend's name.
       #
       # @return [Symbol] :mlx
-      def name
+      def backend_name
         :mlx
       end
 

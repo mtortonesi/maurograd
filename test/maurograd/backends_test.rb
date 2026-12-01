@@ -3,7 +3,7 @@ require "maurograd"
 describe Maurograd::Backends do
   it "fetches the CPU backend by name and passes backend objects through" do
     cpu = Maurograd::Backends.fetch(:cpu)
-    expect(cpu.name).to be == :cpu
+    expect(cpu.backend_name).to be == :cpu
     expect(Maurograd::Backends.fetch("cpu")).to be_equal(cpu)
     expect(Maurograd::Backends.fetch(cpu)).to be_equal(cpu)
   end
@@ -15,7 +15,7 @@ describe Maurograd::Backends do
   it "defaults tensors to Maurograd.backend" do
     t = Maurograd::Tensor.new([1.0, 2.0])
     expect(t.backend).to be_equal(Maurograd.backend)
-    expect(t.device).to be == Maurograd.backend.name
+    expect(t.device).to be == Maurograd.backend.backend_name
   end
 
   it "exposes item and to_numo" do

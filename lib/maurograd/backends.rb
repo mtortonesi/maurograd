@@ -132,7 +132,7 @@ module Maurograd
       tensors.each do |t|
         next if t.backend.equal?(backend)
 
-        raise ArgumentError, "tensors on different backends (#{backend.name} and #{t.backend.name}) " \
+        raise ArgumentError, "tensors on different backends (#{backend.backend_name} and #{t.backend.backend_name}) " \
           "in one operation; move them with Tensor#to first"
       end
       backend

@@ -92,7 +92,7 @@ module Maurograd
     # the matching *_backward takes back: what each backend saves for the
     # backward pass is its own business.
     interface _Backend
-      def name: () -> Symbol
+      def backend_name: () -> Symbol
 
       # Conversion
       def native?: (untyped x) -> bool

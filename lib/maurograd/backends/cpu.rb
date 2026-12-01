@@ -23,7 +23,7 @@ module Maurograd
       # The backend's name.
       #
       # @return [Symbol] :cpu
-      def name
+      def backend_name
         :cpu
       end
 

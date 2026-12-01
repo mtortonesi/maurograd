@@ -172,7 +172,7 @@ describe "MLX backend" do
     end
 
     results = layers.map do |bn|
-      bk = bn.gamma.backend.name
+      bk = bn.gamma.backend.backend_name
       xt = Maurograd::Tensor.new(x, requires_grad: true, backend: bk)
       y = bn.forward(xt)
       # A random upstream gradient: an affine function of x (say 0.5*x - 1)
@@ -343,7 +343,7 @@ describe "MLX backend" do
     Maurograd.seed!(30)
     n = Maurograd.randn(20_000, backend: :mlx)
     u = Maurograd.rand(4, 5000, backend: :mlx)
-    expect(n.backend.name).to be == :mlx
+    expect(n.backend.backend_name).to be == :mlx
     expect(u.shape).to be == [4, 5000]
 
     host = n.to_numo
@@ -354,7 +354,7 @@ describe "MLX backend" do
 
     Maurograd.seed!(30)
     expect(Maurograd.randn(20_000, backend: :mlx).to_numo).to be == host
-    expect(Maurograd.randn_like(u).backend.name).to be == :mlx
+    expect(Maurograd.randn_like(u).backend.backend_name).to be == :mlx
   end
 
   it "trains LeNet identically to CPU for a few steps (SGD with momentum, then Adam)" do
