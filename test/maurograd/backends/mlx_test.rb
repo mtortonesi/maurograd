@@ -93,6 +93,35 @@ describe "MLX backend" do
     expect_match(cpu, mlx)
   end
 
+  [[[2, 3], [3]], [[2, 3], [2, 1]], [[2, 1, 4], [3, 1]], [[2, 3], []]].each do |sa, sb|
+    it "matches CPU on + - * / of #{sa} and #{sb}" do
+      Maurograd.seed!(40)
+      b = Numo::SFloat.new(*sb).rand + 0.5 # away from 0, for the division
+      cpu, mlx = on_both(randn(*sa), b) { |x, y| ((x + y) * (x - y)) + (x / y) - y }
+      expect_match(cpu, mlx)
+    end
+  end
+
+  it "matches CPU on negation and powers" do
+    Maurograd.seed!(41)
+    cpu, mlx = on_both(Numo::SFloat.new(3, 4).rand + 0.5) do |x|
+      -x + (x**3) + (x**0.5) + (x**-1.5)
+    end
+    expect_match(cpu, mlx)
+  end
+
+  it "matches CPU on matmul" do
+    Maurograd.seed!(42)
+    cpu, mlx = on_both(randn(4, 6), randn(6, 3)) { |a, b| a.matmul(b) }
+    expect_match(cpu, mlx)
+  end
+
+  it "matches CPU on softmax and flatten" do
+    Maurograd.seed!(43)
+    cpu, mlx = on_both(randn(2, 3, 2, 2) * 3.0) { |x| x.softmax(axis: 1).flatten }
+    expect_match(cpu, mlx, tol: 1e-5)
+  end
+
   it "matches CPU on Linear" do
     Maurograd.seed!(2)
     cpu, mlx = on_both(randn(8, 5), randn(3, 5), randn(3)) { |x, w, b| Maurograd::Ops::Linear.apply(x, w, b) }
