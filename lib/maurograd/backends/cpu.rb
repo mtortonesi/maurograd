@@ -13,7 +13,11 @@ module Maurograd
     # cross-backend tests compare the others against this one.
     #
     # Native arrays are Numo arrays, normally Numo::SFloat (float32). Integer
-    # arrays (e.g. class labels) are kept as they are.
+    # arrays (e.g. class labels) are kept as they are. Float64 (DFloat) arrays
+    # are not created by Maurograd, but the operations that build new float
+    # arrays keep them float64 rather than rounding them to float32 (the
+    # gradient checks in the test suite rely on it); the C kernels are
+    # float32 only.
     #
     # Note: inside Maurograd::Backends, `Numo` must be written `::Numo`, or
     # Ruby would look for Maurograd::Backends::Numo first.
@@ -209,9 +213,9 @@ module Maurograd
       # @param keepdims [Boolean]
       # @return [native array]
       def sum(x, axis: nil, keepdims: false)
-        return ::Numo::SFloat.cast(x.sum) if axis.nil?
+        return float_type(x).cast(x.sum) if axis.nil?
 
-        ::Numo::SFloat.cast(x.sum(axis: axis, keepdims: keepdims))
+        float_type(x).cast(x.sum(axis: axis, keepdims: keepdims))
       end
 
       # The mean over all elements, or over the given axes.
@@ -221,9 +225,9 @@ module Maurograd
       # @param keepdims [Boolean]
       # @return [native array]
       def mean(x, axis: nil, keepdims: false)
-        return ::Numo::SFloat.cast(x.mean) if axis.nil?
+        return float_type(x).cast(x.mean) if axis.nil?
 
-        ::Numo::SFloat.cast(x.mean(axis: axis, keepdims: keepdims))
+        float_type(x).cast(x.mean(axis: axis, keepdims: keepdims))
       end
 
       # The maximum over all elements, or over the given axes.
@@ -233,9 +237,9 @@ module Maurograd
       # @param keepdims [Boolean]
       # @return [native array]
       def max(x, axis: nil, keepdims: false)
-        return ::Numo::SFloat.cast(x.max) if axis.nil?
+        return float_type(x).cast(x.max) if axis.nil?
 
-        ::Numo::SFloat.cast(x.max(axis: axis, keepdims: keepdims))
+        float_type(x).cast(x.max(axis: axis, keepdims: keepdims))
       end
 
       # --- Elementwise math ---------------------------------------------------
@@ -286,7 +290,7 @@ module Maurograd
       # @param b [native array, Numeric]
       # @return [native array]
       def maximum(a, b)
-        ::Numo::SFloat.maximum(a, b)
+        float_type(a, b).maximum(a, b)
       end
 
       # Elementwise minimum of two arrays, or of an array and a number.
@@ -295,7 +299,7 @@ module Maurograd
       # @param b [native array, Numeric]
       # @return [native array]
       def minimum(a, b)
-        ::Numo::SFloat.minimum(a, b)
+        float_type(a, b).minimum(a, b)
       end
 
       # 1.0 where a > b, 0.0 elsewhere: a mask for gradients.
@@ -361,7 +365,7 @@ module Maurograd
       # @param a [native array] [n, n]
       # @return [native array] a scalar
       def logdet(a)
-        ::Numo::SFloat.cast(::Numo::Linalg.slogdet(a)[1])
+        float_type(a).cast(::Numo::Linalg.slogdet(a)[1])
       end
 
       # --- Losses support -----------------------------------------------------
@@ -571,6 +575,15 @@ module Maurograd
       # @return [Array<native array, nil>] [dx, dgamma, dbeta]
       def group_norm_backward(ctx, dout)
         Maurograd::Ext.group_norm_backward(contiguous_sfloat(dout), ctx[:x_hat], ctx[:inv_std], ctx[:gamma], ctx[:groups])
+      end
+
+      # The float type for results computed from the given arrays: DFloat if
+      # any of them is DFloat, SFloat otherwise.
+      #
+      # @param arrays [Array<Object>] native arrays or Numerics
+      # @return [Class] Numo::SFloat or Numo::DFloat
+      def float_type(*arrays)
+        arrays.any?(::Numo::DFloat) ? ::Numo::DFloat : ::Numo::SFloat
       end
 
       # The C kernels read raw float32 memory, so they need contiguous
