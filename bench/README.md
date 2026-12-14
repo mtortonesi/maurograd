@@ -74,3 +74,24 @@ bench/env_openblas.sh bundle exec ruby bench/bench_maurograd_conv.rb
 
 Use it on both sides of a comparison (or neither) - mixing a pinned run
 against an unpinned one isn't a fair comparison.
+
+## Baseline of the whole framework
+
+`bench_baseline.rb` times Maurograd as a whole, on every available backend,
+to compare against while its internals change:
+
+| Benchmark | What it times |
+|---|---|
+| `ops` | per-op eager overhead: a chain of 300 elementwise ops on 8x8 tensors, forward and forward + backward, in µs per op |
+| `mlp` | one training step of a 784-256-256-10 MLP with Adam, batch 128 |
+| `lenet` | one training step of LeNet-5 (as in `examples/mnist.rb`) with SGD, batch 128 |
+| `unet` | one DDPM training step of maurograd-dgm's UNet 32/64/128, batch 128 of 28x28 (needs a maurograd-dgm checkout) |
+
+Data is synthetic, and each figure is the median of several steps after a
+warmup.
+
+```bash
+bundle exec ruby bench/bench_baseline.rb
+BACKENDS=cpu ONLY=ops,mlp bundle exec ruby bench/bench_baseline.rb
+DGM=../maurograd-dgm/lib OUT=baseline.json bundle exec ruby bench/bench_baseline.rb
+```
