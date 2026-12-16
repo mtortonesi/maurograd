@@ -42,17 +42,28 @@ module IRKernelCheck
     array
   end
 
-  # One op through the interpreter on a backend, as a Numo array. The
-  # parameters' types come from the inputs (Numo arrays).
-  def run_ir(backend, name, inputs, attrs = {})
+  # One op through the interpreter on a backend, as a Numo array (its
+  # first result). The parameters' types come from the inputs (Numo
+  # arrays).
+  def run_ir(backend, name, inputs, attrs = {}) = run_ir_all(backend, name, inputs, attrs).first
+
+  # Every result of one op through the interpreter, as Numo arrays.
+  # decomposed: run the op's decomposition (IR.decompose) instead.
+  def run_ir_all(backend, name, inputs, attrs = {}, decomposed: false)
     bk = Maurograd::Backends.fetch(backend)
+    f = ir_function(name, inputs, attrs)
+    f = Maurograd::IR.decompose(f) if decomposed
+    outs = Maurograd::IR::Interpreter.run(f, inputs.map { |a| bk.from(a) }, backend: backend)
+    expect(outs.map { |o| bk.ir_dtype(o) }).to be == f.returns.map(&:dtype)
+    outs.map { |o| bk.to_numo(o) }
+  end
+
+  # A function applying one op to parameters of the inputs' types.
+  def ir_function(name, inputs, attrs = {})
     params = inputs.each_with_index.to_h do |a, i|
       [:"x#{i}", Maurograd::IR::Type.new(a.shape, Maurograd::Backends::CPU.ir_dtype(a))]
     end
-    f = Maurograd::IR::Builder.function(name, **params) { |b, *xs| b.emit(name, *xs, **attrs) }
-    out, = Maurograd::IR::Interpreter.run(f, inputs.map { |a| bk.from(a) }, backend: backend)
-    expect(bk.ir_dtype(out)).to be == f.returns.first.dtype
-    bk.to_numo(out)
+    Maurograd::IR::Builder.function(name, **params) { |b, *xs| b.emit(name, *xs, **attrs) }
   end
 
   # The largest absolute difference, relative to the reference's largest

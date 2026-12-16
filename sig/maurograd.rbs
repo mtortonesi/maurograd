@@ -214,6 +214,11 @@ module Maurograd
         def self.random_normal: (Array[Integer] shape, Symbol dtype) -> Numo::NArray
         def self.random_uniform: (Array[Integer] shape, Symbol dtype) -> Numo::NArray
         def self.random_bernoulli: (Array[Integer] shape, Numeric p, Symbol dtype) -> Numo::NArray
+        def self.relu: (Numo::NArray x) -> Numo::NArray
+        def self.batchnorm2d: (Numo::NArray x, Numo::NArray gamma, Numo::NArray beta, Numeric eps) -> Numo::NArray
+        def self.batchnorm2d_grad: (Numo::NArray g, Numo::NArray x, Numo::NArray gamma, Numeric eps) -> Array[Numo::NArray]
+        def self.group_norm: (Numo::NArray x, Numo::NArray gamma, Numo::NArray beta, Integer groups, Numeric eps) -> Numo::NArray
+        def self.group_norm_grad: (Numo::NArray g, Numo::NArray x, Numo::NArray gamma, Integer groups, Numeric eps) -> Array[Numo::NArray]
         def self.reduce: (Symbol method, Numo::NArray x, Array[Integer] axes, bool keepdims) -> Numo::NArray
         def self.f32!: (Symbol name, Numo::NArray x) -> void
       end

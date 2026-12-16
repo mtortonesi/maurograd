@@ -29,6 +29,16 @@ module Maurograd
     def self.broadcast_shapes: (*Array[Integer] shapes) -> Array[Integer]?
     def self.registry: () -> Registry
     def self.square!: (Type type) -> Type
+    def self.decompose: (Function function) ?{ (OpDef op) -> bool } -> Function
+    def self.decompose_with: (Builder builder, OpDef op, Array[Value] operands, Hash[Symbol, attribute] attrs) -> (Value | Array[Value])
+    def self.scalar: (Builder b, Numeric value, Value like) -> Value
+    def self.mean: (Builder b, Value x, Array[Integer] axes) -> Value
+    def self.standardize: (Builder b, Value x, Array[Integer] axes, Numeric eps) -> [Value, Value]
+    def self.standardized_grad: (Builder b, Value dx_hat, Value x_hat, Value inv_std, Array[Integer] axes) -> Value
+    def self.per_channel: (Builder b, Value v, Integer rank) -> Value
+    def self.scale_shift: (Builder b, Value x_hat, Value gamma, Value beta) -> Value
+    def self.by_group: (Builder b, Value x, Integer groups) -> Value
+    def self.check_norm: (Type x, Type gamma, Type beta, Integer? rank, ?Integer groups) -> void
     def self.check_window: (Array[Integer] kernel, Integer stride, Integer padding) -> void
     def self.window_output: (Type x, Array[Integer] kernel, Integer stride, Integer padding) -> Array[Integer]
     def self.define_op: (Symbol name) { (?OpDef::DSL dsl) [self: OpDef::DSL] -> void } -> OpDef
@@ -110,6 +120,8 @@ module Maurograd
     module Interpreter
       def self.run: (Function function, Array[untyped] args, ?backend: backend_spec | Module) -> Array[untyped]
       def self.mismatch: (Module backend, Type type, untyped array) -> String?
+      def self.call_kernel: (Module backend, Module kernels, Operation operation, Array[untyped] inputs) -> Array[untyped]
+      def self.decomposition: (Operation operation, Module backend, Module kernels) -> Function
     end
 
     class OpDef
@@ -134,11 +146,12 @@ module Maurograd
       attr_reader vjp_rule: Proc?
       attr_reader vjp_uses: Symbol?
       attr_reader decompose_rule: Proc?
+      attr_reader registry: Registry?
 
-      def self.define: (Symbol name) ?{ (?DSL dsl) [self: DSL] -> void } -> OpDef
+      def self.define: (Symbol name, ?registry: Registry?) ?{ (?DSL dsl) [self: DSL] -> void } -> OpDef
       def self.normalize_axis: (Integer axis, Integer rank) -> Integer
 
-      def initialize: (Symbol name, operand_names: Array[Symbol], variadic: bool, attributes: Hash[Symbol, Attribute], traits: Array[Symbol], dtypes: Symbol, infer_rule: Proc?, vjp_rule: Proc?, vjp_uses: Symbol?, decompose_rule: Proc?) -> void
+      def initialize: (Symbol name, operand_names: Array[Symbol], variadic: bool, attributes: Hash[Symbol, Attribute], traits: Array[Symbol], dtypes: Symbol, infer_rule: Proc?, vjp_rule: Proc?, vjp_uses: Symbol?, decompose_rule: Proc?, ?registry: Registry?) -> void
       def trait?: (Symbol trait) -> bool
       def differentiable?: () -> bool
       def variadic?: () -> bool
@@ -181,7 +194,8 @@ module Maurograd
 
       def self.function: (Symbol | String name, ?registry: Registry, **Type params) { (Builder builder, *Value values) -> (Value | Array[Value]) } -> Function
 
-      def initialize: (?registry: Registry) -> void
+      def initialize: (?registry: Registry, ?decompose: (^(OpDef op) -> boolish)?) -> void
+      def with_registry: [T] (Registry registry) { () -> T } -> T
       def param: (Type type) -> Value
       def emit: (Symbol | OpDef op, *Value operands, **untyped attrs) -> (Value | Array[Value])
       def finish: (Symbol | String name, Value | Array[Value] returns) -> Function

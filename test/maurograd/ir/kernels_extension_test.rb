@@ -1,0 +1,71 @@
+require "ir_kernel_check"
+
+# The extension ops: native kernels (CPU f32) against their decompositions,
+# and every backend's result (native or decomposed) against the eager
+# engine. CPU f64 runs the decompositions, since the C kernels are f32
+# only; MLX has no kernels for these ops, so it runs them too.
+describe "IR extension ops" do
+  include IRKernelCheck
+
+  bn_stats = Struct.new(:running_mean, :running_var)
+  # The eager engine's [output] or [dx, dgamma, dbeta] for a normalization.
+  norm = lambda do |grad, &f|
+    lambda do |_bk, *ts|
+      next [f.call(*ts)] unless grad
+
+      g, x, gamma = ts
+      x, gamma = [x, gamma].map { |t| Maurograd::Tensor.new(t.data, requires_grad: true, backend: t.backend) }
+      beta = Maurograd::Tensor.new(gamma.backend.zeros(gamma.shape), requires_grad: true, backend: gamma.backend)
+      f.call(x, gamma, beta).backward(g.data)
+      [x.grad, gamma.grad, beta.grad]
+    end
+  end
+  batchnorm = lambda do |x, gamma, beta|
+    stats = bn_stats.new(x.backend.zeros([x.shape[1]]), x.backend.ones([x.shape[1]]))
+    Maurograd::Ops::BatchNorm2D.apply(x, gamma, beta, stats: stats, training: true, eps: 1e-3)
+  end
+  group_norm = ->(x, gamma, beta) { Maurograd::Ops::GroupNorm.apply(x, gamma, beta, groups: 2, eps: 1e-3) }
+  image = [[2, 4, 3, 5], :normal]
+  channels = [[4], :normal]
+
+  # [op, [[shape, kind], ...], attrs, reference giving an Array of results]
+  cases = [
+    [:relu, [[[3, 4], :normal]], {}, ->(_bk, x) { [x.relu] }],
+    [:logsumexp, [[[2, 3, 4], :normal]], {}, ->(_bk, x) { [x.logsumexp] }],
+    [:logsumexp, [[[2, 3, 4], :normal]], {axes: [0, 2], keepdims: true}, ->(_bk, x) { [x.logsumexp(axis: [0, 2], keepdims: true)] }],
+    [:logsumexp, [[[2, 3, 4], :normal]], {axes: -1}, ->(_bk, x) { [x.logsumexp(axis: -1)] }],
+    [:log_softmax, [[[3, 5], :normal]], {}, ->(_bk, x) { [x.log_softmax] }],
+    [:log_softmax, [[[3, 5, 2], :normal]], {axis: 1}, ->(_bk, x) { [x.log_softmax(axis: 1)] }],
+    [:batchnorm2d, [image, channels, channels], {eps: 1e-3}, norm.call(false, &batchnorm)],
+    [:batchnorm2d_grad, [image, image, channels], {eps: 1e-3}, norm.call(true, &batchnorm)],
+    [:group_norm, [image, channels, channels], {groups: 2, eps: 1e-3}, norm.call(false, &group_norm)],
+    [:group_norm_grad, [image, image, channels], {groups: 2, eps: 1e-3}, norm.call(true, &group_norm)],
+    [:group_norm, [[[2, 4, 6], :normal], channels, channels], {groups: 2, eps: 1e-3}, norm.call(false, &group_norm)]
+  ]
+
+  cases.each_with_index do |(name, inputs, attrs, _), i|
+    it "#{name} #{attrs.inspect unless attrs.empty?}: the CPU's f32 kernel equals the decomposition".squeeze(" ") do
+      arrays = inputs.each_with_index.map { |(shape, kind), j| ir_input(shape, kind, :f32, (100 * i) + j) }
+      native = run_ir_all(:cpu, name, arrays, attrs)
+      decomposed = run_ir_all(:cpu, name, arrays, attrs, decomposed: true)
+      native.zip(decomposed).each { |n, d| expect(rel_err(d, n)).to be <= 2e-6 }
+    end
+  end
+
+  # The eager engine's C kernels run in f32 even on f64 inputs: hence the
+  # f32 tolerance for f64 on the CPU.
+  {"cpu f32" => [:cpu, :f32, 1e-5], "cpu f64" => [:cpu, :f64, 1e-5], "mlx f32" => [:mlx, :f32, 1e-5]}.each do |config, (backend, dtype, tol)|
+    cases.each_with_index do |(name, inputs, attrs, reference), i|
+      it "#{name} #{attrs.inspect unless attrs.empty?} on #{config} equals the eager engine".squeeze(" ") do
+        skip_unless_backend(backend)
+        arrays = inputs.each_with_index.map { |(shape, kind), j| ir_input(shape, kind, dtype, (100 * i) + j) }
+        bk = Maurograd::Backends.fetch(backend)
+        want = reference.call(bk, *arrays.map { |a| Maurograd::Tensor.new(a, backend: backend) })
+        want = want.map { |w| w.is_a?(Maurograd::Tensor) ? w.to_numo : bk.to_numo(w) }
+        got = run_ir_all(backend, name, arrays, attrs)
+        expect(got.size).to be == want.size
+        got.zip(want).each { |g, w| expect(rel_err(g, w)).to be <= tol }
+      end
+    end
+  end
+end

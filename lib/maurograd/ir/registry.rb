@@ -26,7 +26,7 @@ module Maurograd
       # @param name [Symbol]
       # @yield the definition, run in an OpDef::DSL
       # @return [OpDef]
-      def define(name, &block) = register(OpDef.define(name, &block))
+      def define(name, &block) = register(OpDef.define(name, registry: self, &block))
 
       # @param name [Symbol]
       # @return [OpDef]

@@ -114,20 +114,24 @@ module Maurograd
       attr_reader :vjp_uses
       # @return [Proc, nil] the decomposition into other ops (see DSL#decompose)
       attr_reader :decompose_rule
+      # @return [Registry, nil] the registry the op was defined in, where
+      #   its decomposition's op names are looked up
+      attr_reader :registry
 
       # Runs a definition block, and returns the op it defines (not
       # registered: see IR.define_op).
       #
       # @param name [Symbol]
+      # @param registry [Registry, nil] the registry it is for
       # @yield the definition, run in a DSL
       # @return [OpDef]
       # @raise [ArgumentError] for an incomplete or inconsistent definition
-      def self.define(name, &block)
+      def self.define(name, registry: nil, &block)
         raise ArgumentError, "op names must be Symbols, got #{name.inspect}" unless name.is_a?(Symbol)
 
         dsl = DSL.new
         dsl.instance_eval(&block) if block
-        new(name, **dsl.to_h)
+        new(name, registry: registry, **dsl.to_h)
       end
 
       # A non-negative axis.
@@ -148,8 +152,9 @@ module Maurograd
       # Builds an op from its parts: use OpDef.define.
       #
       # @private
-      def initialize(name, operand_names:, variadic:, attributes:, traits:, dtypes:, infer_rule:, vjp_rule:, vjp_uses:, decompose_rule:)
+      def initialize(name, operand_names:, variadic:, attributes:, traits:, dtypes:, infer_rule:, vjp_rule:, vjp_uses:, decompose_rule:, registry: nil)
         raise ArgumentError, "#{name}: needs an infer rule" unless infer_rule
+        raise ArgumentError, "#{name}: an extension op needs a decomposition" if traits.include?(:extension) && !decompose_rule
 
         @name = name
         @operand_names = operand_names.dup.freeze
@@ -161,6 +166,7 @@ module Maurograd
         @vjp_rule = vjp_rule
         @vjp_uses = vjp_uses
         @decompose_rule = decompose_rule
+        @registry = registry
         freeze
       end
 
@@ -336,7 +342,10 @@ module Maurograd
           @vjp_uses = uses
         end
 
-        # The decomposition into other ops, for extension ops (A1's step 5).
+        # The decomposition into other ops (required for extension ops):
+        # takes an op emitter (a Builder, say) and the operands, positionally,
+        # with the attributes as keywords; emits other ops through the
+        # emitter, and returns the result (or an Array of results).
         #
         # @return [void]
         def decompose(&rule)

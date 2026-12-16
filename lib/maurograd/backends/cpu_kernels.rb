@@ -273,6 +273,59 @@ module Maurograd
           cls.cast(cls.new(*shape).rand >= (1.0 - p))
         end
 
+        # --- Extension ops (C kernels: f32 only; other dtypes raise
+        # NotImplementedError, and the interpreter runs the decomposition) --
+
+        # @param x [Numo::SFloat]
+        # @return [Numo::SFloat] max(x, 0)
+        def relu(x)
+          f32!(:relu, x)
+          Maurograd::Ext.relu_forward(CPU.contiguous_sfloat(x))
+        end
+
+        # @param x [Numo::SFloat] [N, C, H, W]
+        # @param gamma [Numo::SFloat] [C]
+        # @param beta [Numo::SFloat] [C]
+        # @param eps [Numeric]
+        # @return [Numo::SFloat] [N, C, H, W]
+        def batchnorm2d(x, gamma, beta, eps)
+          f32!(:batchnorm2d, x)
+          CPU.batchnorm2d_forward(x, nil, nil, gamma, beta, eps).first
+        end
+
+        # @param g [Numo::SFloat] [N, C, H, W]
+        # @param x [Numo::SFloat] [N, C, H, W]
+        # @param gamma [Numo::SFloat] [C]
+        # @param eps [Numeric]
+        # @return [Array<Numo::SFloat>] [dx, dgamma, dbeta]
+        def batchnorm2d_grad(g, x, gamma, eps)
+          f32!(:batchnorm2d_grad, x)
+          ctx = CPU.batchnorm2d_forward(x, nil, nil, gamma, nil, eps)[1]
+          CPU.batchnorm2d_backward(ctx, g, training: true)
+        end
+
+        # @param x [Numo::SFloat] [N, C, ...]
+        # @param gamma [Numo::SFloat] [C]
+        # @param beta [Numo::SFloat] [C]
+        # @param groups [Integer]
+        # @param eps [Numeric]
+        # @return [Numo::SFloat]
+        def group_norm(x, gamma, beta, groups, eps)
+          f32!(:group_norm, x)
+          CPU.group_norm_forward(x, gamma, beta, groups, eps).first
+        end
+
+        # @param g [Numo::SFloat] [N, C, ...]
+        # @param x [Numo::SFloat] [N, C, ...]
+        # @param gamma [Numo::SFloat] [C]
+        # @param groups [Integer]
+        # @param eps [Numeric]
+        # @return [Array<Numo::SFloat>] [dx, dgamma, dbeta]
+        def group_norm_grad(g, x, gamma, groups, eps)
+          f32!(:group_norm_grad, x)
+          CPU.group_norm_backward(CPU.group_norm_forward(x, gamma, nil, groups, eps)[1], g)
+        end
+
         # Numo's reductions return a Ruby number when they reduce every
         # axis, take `axis: []` as "every axis", and sum integers into
         # 64 bits: this gives back an array of x's class in every case.

@@ -107,6 +107,6 @@ describe "IR creation and random ops" do
   end
 
   it "has the 40 core ops of the design" do
-    expect(ir.registry.size).to be == 40
+    expect(ir.registry.count { |op| !op.trait?(:extension) }).to be == 40
   end
 end
