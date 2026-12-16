@@ -32,10 +32,14 @@ module Maurograd
       def operation(operation)
         text = "#{operation.results.join(", ")} = #{operation.name}"
         text << " #{operation.operands.join(", ")}" unless operation.operands.empty?
-        unless operation.attrs.empty?
-          text << " {#{operation.attrs.map { |key, value| "#{key} = #{attribute(value)}" }.join(", ")}}"
-        end
+        text << " #{attribute_dict(operation.attrs)}" unless operation.attrs.empty?
         text << " : #{operation.results.map(&:type).join(", ")}"
+      end
+
+      # @param attrs [Hash{Symbol => Object}]
+      # @return [String] the attributes in braces, e.g. "{axes = [0], keepdims = true}"
+      def attribute_dict(attrs)
+        "{#{attrs.map { |key, value| "#{key} = #{attribute(value)}" }.join(", ")}}"
       end
 
       # @param value [Object] an attribute value

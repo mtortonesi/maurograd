@@ -5,10 +5,10 @@ module Maurograd
     # - every value is defined once, by a parameter or an operation result;
     # - every operand and returned value is defined before its use, with
     #   the type it was defined with;
-    # - every operation defines at least one result.
-    #
-    # Op-specific checks (operand counts, attributes, inferred result
-    # types) come with the op registry.
+    # - every operation defines at least one result;
+    # - for an operation whose op is an OpDef, the op accepts the operands
+    #   and attributes, the attributes are normalized, and the results have
+    #   the types the op infers.
     module Verifier
       module_function
 
@@ -38,10 +38,32 @@ module Maurograd
           where = "`#{Printer.operation(operation)}`"
           operation.operands.each { |operand| use.call(operand, where) }
           errors << "#{where}: defines no result" if operation.results.empty?
+          errors.concat(op_errors(operation, where)) if operation.op.is_a?(OpDef)
           operation.results.each { |result| define.call(result, where) }
         end
         function.returns.each { |value| use.call(value, "return") }
         errors
+      end
+
+      # The problems the operation's op definition finds in it.
+      #
+      # @param operation [Operation] with an OpDef as its op
+      # @param where [String] how messages name the operation
+      # @return [Array<String>]
+      # @private
+      def op_errors(operation, where)
+        op = operation.op
+        types = operation.operands.map(&:type)
+        attrs = op.normalize_attrs(types, operation.attrs)
+        return ["#{where}: attributes should be #{Printer.attribute_dict(attrs)}"] unless attrs == operation.attrs
+
+        expected = op.infer(types, attrs)
+        actual = operation.results.map(&:type)
+        return [] if expected == actual
+
+        ["#{where}: results should have type#{"s" if expected.size > 1} #{expected.join(", ")}"]
+      rescue ArgumentError => e
+        ["#{where}: #{e.message}"]
       end
 
       # @param function [Function]

@@ -4,6 +4,7 @@
 module Maurograd
   module IR
     DTYPES: Array[Symbol]
+    FLOAT_DTYPES: Array[Symbol]
 
     # The kinds of objects an attribute value may be made of.
     ATTRIBUTE_SCALARS: Array[Class]
@@ -25,6 +26,9 @@ module Maurograd
     def self.f32: (*Integer | Array[Integer] shape) -> Type
     def self.f64: (*Integer | Array[Integer] shape) -> Type
     def self.i32: (*Integer | Array[Integer] shape) -> Type
+    def self.broadcast_shapes: (*Array[Integer] shapes) -> Array[Integer]?
+    def self.registry: () -> Registry
+    def self.define_op: (Symbol name) { (?OpDef::DSL dsl) [self: OpDef::DSL] -> void } -> OpDef
     def self.value_list: (Array[Value] values, String what) -> Array[Value]
     def self.freeze_attrs: (Hash[Symbol, attribute] attrs) -> Hash[Symbol, attribute]
 
@@ -39,7 +43,11 @@ module Maurograd
       def rank: () -> Integer
       def size: () -> Integer
       def scalar?: () -> bool
+      def float?: () -> bool
       def to_s: () -> String
+      def with_shape: (Array[Integer] shape) -> Type
+      def reduce: (Array[Integer] axes, ?keepdims: bool) -> Type
+      def self.broadcast: (*Type types) -> Type
     end
 
     class Value < Data
@@ -86,11 +94,87 @@ module Maurograd
       def self.function: (Function function) -> String
       def self.operation: (Operation operation) -> String
       def self.attribute: (attribute value) -> String
+      def self.attribute_dict: (Hash[Symbol, attribute] attrs) -> String
     end
 
     module Verifier
       def self.errors: (Function function) -> Array[String]
       def self.verify!: (Function function) -> Function
+      def self.op_errors: (Operation operation, String where) -> Array[String]
+    end
+
+    class OpDef
+      TRAITS: Array[Symbol]
+      DTYPE_CONSTRAINTS: Array[Symbol]
+      REQUIRED: Object
+      ATTRIBUTE_KINDS: Hash[Symbol, ^(untyped value, Array[Type] types) -> attribute]
+
+      class Attribute < Data
+        attr_reader kind: Symbol
+        attr_reader default: untyped
+
+        def self.new: (Symbol kind, untyped default) -> instance
+                    | (kind: Symbol, default: untyped) -> instance
+      end
+
+      attr_reader name: Symbol
+      attr_reader operand_names: Array[Symbol]
+      attr_reader attributes: Hash[Symbol, Attribute]
+      attr_reader traits: Array[Symbol]
+      attr_reader dtypes: Symbol
+      attr_reader vjp_rule: Proc?
+      attr_reader vjp_uses: Symbol?
+      attr_reader decompose_rule: Proc?
+
+      def self.define: (Symbol name) ?{ (?DSL dsl) [self: DSL] -> void } -> OpDef
+      def self.normalize_axis: (Integer axis, Integer rank) -> Integer
+
+      def initialize: (Symbol name, operand_names: Array[Symbol], attributes: Hash[Symbol, Attribute], traits: Array[Symbol], dtypes: Symbol, infer_rule: Proc?, vjp_rule: Proc?, vjp_uses: Symbol?, decompose_rule: Proc?) -> void
+      def trait?: (Symbol trait) -> bool
+      def differentiable?: () -> bool
+      def normalize_attrs: (Array[Type] operand_types, ?Hash[Symbol, untyped] attrs) -> Hash[Symbol, attribute]
+      def infer: (Array[Type] operand_types, Hash[Symbol, attribute] attrs) -> Array[Type]
+      def inspect: () -> String
+
+      class DSL
+        def initialize: () -> void
+        def operands: (*Symbol names) -> void
+        def attribute: (Symbol name, Symbol kind, ?default: untyped) -> void
+        def traits: (*Symbol names) -> void
+        def dtypes: (Symbol constraint) -> void
+        def infer: () { (*Type, **attribute) -> (Type | Array[Type]) } -> void
+        def vjp: (?uses: Symbol?) { (*untyped) -> untyped } -> void
+        def decompose: () { (*untyped) -> untyped } -> void
+        def to_h: () -> Hash[Symbol, untyped]
+      end
+    end
+
+    class Registry
+      include Enumerable[OpDef]
+
+      def initialize: () -> void
+      def register: (OpDef op) -> OpDef
+      def define: (Symbol name) ?{ (?OpDef::DSL dsl) [self: OpDef::DSL] -> void } -> OpDef
+      def fetch: (Symbol name) -> OpDef
+      def []: (Symbol name) -> OpDef?
+      def key?: (Symbol name) -> bool
+      def names: () -> Array[Symbol]
+      def size: () -> Integer
+      def each: () { (OpDef op) -> void } -> self
+              | () -> Enumerator[OpDef, untyped]
+    end
+
+    class Builder
+      attr_reader registry: Registry
+
+      def self.function: (Symbol | String name, ?registry: Registry, **Type params) { (Builder builder, *Value values) -> (Value | Array[Value]) } -> Function
+
+      def initialize: (?registry: Registry) -> void
+      def param: (Type type) -> Value
+      def emit: (Symbol | OpDef op, *Value operands, **untyped attrs) -> (Value | Array[Value])
+      def finish: (Symbol | String name, Value | Array[Value] returns) -> Function
+      def method_missing: (Symbol name, *untyped operands, **untyped attrs) -> untyped
+      def respond_to_missing?: (Symbol name, ?bool include_private) -> bool
     end
   end
 end

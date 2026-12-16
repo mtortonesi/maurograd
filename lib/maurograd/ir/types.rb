@@ -4,6 +4,9 @@ module Maurograd
     # for tests (gradient checks), i32 for indices.
     DTYPES = %i[f32 f64 i32].freeze
 
+    # The floating-point dtypes, the ones math functions accept.
+    FLOAT_DTYPES = %i[f32 f64].freeze
+
     # The type of an IR value: an element type and a concrete shape.
     #
     #   IR::Type.new([32, 128], :f32).to_s  # => "f32[32,128]"
@@ -35,8 +38,48 @@ module Maurograd
       # @return [Boolean] whether the type has no dimensions
       def scalar? = shape.empty?
 
+      # @return [Boolean] whether the dtype is a floating-point one
+      def float? = FLOAT_DTYPES.include?(dtype)
+
       # @return [String] the type as the printer writes it, e.g. "f32[2,3]"
       def to_s = "#{dtype}[#{shape.join(",")}]"
+
+      # @param shape [Array<Integer>]
+      # @return [Type] a type with this dtype and the given shape
+      def with_shape(shape) = Type.new(shape: shape, dtype: dtype)
+
+      # The type of a reduction of this type over some axes.
+      #
+      # @param axes [Array<Integer>] non-negative axes, each < rank
+      # @param keepdims [Boolean] keep the reduced axes, with size 1
+      # @return [Type]
+      def reduce(axes, keepdims: false)
+        kept = shape.each_with_index.filter_map do |d, i|
+          if !axes.include?(i) then d
+          elsif keepdims then 1
+          end
+        end
+        with_shape(kept)
+      end
+
+      # The type of an elementwise operation on operands of these types,
+      # under NumPy's broadcasting rules: shapes are aligned on their last
+      # axes, and each axis must have equal sizes or a size of 1 (which
+      # stretches). Operands must share their dtype.
+      #
+      # @param types [Array<Type>]
+      # @return [Type]
+      # @raise [ArgumentError] for different dtypes or shapes that do not
+      #   broadcast
+      def self.broadcast(*types)
+        dtypes = types.map(&:dtype).uniq
+        raise ArgumentError, "operand dtypes differ: #{types.join(", ")}" if dtypes.size > 1
+
+        shape = IR.broadcast_shapes(*types.map(&:shape))
+        raise ArgumentError, "cannot broadcast #{types.join(" with ")}" if shape.nil?
+
+        Type.new(shape: shape, dtype: dtypes.first)
+      end
     end
 
     class << self
@@ -51,6 +94,21 @@ module Maurograd
       # @param shape [Array<Integer>] dimensions, as arguments or one Array
       # @return [Type] an i32 type of that shape
       def i32(*shape) = Type.new(shape: shape.flatten, dtype: :i32)
+
+      # The shape that shapes broadcast to (see Type.broadcast).
+      #
+      # @param shapes [Array<Array<Integer>>]
+      # @return [Array<Integer>, nil] nil if the shapes do not broadcast
+      def broadcast_shapes(*shapes)
+        rank = shapes.map(&:size).max || 0
+        (0...rank).map do |i|
+          sizes = shapes.filter_map { |s| s[i - rank + s.size] if i >= rank - s.size }
+          stretched = sizes.reject { |d| d == 1 }.uniq
+          return nil if stretched.size > 1
+
+          stretched.first || 1
+        end
+      end
     end
   end
 end

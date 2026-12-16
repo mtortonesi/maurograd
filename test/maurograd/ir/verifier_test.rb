@@ -65,3 +65,36 @@ describe Maurograd::IR::Verifier do
     )
   end
 end
+
+describe "Maurograd::IR::Verifier with registered ops" do
+  let(:ir) { Maurograd::IR }
+  let(:x) { ir::Value.new(0, ir.f32(2, 3)) }
+
+  def function(op_name, operands, results, **attrs)
+    op = Maurograd::IR.registry.fetch(op_name)
+    operation = Maurograd::IR::Operation.new(op: op, operands: operands, attrs: attrs, results: results)
+    Maurograd::IR::Function.new(:f, [x], [operation], results)
+  end
+
+  it "accepts operations the op agrees with" do
+    f = function(:reduce_sum, [x], [ir::Value.new(1, ir.f32(3))], axes: [0], keepdims: false)
+    expect(ir::Verifier.errors(f)).to be == []
+  end
+
+  it "reports attributes that are not normalized" do
+    f = function(:reduce_sum, [x], [ir::Value.new(1, ir.f32(3))], axes: 0)
+    expect(ir::Verifier.errors(f)).to be == [
+      "`%1 = reduce_sum %0 {axes = 0} : f32[3]`: attributes should be {axes = [0], keepdims = false}"
+    ]
+  end
+
+  it "reports results of the wrong type" do
+    f = function(:exp, [x], [ir::Value.new(1, ir.f32(3, 2))])
+    expect(ir::Verifier.errors(f)).to be == ["`%1 = exp %0 : f32[3,2]`: results should have type f32[2,3]"]
+  end
+
+  it "reports operands the op rejects" do
+    f = function(:add, [x], [ir::Value.new(1, ir.f32(2, 3))])
+    expect(ir::Verifier.errors(f)).to be == ["`%1 = add %0 : f32[2,3]`: add: expects 2 operands (lhs, rhs), got 1"]
+  end
+end

@@ -52,3 +52,47 @@ describe Maurograd::IR::Type do
     expect { Maurograd::IR::Type.new([2], "f32") }.to raise_exception(ArgumentError, message: be =~ /unknown dtype/)
   end
 end
+
+describe "Maurograd::IR type helpers" do
+  let(:ir) { Maurograd::IR }
+
+  it "tells floating-point dtypes apart" do
+    expect(ir.f32(2).float?).to be == true
+    expect(ir.f64.float?).to be == true
+    expect(ir.i32(2).float?).to be == false
+  end
+
+  it "replaces a shape, keeping the dtype" do
+    expect(ir.f64(2, 3).with_shape([6])).to be == ir.f64(6)
+  end
+
+  it "computes reduced types, with and without keepdims" do
+    type = ir.f32(2, 3, 4)
+    expect(type.reduce([1])).to be == ir.f32(2, 4)
+    expect(type.reduce([0, 2], keepdims: true)).to be == ir.f32(1, 3, 1)
+    expect(type.reduce([0, 1, 2])).to be == ir.f32
+    expect(type.reduce([])).to be == type
+  end
+
+  it "broadcasts shapes as NumPy does" do
+    {
+      [[2, 3], [3]] => [2, 3],
+      [[2, 3], [2, 1]] => [2, 3],
+      [[2, 1, 4], [3, 1]] => [2, 3, 4],
+      [[2, 3], []] => [2, 3],
+      [[], []] => [],
+      [[1], [0]] => [0],
+      [[4, 1], [1, 5], [5]] => [4, 5]
+    }.each do |shapes, expected|
+      expect(ir.broadcast_shapes(*shapes)).to be == expected
+    end
+    expect(ir.broadcast_shapes([2, 3], [4])).to be == nil
+    expect(ir.broadcast_shapes([0], [3])).to be == nil
+  end
+
+  it "broadcasts types, which must share their dtype" do
+    expect(ir::Type.broadcast(ir.f32(2, 1), ir.f32(3))).to be == ir.f32(2, 3)
+    expect { ir::Type.broadcast(ir.f32(2, 3), ir.f32(4)) }.to raise_exception(ArgumentError, message: be == "cannot broadcast f32[2,3] with f32[4]")
+    expect { ir::Type.broadcast(ir.f32(2), ir.f64(2)) }.to raise_exception(ArgumentError, message: be == "operand dtypes differ: f32[2], f64[2]")
+  end
+end
