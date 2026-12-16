@@ -19,7 +19,9 @@ module IRKernelCheck
 
   # A random Numo array of an IR dtype (:f32 or :f64), seeded. kind:
   # :normal; :positive (|n| + 0.1, for log, sqrt, fractional powers);
-  # :away (|n| + 0.5, for divisors); :dominant (normal + 3 I, a square
+  # :away (|n| + 0.5, for divisors); :unit (sigmoid(n), in (0, 1), for
+  # probabilities); :rows (positive, each row along the last axis summing
+  # to 1: probability distributions); :dominant (normal + 3 I, a square
   # matrix far from singular); [:indices, n] (i32 integers in 0...n).
   def ir_input(shape, kind, dtype, seed)
     rng = Random.new(seed)
@@ -33,12 +35,14 @@ module IRKernelCheck
       case kind
       when :positive then v.abs + 0.1
       when :away then v.abs + 0.5
+      when :unit, :rows then 1.0 / (1.0 + Math.exp(-v))
       else v
       end
     end
     numo = (dtype == :f64) ? Numo::DFloat : Numo::SFloat
     array = shape.empty? ? numo.cast(values.first) : numo.cast(values).reshape(*shape)
     array += numo.eye(shape[0]) * 3 if kind == :dominant
+    array /= array.sum(axis: -1, keepdims: true) if kind == :rows
     array
   end
 

@@ -210,5 +210,30 @@ module Maurograd
       def method_missing: (Symbol name, *untyped operands, **untyped attrs) -> untyped
       def respond_to_missing?: (Symbol name, ?bool include_private) -> bool
     end
+
+    module Compositions
+      def self.mean: (Builder b, Value x, ?axis: Integer | Array[Integer] | nil, ?keepdims: bool) -> Value
+      def self.sigmoid: (Builder b, Value x) -> Value
+      def self.silu: (Builder b, Value x) -> Value
+      def self.softplus: (Builder b, Value x) -> Value
+      def self.log_sigmoid: (Builder b, Value x) -> Value
+      def self.leaky_relu: (Builder b, Value x, ?negative_slope: Numeric) -> Value
+      def self.clamp: (Builder b, Value x, ?min: Numeric?, ?max: Numeric?) -> Value
+      def self.softmax: (Builder b, Value x, ?axis: Integer) -> Value
+      def self.linear: (Builder b, Value x, Value w, ?Value? bias) -> Value
+      def self.flatten: (Builder b, Value x) -> Value
+      def self.swapaxes: (Builder b, Value x, ?Integer ax0, ?Integer ax1) -> Value
+      def self.chunk: (Builder b, Value x, Integer n, ?axis: Integer) -> Array[Value]
+      def self.upsample2d: (Builder b, Value x, ?Integer scale) -> Value
+      def self.dropout: (Builder b, Value x, ?p: Numeric, ?training: bool) -> Value
+      def self.batchnorm2d_eval: (Builder b, Value x, Value gamma, Value beta, Value running_mean, Value running_var, ?eps: Numeric) -> Value
+      def self.batchnorm2d_statistics: (Builder b, Value x) -> [Value, Value]
+      def self.mse: (Builder b, Value pred, Value target) -> Value
+      def self.bce: (Builder b, Value pred, Value target, ?eps: Numeric) -> Value
+      def self.bce_with_logits: (Builder b, Value logits, Value target, ?reduction: Symbol) -> Value
+      def self.cross_entropy_with_logits: (Builder b, Value logits, Value target) -> Value
+      def self.log1p_exp_neg_abs: (Builder b, Value x) -> Value
+      def self.same_shape!: (String loss, String what, Value x, Value target) -> void
+    end
   end
 end
