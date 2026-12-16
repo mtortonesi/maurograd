@@ -1,0 +1,96 @@
+# Signatures of Maurograd::IR, the intermediate representation (see
+# lib/maurograd/ir.rb).
+
+module Maurograd
+  module IR
+    DTYPES: Array[Symbol]
+
+    # The kinds of objects an attribute value may be made of.
+    ATTRIBUTE_SCALARS: Array[Class]
+
+    # Plain data, as attribute values.
+    type attribute = Integer | Float | bool | nil | Symbol | String | Array[attribute]
+
+    # What an Operation's op must provide; the registry's op definitions do.
+    interface _Op
+      def name: () -> Symbol
+    end
+
+    class Error < StandardError
+    end
+
+    class VerificationError < Error
+    end
+
+    def self.f32: (*Integer | Array[Integer] shape) -> Type
+    def self.f64: (*Integer | Array[Integer] shape) -> Type
+    def self.i32: (*Integer | Array[Integer] shape) -> Type
+    def self.value_list: (Array[Value] values, String what) -> Array[Value]
+    def self.freeze_attrs: (Hash[Symbol, attribute] attrs) -> Hash[Symbol, attribute]
+
+    class Type < Data
+      attr_reader shape: Array[Integer]
+      attr_reader dtype: Symbol
+
+      def self.new: (Array[Integer] shape, Symbol dtype) -> instance
+                  | (shape: Array[Integer], dtype: Symbol) -> instance
+
+      def initialize: (shape: Array[Integer], dtype: Symbol) -> void
+      def rank: () -> Integer
+      def size: () -> Integer
+      def scalar?: () -> bool
+      def to_s: () -> String
+    end
+
+    class Value < Data
+      attr_reader id: Integer
+      attr_reader type: Type
+
+      def self.new: (Integer id, Type type) -> instance
+                  | (id: Integer, type: Type) -> instance
+
+      def initialize: (id: Integer, type: Type) -> void
+      def shape: () -> Array[Integer]
+      def dtype: () -> Symbol
+      def to_s: () -> String
+    end
+
+    class Operation < Data
+      attr_reader op: _Op
+      attr_reader operands: Array[Value]
+      attr_reader attrs: Hash[Symbol, attribute]
+      attr_reader results: Array[Value]
+
+      def self.new: (_Op op, Array[Value] operands, Hash[Symbol, attribute] attrs, Array[Value] results) -> instance
+                  | (op: _Op, operands: Array[Value], results: Array[Value], ?attrs: Hash[Symbol, attribute]) -> instance
+
+      def initialize: (op: _Op, operands: Array[Value], results: Array[Value], ?attrs: Hash[Symbol, attribute]) -> void
+      def name: () -> Symbol
+      def to_s: () -> String
+    end
+
+    class Function < Data
+      attr_reader name: Symbol
+      attr_reader params: Array[Value]
+      attr_reader body: Array[Operation]
+      attr_reader returns: Array[Value]
+
+      def self.new: (Symbol | String name, Array[Value] params, Array[Operation] body, Array[Value] returns) -> instance
+                  | (name: Symbol | String, params: Array[Value], body: Array[Operation], returns: Array[Value]) -> instance
+
+      def initialize: (name: Symbol | String, params: Array[Value], body: Array[Operation], returns: Array[Value]) -> void
+      def to_s: () -> String
+    end
+
+    module Printer
+      def self.function: (Function function) -> String
+      def self.operation: (Operation operation) -> String
+      def self.attribute: (attribute value) -> String
+    end
+
+    module Verifier
+      def self.errors: (Function function) -> Array[String]
+      def self.verify!: (Function function) -> Function
+    end
+  end
+end
