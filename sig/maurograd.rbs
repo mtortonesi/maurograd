@@ -193,7 +193,29 @@ module Maurograd
         def self.greater_equal: (Numo::NArray a, Numo::NArray b) -> Numo::NArray
         def self.reduce_sum: (Numo::NArray x, Array[Integer] axes, bool keepdims) -> Numo::NArray
         def self.reduce_max: (Numo::NArray x, Array[Integer] axes, bool keepdims) -> Numo::NArray
+        def self.reshape: (Numo::NArray x, Array[Integer] shape) -> Numo::NArray
+        def self.transpose: (Numo::NArray x, Array[Integer] perm) -> Numo::NArray
+        def self.broadcast_to: (Numo::NArray x, Array[Integer] shape) -> Numo::NArray
+        def self.slice: (Numo::NArray x, Integer axis, Integer start, Integer stop) -> Numo::NArray
+        def self.pad: (Numo::NArray x, Integer axis, Integer before, Integer after) -> Numo::NArray
+        def self.concat: (Array[Numo::NArray] xs, Integer axis) -> Numo::NArray
+        def self.matmul: (Numo::NArray a, Numo::NArray b) -> Numo::NArray
+        def self.solve: (Numo::NArray a, Numo::NArray b) -> Numo::NArray
+        def self.inv: (Numo::NArray a) -> Numo::NArray
+        def self.logdet: (Numo::NArray a) -> Numo::NArray
+        def self.conv2d: (Numo::NArray x, Numo::NArray w, Integer stride, Integer padding) -> Numo::NArray
+        def self.conv_transpose2d: (Numo::NArray x, Numo::NArray w, Integer stride, Integer padding, Integer output_padding) -> Numo::NArray
+        def self.conv2d_weight_grad: (Numo::NArray x, Numo::NArray g, Array[Integer] kernel, Integer stride, Integer padding) -> Numo::NArray
+        def self.maxpool2d: (Numo::NArray x, Array[Integer] kernel, Integer stride, Integer padding) -> Numo::NArray
+        def self.maxpool2d_grad: (Numo::NArray g, Numo::NArray x, Array[Integer] kernel, Integer stride, Integer padding) -> Numo::NArray
+        def self.constant: (Numeric value, Symbol dtype) -> Numo::NArray
+        def self.one_hot: (Numo::NArray indices, Integer num_classes, Symbol dtype) -> Numo::NArray
+        def self.cast: (Numo::NArray x, Symbol dtype) -> Numo::NArray
+        def self.random_normal: (Array[Integer] shape, Symbol dtype) -> Numo::NArray
+        def self.random_uniform: (Array[Integer] shape, Symbol dtype) -> Numo::NArray
+        def self.random_bernoulli: (Array[Integer] shape, Numeric p, Symbol dtype) -> Numo::NArray
         def self.reduce: (Symbol method, Numo::NArray x, Array[Integer] axes, bool keepdims) -> Numo::NArray
+        def self.f32!: (Symbol name, Numo::NArray x) -> void
       end
 
       def self.ir_kernels: () -> singleton(Kernels)

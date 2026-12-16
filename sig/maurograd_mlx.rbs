@@ -49,6 +49,10 @@ module Maurograd
     def self.sqrt: (Array x) -> Array
     def self.log1p: (Array x) -> Array
     def self.abs: (Array x) -> Array
+    def self.tanh: (Array x) -> Array
+    def self.sigmoid: (Array x) -> Array
+    def self.astype: (Array x, :float32 | :int32 dtype) -> Array
+    def self.broadcast_to: (Array x, ::Array[Integer] shape) -> Array
     def self.maximum: (Array a, Array | Numeric b) -> Array
     def self.minimum: (Array a, Array | Numeric b) -> Array
     def self.greater: (Array a, Array | Numeric b) -> Array
@@ -90,6 +94,7 @@ module Maurograd
       # The IR kernels (see CPU::Kernels).
       module Kernels
         IR_DTYPES: Hash[Symbol, Symbol]
+        MLX_DTYPES: Hash[Symbol, Symbol]
 
         def self.neg: (Maurograd::MLX::Array x) -> Maurograd::MLX::Array
         def self.abs: (Maurograd::MLX::Array x) -> Maurograd::MLX::Array
@@ -110,7 +115,29 @@ module Maurograd
         def self.greater_equal: (Maurograd::MLX::Array a, Maurograd::MLX::Array b) -> Maurograd::MLX::Array
         def self.reduce_sum: (Maurograd::MLX::Array x, Array[Integer] axes, bool keepdims) -> Maurograd::MLX::Array
         def self.reduce_max: (Maurograd::MLX::Array x, Array[Integer] axes, bool keepdims) -> Maurograd::MLX::Array
-        def self.float_comparison: (Symbol name, Maurograd::MLX::Array a, Maurograd::MLX::Array b) -> Maurograd::MLX::Array
+        def self.reshape: (Maurograd::MLX::Array x, Array[Integer] shape) -> Maurograd::MLX::Array
+        def self.transpose: (Maurograd::MLX::Array x, Array[Integer] perm) -> Maurograd::MLX::Array
+        def self.broadcast_to: (Maurograd::MLX::Array x, Array[Integer] shape) -> Maurograd::MLX::Array
+        def self.slice: (Maurograd::MLX::Array x, Integer axis, Integer start, Integer stop) -> Maurograd::MLX::Array
+        def self.pad: (Maurograd::MLX::Array x, Integer axis, Integer before, Integer after) -> Maurograd::MLX::Array
+        def self.concat: (Array[Maurograd::MLX::Array] xs, Integer axis) -> Maurograd::MLX::Array
+        def self.matmul: (Maurograd::MLX::Array a, Maurograd::MLX::Array b) -> Maurograd::MLX::Array
+        def self.solve: (Maurograd::MLX::Array a, Maurograd::MLX::Array b) -> Maurograd::MLX::Array
+        def self.inv: (Maurograd::MLX::Array a) -> Maurograd::MLX::Array
+        def self.logdet: (Maurograd::MLX::Array a) -> Maurograd::MLX::Array
+        def self.conv2d: (Maurograd::MLX::Array x, Maurograd::MLX::Array w, Integer stride, Integer padding) -> Maurograd::MLX::Array
+        def self.conv_transpose2d: (Maurograd::MLX::Array x, Maurograd::MLX::Array w, Integer stride, Integer padding, Integer output_padding) -> Maurograd::MLX::Array
+        def self.conv2d_weight_grad: (Maurograd::MLX::Array x, Maurograd::MLX::Array g, Array[Integer] kernel, Integer stride, Integer padding) -> Maurograd::MLX::Array
+        def self.maxpool2d: (Maurograd::MLX::Array x, Array[Integer] kernel, Integer stride, Integer padding) -> Maurograd::MLX::Array
+        def self.maxpool2d_grad: (Maurograd::MLX::Array g, Maurograd::MLX::Array x, Array[Integer] kernel, Integer stride, Integer padding) -> Maurograd::MLX::Array
+        def self.constant: (Numeric value, Symbol dtype) -> Maurograd::MLX::Array
+        def self.one_hot: (Maurograd::MLX::Array indices, Integer num_classes, Symbol dtype) -> Maurograd::MLX::Array
+        def self.cast: (Maurograd::MLX::Array x, Symbol dtype) -> Maurograd::MLX::Array
+        def self.random_normal: (Array[Integer] shape, Symbol dtype) -> Maurograd::MLX::Array
+        def self.random_uniform: (Array[Integer] shape, Symbol dtype) -> Maurograd::MLX::Array
+        def self.random_bernoulli: (Array[Integer] shape, Numeric p, Symbol dtype) -> Maurograd::MLX::Array
+        def self.comparison: (Symbol name, Maurograd::MLX::Array a, Maurograd::MLX::Array b) -> Maurograd::MLX::Array
+        def self.supported: (Symbol dtype) -> Symbol
       end
 
       def self.ir_kernels: () -> singleton(Kernels)

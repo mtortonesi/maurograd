@@ -368,6 +368,16 @@ static VALUE mlx_reshape_rb(VALUE self, VALUE va, VALUE vshape)
     return wrap(r);
 }
 
+/* MLX.broadcast_to(a, shape): a broadcast to shape, NumPy's rules. */
+static VALUE mlx_broadcast_to_rb(VALUE self, VALUE va, VALUE vshape)
+{
+    int shape[16];
+    size_t n = int_list(vshape, shape, 16, "dimensions");
+    mlx_array r = mlx_array_new();
+    if (mlx_broadcast_to(&r, get(va), shape, n, g_stream)) { mlx_array_free(r); raise_mlx("broadcast_to"); }
+    return wrap(r);
+}
+
 static VALUE mlx_transpose_rb(VALUE self, VALUE va, VALUE vaxes)
 {
     int axes[16];
@@ -462,6 +472,20 @@ static VALUE mlx_log_rb(VALUE self, VALUE a) { return unary(a, mlx_log, "log"); 
 static VALUE mlx_sqrt_rb(VALUE self, VALUE a) { return unary(a, mlx_sqrt, "sqrt"); }
 static VALUE mlx_log1p_rb(VALUE self, VALUE a) { return unary(a, mlx_log1p, "log1p"); }
 static VALUE mlx_abs_rb(VALUE self, VALUE a) { return unary(a, mlx_abs, "abs"); }
+static VALUE mlx_tanh_rb(VALUE self, VALUE a) { return unary(a, mlx_tanh, "tanh"); }
+static VALUE mlx_sigmoid_rb(VALUE self, VALUE a) { return unary(a, mlx_sigmoid, "sigmoid"); }
+
+/* MLX.astype(a, :float32 | :int32): a converted to that dtype (float to
+ * int truncates toward zero). */
+static VALUE mlx_astype_rb(VALUE self, VALUE va, VALUE vdtype)
+{
+    ID id = rb_sym2id(vdtype);
+    mlx_dtype dt;
+    if (id == rb_intern("float32")) dt = MLX_FLOAT32;
+    else if (id == rb_intern("int32")) dt = MLX_INT32;
+    else rb_raise(rb_eArgError, "astype supports :float32 and :int32, got %"PRIsVALUE, rb_inspect(vdtype));
+    return astype(get(va), dt);
+}
 static VALUE mlx_maximum_rb(VALUE self, VALUE a, VALUE b) { return binary(a, b, mlx_maximum, "maximum"); }
 static VALUE mlx_minimum_rb(VALUE self, VALUE a, VALUE b) { return binary(a, b, mlx_minimum, "minimum"); }
 static VALUE mlx_greater_rb(VALUE self, VALUE a, VALUE b) { return compare_as_float(a, b, mlx_greater, "greater"); }
@@ -763,6 +787,10 @@ void Init_maurograd_mlx(void)
     rb_define_module_function(mMLX, "sqrt", mlx_sqrt_rb, 1);
     rb_define_module_function(mMLX, "log1p", mlx_log1p_rb, 1);
     rb_define_module_function(mMLX, "abs", mlx_abs_rb, 1);
+    rb_define_module_function(mMLX, "tanh", mlx_tanh_rb, 1);
+    rb_define_module_function(mMLX, "sigmoid", mlx_sigmoid_rb, 1);
+    rb_define_module_function(mMLX, "astype", mlx_astype_rb, 2);
+    rb_define_module_function(mMLX, "broadcast_to", mlx_broadcast_to_rb, 2);
     rb_define_module_function(mMLX, "maximum", mlx_maximum_rb, 2);
     rb_define_module_function(mMLX, "minimum", mlx_minimum_rb, 2);
     rb_define_module_function(mMLX, "greater", mlx_greater_rb, 2);

@@ -99,7 +99,8 @@ module Maurograd
 
       # @return [Symbol]
       attr_reader :name
-      # @return [Array<Symbol>] the operands' names, in order
+      # @return [Array<Symbol>] the operands' names, in order; for a
+      #   variadic op, the one name all its operands share
       attr_reader :operand_names
       # @return [Hash{Symbol => Attribute}] the attributes, in declaration order
       attr_reader :attributes
@@ -147,11 +148,12 @@ module Maurograd
       # Builds an op from its parts: use OpDef.define.
       #
       # @private
-      def initialize(name, operand_names:, attributes:, traits:, dtypes:, infer_rule:, vjp_rule:, vjp_uses:, decompose_rule:)
+      def initialize(name, operand_names:, variadic:, attributes:, traits:, dtypes:, infer_rule:, vjp_rule:, vjp_uses:, decompose_rule:)
         raise ArgumentError, "#{name}: needs an infer rule" unless infer_rule
 
         @name = name
         @operand_names = operand_names.dup.freeze
+        @variadic = variadic
         @attributes = attributes.dup.freeze
         @traits = traits.dup.freeze
         @dtypes = dtypes
@@ -169,6 +171,9 @@ module Maurograd
       # @return [Boolean] whether gradients flow through the op
       def differentiable? = !trait?(:non_differentiable)
 
+      # @return [Boolean] whether the op takes any number (>= 1) of operands
+      def variadic? = @variadic
+
       # Checks and normalizes attributes for operands of the given types:
       # unknown names and missing required attributes are errors, defaults
       # fill the rest, and each value goes through its kind.
@@ -176,8 +181,10 @@ module Maurograd
       # @param operand_types [Array<Type>]
       # @param attrs [Hash{Symbol => Object}]
       # @return [Hash{Symbol => Object}] every attribute, in declaration order
-      # @raise [ArgumentError] for an unknown, missing or invalid attribute
+      # @raise [ArgumentError] for an unknown, missing or invalid attribute,
+      #   or the wrong number of operands
       def normalize_attrs(operand_types, attrs = {})
+        check_operand_count(operand_types)
         unknown = attrs.keys - attributes.keys
         raise ArgumentError, "#{name}: unknown attribute#{"s" if unknown.size > 1} #{unknown.join(", ")}" unless unknown.empty?
 
@@ -200,10 +207,7 @@ module Maurograd
       # @return [Array<Type>]
       # @raise [ArgumentError] for operands of the wrong number, dtype or shape
       def infer(operand_types, attrs)
-        unless operand_types.size == operand_names.size
-          raise ArgumentError, "#{name}: expects #{operand_names.size} operand#{"s" unless operand_names.size == 1} " \
-            "(#{operand_names.join(", ")}), got #{operand_types.size}"
-        end
+        check_operand_count(operand_types)
         if dtypes == :float && (bad = operand_types.find { |t| !t.float? })
           raise ArgumentError, "#{name}: expects floating-point operands, got #{bad}"
         end
@@ -224,6 +228,19 @@ module Maurograd
       # @return [String]
       def inspect = "#<#{self.class} #{name}>"
 
+      # @param operand_types [Array<Type>]
+      # @return [void]
+      # @raise [ArgumentError] for the wrong number of operands
+      # @private
+      def check_operand_count(operand_types)
+        if variadic?
+          raise ArgumentError, "#{name}: expects at least one operand" if operand_types.empty?
+        elsif operand_types.size != operand_names.size
+          raise ArgumentError, "#{name}: expects #{operand_names.size} operand#{"s" unless operand_names.size == 1} " \
+            "(#{operand_names.join(", ")}), got #{operand_types.size}"
+        end
+      end
+
       # The language of IR.define_op's block.
       class DSL
         # Starts an empty definition.
@@ -231,6 +248,7 @@ module Maurograd
         # @private
         def initialize
           @operand_names = []
+          @variadic = false
           @attributes = {}
           @traits = []
           @dtypes = :any
@@ -248,6 +266,20 @@ module Maurograd
           raise ArgumentError, "operand names must be Symbols, got #{names.inspect}" unless names.all?(Symbol)
 
           @operand_names = names
+          @variadic = false
+        end
+
+        # Makes the op variadic: it takes one or more operands, all called
+        # `name`. The infer rule gets them as separate arguments; kernels
+        # get them as one Array.
+        #
+        # @param name [Symbol]
+        # @return [void]
+        def variadic(name)
+          raise ArgumentError, "operand names must be Symbols, got #{name.inspect}" unless name.is_a?(Symbol)
+
+          @operand_names = [name]
+          @variadic = true
         end
 
         # Declares an attribute.
@@ -315,7 +347,7 @@ module Maurograd
         # @private
         def to_h
           {
-            operand_names: @operand_names, attributes: @attributes, traits: @traits, dtypes: @dtypes,
+            operand_names: @operand_names, variadic: @variadic, attributes: @attributes, traits: @traits, dtypes: @dtypes,
             infer_rule: @infer_rule, vjp_rule: @vjp_rule, vjp_uses: @vjp_uses, decompose_rule: @decompose_rule
           }
         end

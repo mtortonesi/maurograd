@@ -110,6 +110,169 @@ module Maurograd
         # @return [Numo::NArray] the maximum over the axes
         def reduce_max(x, axes, keepdims) = reduce(:max, x, axes, keepdims)
 
+        # --- Shape --------------------------------------------------------------
+
+        # @param x [Numo::NArray]
+        # @param shape [Array<Integer>]
+        # @return [Numo::NArray]
+        def reshape(x, shape) = shape.empty? ? x.class.cast(x.flatten[0]) : x.reshape(*shape)
+
+        # @param x [Numo::NArray]
+        # @param perm [Array<Integer>]
+        # @return [Numo::NArray]
+        def transpose(x, perm) = x.transpose(*perm)
+
+        # @param x [Numo::NArray]
+        # @param shape [Array<Integer>]
+        # @return [Numo::NArray]
+        def broadcast_to(x, shape) = x.class.new(*shape).store(x)
+
+        # @param x [Numo::NArray]
+        # @param axis [Integer]
+        # @param start [Integer]
+        # @param stop [Integer]
+        # @return [Numo::NArray]
+        def slice(x, axis, start, stop) = CPU.slice(x, axis, start, stop)
+
+        # @param x [Numo::NArray]
+        # @param axis [Integer]
+        # @param before [Integer]
+        # @param after [Integer]
+        # @return [Numo::NArray]
+        def pad(x, axis, before, after) = CPU.pad(x, axis, before, after)
+
+        # @param xs [Array<Numo::NArray>]
+        # @param axis [Integer]
+        # @return [Numo::NArray]
+        def concat(xs, axis) = CPU.concat(xs, axis)
+
+        # --- Linear algebra -----------------------------------------------------
+
+        # @param a [Numo::NArray] [m, k]
+        # @param b [Numo::NArray] [k, n]
+        # @return [Numo::NArray] [m, n]
+        def matmul(a, b) = a.dot(b)
+
+        # @param a [Numo::NArray] [n, n]
+        # @param b [Numo::NArray] [n] or [n, k]
+        # @return [Numo::NArray] x with a x = b
+        def solve(a, b) = ::Numo::Linalg.solve(a, b)
+
+        # @param a [Numo::NArray] [n, n]
+        # @return [Numo::NArray]
+        def inv(a) = ::Numo::Linalg.inv(a)
+
+        # @param a [Numo::NArray] [n, n]
+        # @return [Numo::NArray] log |det a|, a scalar
+        def logdet(a) = a.class.cast(::Numo::Linalg.slogdet(a)[1])
+
+        # --- Convolution and pooling (C kernels: f32 only) ---------------------
+
+        # @param x [Numo::SFloat] [N, C, H, W]
+        # @param w [Numo::SFloat] [Cout, C, KH, KW]
+        # @param stride [Integer]
+        # @param padding [Integer]
+        # @return [Numo::SFloat] [N, Cout, OH, OW]
+        def conv2d(x, w, stride, padding)
+          f32!(:conv2d, x)
+          Maurograd::Ext.conv2d_forward(CPU.contiguous_sfloat(x), CPU.contiguous_sfloat(w), nil, stride, padding, {})
+        end
+
+        # @param x [Numo::SFloat] [N, Cin, H, W]
+        # @param w [Numo::SFloat] [Cin, Cout, KH, KW]
+        # @param stride [Integer]
+        # @param padding [Integer]
+        # @param output_padding [Integer]
+        # @return [Numo::SFloat] [N, Cout, OH, OW]
+        def conv_transpose2d(x, w, stride, padding, output_padding)
+          f32!(:conv_transpose2d, x)
+          CPU.conv_transpose2d_forward(x, w, nil, stride, padding, output_padding).first
+        end
+
+        # Recomputes the im2col of x (the eager engine keeps the forward's).
+        #
+        # @param x [Numo::SFloat] [N, C, H, W]
+        # @param g [Numo::SFloat] [N, Cout, OH, OW]
+        # @param kernel [Array<Integer>] [KH, KW]
+        # @param stride [Integer]
+        # @param padding [Integer]
+        # @return [Numo::SFloat] [Cout, C, KH, KW]
+        def conv2d_weight_grad(x, g, kernel, stride, padding)
+          f32!(:conv2d_weight_grad, x)
+          # The C kernel takes the weight for its shape (and for dx, not
+          # wanted here): zeros stand in for it.
+          w = ::Numo::SFloat.zeros(g.shape[1], x.shape[1], *kernel)
+          Maurograd::Ext.conv2d_backward(
+            CPU.contiguous_sfloat(x), w, CPU.contiguous_sfloat(g), stride, padding, false, true, false, {}
+          )[1]
+        end
+
+        # @param x [Numo::SFloat] [N, C, H, W]
+        # @param kernel [Array<Integer>] [KH, KW]
+        # @param stride [Integer]
+        # @param padding [Integer]
+        # @return [Numo::SFloat] [N, C, OH, OW]
+        def maxpool2d(x, kernel, stride, padding)
+          f32!(:maxpool2d, x)
+          CPU.maxpool2d_forward(x, *kernel, stride, padding).first
+        end
+
+        # @param g [Numo::SFloat] [N, C, OH, OW]
+        # @param x [Numo::SFloat] [N, C, H, W]
+        # @param kernel [Array<Integer>] [KH, KW]
+        # @param stride [Integer]
+        # @param padding [Integer]
+        # @return [Numo::SFloat] [N, C, H, W]
+        def maxpool2d_grad(g, x, kernel, stride, padding)
+          f32!(:maxpool2d_grad, x)
+          CPU.maxpool2d_backward(CPU.maxpool2d_forward(x, *kernel, stride, padding).last, g)
+        end
+
+        # --- Creation -----------------------------------------------------------
+
+        # @param value [Numeric]
+        # @param dtype [Symbol]
+        # @return [Numo::NArray] a scalar
+        def constant(value, dtype) = NUMO_CLASSES.fetch(dtype).cast(value)
+
+        # @param indices [Numo::Int32]
+        # @param num_classes [Integer]
+        # @param dtype [Symbol]
+        # @return [Numo::NArray] indices' shape + [num_classes]
+        # @raise [ArgumentError] for an index out of range
+        def one_hot(indices, num_classes, dtype)
+          flat = CPU.one_hot(indices.flatten, num_classes)
+          NUMO_CLASSES.fetch(dtype).cast(flat).reshape(*indices.shape, num_classes)
+        end
+
+        # @param x [Numo::NArray]
+        # @param dtype [Symbol]
+        # @return [Numo::NArray]
+        def cast(x, dtype) = NUMO_CLASSES.fetch(dtype).cast(x)
+
+        # --- Random (Numo's generator) -------------------------------------------
+
+        # @param shape [Array<Integer>]
+        # @param dtype [Symbol] :f32 or :f64
+        # @return [Numo::NArray]
+        def random_normal(shape, dtype) = NUMO_CLASSES.fetch(dtype).new(*shape).rand_norm
+
+        # @param shape [Array<Integer>]
+        # @param dtype [Symbol] :f32 or :f64
+        # @return [Numo::NArray]
+        def random_uniform(shape, dtype) = NUMO_CLASSES.fetch(dtype).new(*shape).rand
+
+        # As CPU.bernoulli, so that the same seed gives the same masks.
+        #
+        # @param shape [Array<Integer>]
+        # @param p [Numeric] the probability of a 1
+        # @param dtype [Symbol] :f32 or :f64
+        # @return [Numo::NArray]
+        def random_bernoulli(shape, p, dtype)
+          cls = NUMO_CLASSES.fetch(dtype)
+          cls.cast(cls.new(*shape).rand >= (1.0 - p))
+        end
+
         # Numo's reductions return a Ruby number when they reduce every
         # axis, take `axis: []` as "every axis", and sum integers into
         # 64 bits: this gives back an array of x's class in every case.
@@ -121,6 +284,13 @@ module Maurograd
           x.class.cast(x.public_send(method, axis: axes, keepdims: keepdims))
         end
         private_class_method :reduce
+
+        # @raise [NotImplementedError] unless x is f32
+        # @private
+        def self.f32!(name, x)
+          raise NotImplementedError, "the CPU kernel for #{name} supports f32 only, got #{x.class}" unless x.is_a?(::Numo::SFloat)
+        end
+        private_class_method :f32!
       end
 
       module_function

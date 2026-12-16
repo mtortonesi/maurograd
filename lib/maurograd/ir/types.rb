@@ -72,13 +72,23 @@ module Maurograd
       # @raise [ArgumentError] for different dtypes or shapes that do not
       #   broadcast
       def self.broadcast(*types)
-        dtypes = types.map(&:dtype).uniq
-        raise ArgumentError, "operand dtypes differ: #{types.join(", ")}" if dtypes.size > 1
-
+        dtype = common_dtype(*types)
         shape = IR.broadcast_shapes(*types.map(&:shape))
         raise ArgumentError, "cannot broadcast #{types.join(" with ")}" if shape.nil?
 
-        Type.new(shape: shape, dtype: dtypes.first)
+        Type.new(shape: shape, dtype: dtype)
+      end
+
+      # The dtype all the types share.
+      #
+      # @param types [Array<Type>] at least one
+      # @return [Symbol]
+      # @raise [ArgumentError] if their dtypes differ
+      def self.common_dtype(*types)
+        dtypes = types.map(&:dtype).uniq
+        raise ArgumentError, "operand dtypes differ: #{types.join(", ")}" if dtypes.size > 1
+
+        dtypes.first
       end
     end
 

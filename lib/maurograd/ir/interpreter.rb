@@ -10,8 +10,9 @@ module Maurograd
     #
     # A backend that runs IR provides:
     # - ir_kernels: a module with one method per op, named after it, taking
-    #   the operands' native arrays and then the attribute values,
-    #   positionally, in the order the op declares them; it returns the
+    #   the operands' native arrays (in one Array for a variadic op) and
+    #   then the attribute values, positionally, in the order the op
+    #   declares them; it returns the
     #   result's native array (an Array of them for ops with several);
     # - ir_dtype(x): the IR dtype of a native array (nil if it has none).
     #
@@ -54,7 +55,7 @@ module Maurograd
 
           inputs = operation.operands.map { |v| env.fetch(v.id) }
           attrs = op.attributes.keys.map { |key| operation.attrs.fetch(key) }
-          output = kernels.public_send(op.name, *inputs, *attrs)
+          output = op.variadic? ? kernels.public_send(op.name, inputs, *attrs) : kernels.public_send(op.name, *inputs, *attrs)
           outputs = (operation.results.size == 1) ? [output] : output
           operation.results.zip(outputs).each do |result, array|
             problem = mismatch(backend, result.type, array)

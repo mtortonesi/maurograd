@@ -28,6 +28,9 @@ module Maurograd
     def self.i32: (*Integer | Array[Integer] shape) -> Type
     def self.broadcast_shapes: (*Array[Integer] shapes) -> Array[Integer]?
     def self.registry: () -> Registry
+    def self.square!: (Type type) -> Type
+    def self.check_window: (Array[Integer] kernel, Integer stride, Integer padding) -> void
+    def self.window_output: (Type x, Array[Integer] kernel, Integer stride, Integer padding) -> Array[Integer]
     def self.define_op: (Symbol name) { (?OpDef::DSL dsl) [self: OpDef::DSL] -> void } -> OpDef
     def self.value_list: (Array[Value] values, String what) -> Array[Value]
     def self.freeze_attrs: (Hash[Symbol, attribute] attrs) -> Hash[Symbol, attribute]
@@ -48,6 +51,7 @@ module Maurograd
       def with_shape: (Array[Integer] shape) -> Type
       def reduce: (Array[Integer] axes, ?keepdims: bool) -> Type
       def self.broadcast: (*Type types) -> Type
+      def self.common_dtype: (*Type types) -> Symbol
     end
 
     class Value < Data
@@ -134,9 +138,11 @@ module Maurograd
       def self.define: (Symbol name) ?{ (?DSL dsl) [self: DSL] -> void } -> OpDef
       def self.normalize_axis: (Integer axis, Integer rank) -> Integer
 
-      def initialize: (Symbol name, operand_names: Array[Symbol], attributes: Hash[Symbol, Attribute], traits: Array[Symbol], dtypes: Symbol, infer_rule: Proc?, vjp_rule: Proc?, vjp_uses: Symbol?, decompose_rule: Proc?) -> void
+      def initialize: (Symbol name, operand_names: Array[Symbol], variadic: bool, attributes: Hash[Symbol, Attribute], traits: Array[Symbol], dtypes: Symbol, infer_rule: Proc?, vjp_rule: Proc?, vjp_uses: Symbol?, decompose_rule: Proc?) -> void
       def trait?: (Symbol trait) -> bool
       def differentiable?: () -> bool
+      def variadic?: () -> bool
+      def check_operand_count: (Array[Type] operand_types) -> void
       def normalize_attrs: (Array[Type] operand_types, ?Hash[Symbol, untyped] attrs) -> Hash[Symbol, attribute]
       def infer: (Array[Type] operand_types, Hash[Symbol, attribute] attrs) -> Array[Type]
       def inspect: () -> String
@@ -144,6 +150,7 @@ module Maurograd
       class DSL
         def initialize: () -> void
         def operands: (*Symbol names) -> void
+        def variadic: (Symbol name) -> void
         def attribute: (Symbol name, Symbol kind, ?default: untyped) -> void
         def traits: (*Symbol names) -> void
         def dtypes: (Symbol constraint) -> void

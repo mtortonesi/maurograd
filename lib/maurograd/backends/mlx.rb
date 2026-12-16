@@ -577,11 +577,13 @@ module Maurograd
     module MLX
       # The MLX backend's IR kernels (see CPU::Kernels for the contract).
       # MLX arrays here are float32 or int32: f64 functions do not run on
-      # MLX, and neither do comparisons of i32 operands (MLX's give float32,
-      # and there is no cast yet).
+      # MLX.
       module Kernels
         # The IR dtype of each MLX dtype.
         IR_DTYPES = {float32: :f32, int32: :i32}.freeze
+
+        # The MLX dtype of each IR dtype MLX supports.
+        MLX_DTYPES = IR_DTYPES.invert.freeze
 
         module_function
 
@@ -606,11 +608,10 @@ module Maurograd
         def sqrt(x) = Lib.sqrt(x)
 
         # (see CPU::Kernels.tanh)
-        # As 2 * logistic(2x) - 1: the binding has no tanh yet.
-        def tanh(x) = (logistic(x * 2.0) * 2.0) - 1.0
+        def tanh(x) = Lib.tanh(x)
 
         # (see CPU::Kernels.logistic)
-        def logistic(x) = 1.0 / (Lib.exp(-x) + 1.0)
+        def logistic(x) = Lib.sigmoid(x)
 
         # (see CPU::Kernels.pow)
         def pow(x, exponent) = x**exponent
@@ -636,12 +637,10 @@ module Maurograd
         def minimum(a, b) = Lib.minimum(a, b)
 
         # (see CPU::Kernels.greater)
-        # @raise [NotImplementedError] for int32 operands
-        def greater(a, b) = float_comparison(:greater, a, b)
+        def greater(a, b) = comparison(:greater, a, b)
 
         # (see CPU::Kernels.greater_equal)
-        # @raise [NotImplementedError] for int32 operands
-        def greater_equal(a, b) = float_comparison(:greater_equal, a, b)
+        def greater_equal(a, b) = comparison(:greater_equal, a, b)
 
         # --- Reductions ---------------------------------------------------------
 
@@ -651,15 +650,111 @@ module Maurograd
         # (see CPU::Kernels.reduce_max)
         def reduce_max(x, axes, keepdims) = axes.empty? ? x : Lib.max(x, axes, keepdims)
 
-        # A comparison, for float32 operands only.
+        # --- Shape --------------------------------------------------------------
+
+        # (see CPU::Kernels.reshape)
+        def reshape(x, shape) = Lib.reshape(x, shape)
+
+        # (see CPU::Kernels.transpose)
+        def transpose(x, perm) = Lib.transpose(x, perm)
+
+        # (see CPU::Kernels.broadcast_to)
+        def broadcast_to(x, shape) = Lib.broadcast_to(x, shape)
+
+        # (see CPU::Kernels.slice)
+        def slice(x, axis, start, stop) = MLX.slice(x, axis, start, stop)
+
+        # (see CPU::Kernels.pad)
+        def pad(x, axis, before, after) = MLX.pad(x, axis, before, after)
+
+        # (see CPU::Kernels.concat)
+        def concat(xs, axis) = MLX.concat(xs, axis)
+
+        # --- Linear algebra -----------------------------------------------------
+
+        # (see CPU::Kernels.matmul)
+        def matmul(a, b) = Lib.matmul(a, b)
+
+        # (see CPU::Kernels.solve)
+        def solve(a, b) = MLX.solve(a, b)
+
+        # (see CPU::Kernels.inv)
+        def inv(a) = MLX.inv(a)
+
+        # (see CPU::Kernels.logdet)
+        def logdet(a) = MLX.logdet(a)
+
+        # --- Convolution and pooling --------------------------------------------
+
+        # (see CPU::Kernels.conv2d)
+        def conv2d(x, w, stride, padding) = MLX.conv2d_nchw(x, w, stride, padding)
+
+        # (see CPU::Kernels.conv_transpose2d)
+        def conv_transpose2d(x, w, stride, padding, output_padding)
+          MLX.conv_transpose2d_nchw(x, w, stride, padding, output_padding)
+        end
+
+        # (see CPU::Kernels.conv2d_weight_grad)
+        # Through MLX's vjp of the convolution, whose weight gradient does
+        # not depend on the weight's values: zeros stand in for it.
+        def conv2d_weight_grad(x, g, kernel, stride, padding)
+          w = Lib.zeros([g.shape[1], x.shape[1], *kernel])
+          _, dw = Lib.vjp([x, w], [g]) { |xx, ww| [MLX.conv2d_nchw(xx, ww, stride, padding)] }
+          dw
+        end
+
+        # (see CPU::Kernels.maxpool2d)
+        def maxpool2d(x, kernel, stride, padding) = MLX.maxpool2d_forward(x, *kernel, stride, padding).first
+
+        # (see CPU::Kernels.maxpool2d_grad)
+        def maxpool2d_grad(g, x, kernel, stride, padding)
+          MLX.maxpool2d_backward(MLX.maxpool2d_forward(x, *kernel, stride, padding).last, g)
+        end
+
+        # --- Creation -----------------------------------------------------------
+
+        # (see CPU::Kernels.constant)
+        def constant(value, dtype) = MLX.from(CPU::Kernels.constant(value, supported(dtype)))
+
+        # (see CPU::Kernels.one_hot)
+        def one_hot(indices, num_classes, dtype)
+          flat = MLX.one_hot(Lib.reshape(indices, [indices.size]), num_classes)
+          cast(Lib.reshape(flat, [*indices.shape, num_classes]), dtype)
+        end
+
+        # (see CPU::Kernels.cast)
+        def cast(x, dtype) = Lib.astype(x, MLX_DTYPES.fetch(supported(dtype)))
+
+        # --- Random (MLX's generator) -------------------------------------------
+
+        # (see CPU::Kernels.random_normal)
+        def random_normal(shape, dtype) = MLX.normal(shape.tap { supported(dtype) })
+
+        # (see CPU::Kernels.random_uniform)
+        def random_uniform(shape, dtype) = MLX.uniform(shape.tap { supported(dtype) })
+
+        # (see CPU::Kernels.random_bernoulli)
+        def random_bernoulli(shape, p, dtype) = MLX.bernoulli(shape.tap { supported(dtype) }, p)
+
+        # A comparison: MLX gives float32 0/1, cast back to the operands'
+        # dtype.
         #
         # @private
-        def self.float_comparison(name, a, b)
-          raise NotImplementedError, "MLX kernels compare float32 arrays only, got #{a.dtype}" unless a.dtype == :float32
-
-          Lib.public_send(name, a, b)
+        def self.comparison(name, a, b)
+          result = Lib.public_send(name, a, b)
+          (a.dtype == :float32) ? result : Lib.astype(result, a.dtype)
         end
-        private_class_method :float_comparison
+        private_class_method :comparison
+
+        # @return [Symbol] dtype, if MLX supports it
+        # @raise [NotImplementedError] for f64
+        # @private
+        def self.supported(dtype)
+          raise NotImplementedError, "MLX kernels support f32 and i32, not #{dtype}" unless MLX_DTYPES.key?(dtype)
+
+          dtype
+        end
+        private_class_method :supported
       end
 
       module_function
