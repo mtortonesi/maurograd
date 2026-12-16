@@ -19,17 +19,23 @@ module Maurograd
         oh, ow = IR.window_output(x, w.shape[2..], stride, padding)
         Type.new(shape: [x.shape[0], w.shape[0], oh, ow], dtype: dtype)
       end
+      # dx is the transposed convolution of g with w, dw the weight gradient.
+      vjp do |b, g, x, w, stride:, padding:|
+        [IR.conv2d_input_grad(b, g, w, x.shape, stride, padding),
+          b.conv2d_weight_grad(x, g, kernel: w.shape[2..], stride: stride, padding: padding)]
+      end
     end
 
     # Transposed convolution of x [N, Cin, H, W] with w [Cin, Cout, KH, KW]
     # (PyTorch's layout), the gradient of conv2d with respect to its input:
     # [N, Cout, OH, OW], OH = (H - 1) stride - 2 padding + KH + output_padding,
-    # with 0 <= output_padding < stride.
+    # with 0 <= output_padding < stride. output_padding may differ along H
+    # and W: an Integer, or [along H, along W] (normalized to the pair).
     define_op :conv_transpose2d do
       operands :x, :w
       attribute :stride, :integer, default: 1
       attribute :padding, :integer, default: 0
-      attribute :output_padding, :integer, default: 0
+      attribute :output_padding, :pair, default: 0
       dtypes :float
       infer do |x, w, stride:, padding:, output_padding:|
         dtype = Type.common_dtype(x, w)
@@ -38,14 +44,20 @@ module Maurograd
         end
 
         IR.check_window(w.shape[2..], stride, padding)
-        unless output_padding >= 0 && output_padding < stride
-          raise ArgumentError, "output_padding must be in 0...#{stride}, got #{output_padding}"
+        unless output_padding.all? { |op| op >= 0 && op < stride }
+          raise ArgumentError, "output_padding must be in 0...#{stride}, got #{output_padding.inspect}"
         end
 
-        oh, ow = [0, 1].map { |i| ((x.shape[2 + i] - 1) * stride) - (2 * padding) + w.shape[2 + i] + output_padding }
+        oh, ow = [0, 1].map { |i| ((x.shape[2 + i] - 1) * stride) - (2 * padding) + w.shape[2 + i] + output_padding[i] }
         raise ArgumentError, "padding #{padding} leaves no output for #{x}" unless oh.positive? && ow.positive?
 
         Type.new(shape: [x.shape[0], w.shape[1], oh, ow], dtype: dtype)
+      end
+      # The roles of conv2d's: dx is the convolution of g with w, and dw the
+      # weight gradient of a convolution from g to x.
+      vjp do |b, g, x, w, stride:, padding:, **|
+        [b.conv2d(g, w, stride: stride, padding: padding),
+          b.conv2d_weight_grad(g, x, kernel: w.shape[2..], stride: stride, padding: padding)]
       end
     end
 
@@ -67,6 +79,12 @@ module Maurograd
 
         Type.new(shape: [g.shape[1], x.shape[1], *kernel], dtype: dtype)
       end
+      # Bilinear in x and g: for the weight-shaped upstream gradient dw,
+      # x gets the input gradient of a convolution with weight dw, and g
+      # the convolution of x with dw.
+      vjp do |b, dw, x, g, stride:, padding:, **|
+        [IR.conv2d_input_grad(b, g, dw, x.shape, stride, padding), b.conv2d(x, dw, stride: stride, padding: padding)]
+      end
     end
 
     # Max pooling of x [N, C, H, W] over kernel [KH, KW] windows: padding
@@ -83,11 +101,13 @@ module Maurograd
 
         x.with_shape([*x.shape[0, 2], *IR.window_output(x, kernel, stride, padding)])
       end
+      vjp { |b, g, x, **attrs| [b.maxpool2d_grad(g, x, **attrs)] }
     end
 
     # The gradient of maxpool2d with respect to its input, from the output
     # gradient g and the input x: each window's gradient goes to its first
-    # maximum. Recomputes the maxima from x.
+    # maximum. Recomputes the maxima from x. No gradient rule yet: second
+    # derivatives through max pooling are not supported.
     define_op :maxpool2d_grad do
       operands :g, :x
       attribute :kernel, :shape
@@ -107,6 +127,18 @@ module Maurograd
     end
 
     class << self
+      # conv2d's gradient with respect to its input x (of x_shape), from
+      # the output gradient g and the weight w: a transposed convolution,
+      # with the output padding that gives back x's size along H and W.
+      #
+      # @private
+      def conv2d_input_grad(b, g, w, x_shape, stride, padding)
+        output_padding = [0, 1].map do |i|
+          x_shape[2 + i] - (((g.shape[2 + i] - 1) * stride) - (2 * padding) + w.shape[2 + i])
+        end
+        b.conv_transpose2d(g, w, stride: stride, padding: padding, output_padding: output_padding)
+      end
+
       # Checks a sliding window's parameters.
       #
       # @param kernel [Array<Integer>] [KH, KW]

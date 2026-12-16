@@ -13,6 +13,7 @@ module Maurograd
 
         x.with_shape(shape)
       end
+      vjp { |b, g, x, **| [b.reshape(g, shape: x.shape)] }
     end
 
     # Permutes the axes: result axis i is operand axis perm[i].
@@ -20,6 +21,7 @@ module Maurograd
       operands :x
       attribute :perm, :perm
       infer { |x, perm:| x.with_shape(perm.map { |axis| x.shape[axis] }) }
+      vjp { |b, g, _x, perm:| [b.transpose(g, perm: perm.each_index.sort_by { |i| perm[i] })] }
     end
 
     # Stretches size-1 axes, and adds leading ones, under NumPy's
@@ -32,6 +34,7 @@ module Maurograd
 
         x.with_shape(shape)
       end
+      vjp { |b, g, x, **| [IR.sum_to(b, g, x.shape)] }
     end
 
     # Elements start...stop (stop excluded) along axis, everything along
@@ -49,6 +52,7 @@ module Maurograd
 
         x.with_shape(x.shape.dup.tap { |s| s[axis] = stop - start })
       end
+      vjp { |b, g, x, axis:, start:, stop:| [b.pad(g, axis: axis, before: start, after: x.shape[axis] - stop)] }
     end
 
     # Zeros added before and after axis: the inverse of slice.
@@ -62,6 +66,7 @@ module Maurograd
 
         x.with_shape(x.shape.dup.tap { |s| s[axis] += before + after })
       end
+      vjp { |b, g, x, axis:, before:, **| [b.slice(g, axis: axis, start: before, stop: before + x.shape[axis])] }
     end
 
     # Joins operands along axis; their other axes must agree.
@@ -77,6 +82,13 @@ module Maurograd
           raise ArgumentError, "cannot concatenate #{xs.join(", ")} along axis #{axis}"
         end
         Type.new(shape: first.shape.dup.tap { |s| s[axis] = xs.sum { |x| x.shape[axis] } }, dtype: dtype)
+      end
+      vjp do |b, g, *xs, axis:|
+        start = 0
+        xs.map do |x|
+          stop = start + x.shape[axis]
+          b.slice(g, axis: axis, start: start, stop: stop).tap { start = stop }
+        end
       end
     end
   end

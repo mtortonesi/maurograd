@@ -87,6 +87,12 @@ module Maurograd
 
           axes.sort
         end,
+        pair: lambda do |value, _types|
+          value = [value, value] if value.is_a?(Integer)
+          raise ArgumentError, "must be an Integer or two of them, got #{value.inspect}" unless value.is_a?(Array) && value.size == 2 && value.all?(Integer)
+
+          value
+        end,
         perm: lambda do |value, types|
           rank = types.first&.rank || 0
           unless value.is_a?(Array) && value.sort == (0...rank).to_a

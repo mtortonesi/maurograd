@@ -35,6 +35,8 @@ module Maurograd
       operands :x
       attribute :dtype, :dtype
       infer { |x, dtype:| Type.new(shape: x.shape, dtype: dtype) }
+      # Back to x's dtype; no gradient for integer x.
+      vjp { |b, g, x, **| [x.type.float? ? b.cast(g, dtype: x.dtype) : nil] }
     end
   end
 end

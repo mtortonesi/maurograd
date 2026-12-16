@@ -182,11 +182,12 @@ module Maurograd
         # @param w [Numo::SFloat] [Cin, Cout, KH, KW]
         # @param stride [Integer]
         # @param padding [Integer]
-        # @param output_padding [Integer]
+        # @param output_padding [Array<Integer>] [along H, along W]
         # @return [Numo::SFloat] [N, Cout, OH, OW]
         def conv_transpose2d(x, w, stride, padding, output_padding)
           f32!(:conv_transpose2d, x)
-          CPU.conv_transpose2d_forward(x, w, nil, stride, padding, output_padding).first
+          oh, ow = [0, 1].map { |i| ((x.shape[2 + i] - 1) * stride) - (2 * padding) + w.shape[2 + i] + output_padding[i] }
+          Maurograd::Ext.conv_transpose2d_forward(CPU.contiguous_sfloat(x), CPU.contiguous_sfloat(w), stride, padding, oh, ow)
         end
 
         # Recomputes the im2col of x (the eager engine keeps the forward's).

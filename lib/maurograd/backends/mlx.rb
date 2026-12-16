@@ -509,7 +509,7 @@ module Maurograd
       # @param w [native array] [Cin, Cout, Kh, Kw]
       # @param stride [Integer]
       # @param padding [Integer]
-      # @param output_padding [Integer]
+      # @param output_padding [Integer, Array<Integer>] the same along H and W, or [along H, along W]
       # @return [native array] [N, Cout, OH, OW]
       def conv_transpose2d_nchw(x, w, stride, padding, output_padding)
         x_nhwc = transpose(x, 0, 2, 3, 1)

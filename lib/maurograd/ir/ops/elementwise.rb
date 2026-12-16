@@ -1,19 +1,28 @@
 module Maurograd
   module IR
-    # Elementwise core ops.
-    #
+    # Elementwise core ops, with their gradient (VJP) rules. A rule gets an
+    # op emitter, the gradient g of the result, the operands (and the
+    # result, for `uses: :output`), and returns one gradient per operand.
+
     # Unary math: neg and abs take any dtype; the others need floats.
     # Their result has the operand's type.
     {
-      neg: :any, abs: :any,
-      exp: :float, log: :float, log1p: :float, sqrt: :float, tanh: :float,
-      logistic: :float # 1 / (1 + e^-x), the sigmoid
-    }.each do |name, constraint|
+      neg: [:any, nil, ->(b, g, _x) { [b.neg(g)] }],
+      abs: [:any, nil, ->(b, g, x) { [b.mul(g, IR.sign(b, x))] }],
+      exp: [:float, :output, ->(b, g, _x, y) { [b.mul(g, y)] }],
+      log: [:float, nil, ->(b, g, x) { [b.div(g, x)] }],
+      log1p: [:float, nil, ->(b, g, x) { [b.div(g, b.add(x, IR.scalar(b, 1, x)))] }],
+      sqrt: [:float, :output, ->(b, g, _x, y) { [b.div(g, b.mul(y, IR.scalar(b, 2, y)))] }],
+      tanh: [:float, :output, ->(b, g, _x, y) { [b.mul(g, b.sub(IR.scalar(b, 1, y), b.mul(y, y)))] }],
+      # 1 / (1 + e^-x), the sigmoid.
+      logistic: [:float, :output, ->(b, g, _x, y) { [b.mul(g, b.mul(y, b.sub(IR.scalar(b, 1, y), y)))] }]
+    }.each do |name, (constraint, uses, rule)|
       define_op name do
         operands :x
         traits :elementwise
         dtypes constraint
         infer { |x| x }
+        vjp(uses: uses, &rule)
       end
     end
 
@@ -24,16 +33,58 @@ module Maurograd
       traits :elementwise
       dtypes :float
       infer { |x, **| x }
+      vjp do |b, g, x, exponent:|
+        [b.mul(g, b.mul(b.pow(x, exponent: exponent - 1), IR.scalar(b, exponent, x)))]
+      end
     end
 
     # Binary arithmetic: operands share a dtype and broadcast (Type.broadcast).
-    {add: true, sub: false, mul: true, div: false, maximum: true, minimum: true}.each do |name, commutative|
+    # Each gradient is summed back to its operand's shape (IR.sum_to).
+    define_op :add do
+      operands :lhs, :rhs
+      traits :elementwise, :broadcasting, :commutative
+      infer { |lhs, rhs| Type.broadcast(lhs, rhs) }
+      vjp { |b, g, lhs, rhs| [IR.sum_to(b, g, lhs.shape), IR.sum_to(b, g, rhs.shape)] }
+    end
+
+    define_op :sub do
+      operands :lhs, :rhs
+      traits :elementwise, :broadcasting
+      infer { |lhs, rhs| Type.broadcast(lhs, rhs) }
+      vjp { |b, g, lhs, rhs| [IR.sum_to(b, g, lhs.shape), IR.sum_to(b, b.neg(g), rhs.shape)] }
+    end
+
+    define_op :mul do
+      operands :lhs, :rhs
+      traits :elementwise, :broadcasting, :commutative
+      infer { |lhs, rhs| Type.broadcast(lhs, rhs) }
+      vjp { |b, g, lhs, rhs| [IR.sum_to(b, b.mul(g, rhs), lhs.shape), IR.sum_to(b, b.mul(g, lhs), rhs.shape)] }
+    end
+
+    # d(l/r)/dr = -(l/r)/r: the result y saves a product.
+    define_op :div do
+      operands :lhs, :rhs
+      traits :elementwise, :broadcasting
+      dtypes :float
+      infer { |lhs, rhs| Type.broadcast(lhs, rhs) }
+      vjp(uses: :output) do |b, g, lhs, rhs, y|
+        g_lhs = b.div(g, rhs)
+        [IR.sum_to(b, g_lhs, lhs.shape), IR.sum_to(b, b.neg(b.mul(g_lhs, y)), rhs.shape)]
+      end
+    end
+
+    # The gradient goes to the operand that wins; on ties, to rhs (so
+    # relu = maximum(x, 0) has gradient 0 at 0, as ReLU had).
+    {maximum: :lhs, minimum: :rhs}.each do |name, larger|
       define_op name do
         operands :lhs, :rhs
-        traits :elementwise, :broadcasting
-        traits :commutative if commutative
-        dtypes :float if name == :div
+        traits :elementwise, :broadcasting, :commutative
         infer { |lhs, rhs| Type.broadcast(lhs, rhs) }
+        vjp do |b, g, lhs, rhs|
+          lhs_wins = (larger == :lhs) ? b.greater(lhs, rhs) : b.greater(rhs, lhs)
+          rhs_wins = b.sub(IR.scalar(b, 1, lhs_wins), lhs_wins)
+          [IR.sum_to(b, b.mul(g, lhs_wins), lhs.shape), IR.sum_to(b, b.mul(g, rhs_wins), rhs.shape)]
+        end
       end
     end
 

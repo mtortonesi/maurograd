@@ -535,12 +535,20 @@ static VALUE mlx_conv2d_rb(VALUE self, VALUE vx, VALUE vw, VALUE vstride, VALUE 
 }
 
 /* MLX.conv_transpose2d(x, w, stride, padding, output_padding): NHWC input,
- * weight [Cout, Kh, Kw, Cin] (MLX's layout; the Ruby side transposes). */
+ * weight [Cout, Kh, Kw, Cin] (MLX's layout; the Ruby side transposes).
+ * output_padding: an Integer, or [along H, along W]. */
 static VALUE mlx_conv_transpose2d_rb(VALUE self, VALUE vx, VALUE vw, VALUE vstride, VALUE vpad, VALUE vout_pad)
 {
-    int s = NUM2INT(vstride), p = NUM2INT(vpad), op = NUM2INT(vout_pad);
+    int s = NUM2INT(vstride), p = NUM2INT(vpad), op_h, op_w;
+    if (RB_TYPE_P(vout_pad, T_ARRAY)) {
+        if (RARRAY_LEN(vout_pad) != 2) rb_raise(rb_eArgError, "output_padding must be an Integer or [h, w]");
+        op_h = NUM2INT(rb_ary_entry(vout_pad, 0));
+        op_w = NUM2INT(rb_ary_entry(vout_pad, 1));
+    } else {
+        op_h = op_w = NUM2INT(vout_pad);
+    }
     mlx_array r = mlx_array_new();
-    if (mlx_conv_transpose2d(&r, get(vx), get(vw), s, s, p, p, 1, 1, op, op, 1, g_stream)) {
+    if (mlx_conv_transpose2d(&r, get(vx), get(vw), s, s, p, p, 1, 1, op_h, op_w, 1, g_stream)) {
         mlx_array_free(r);
         raise_mlx("conv_transpose2d");
     }

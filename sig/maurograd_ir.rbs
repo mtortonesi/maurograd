@@ -32,6 +32,14 @@ module Maurograd
     def self.decompose: (Function function) ?{ (OpDef op) -> bool } -> Function
     def self.decompose_with: (Builder builder, OpDef op, Array[Value] operands, Hash[Symbol, attribute] attrs) -> (Value | Array[Value])
     def self.scalar: (Builder b, Numeric value, Value like) -> Value
+    def self.vjp: (Function function) -> Function
+    def self.vjp_with: (Builder b, OpDef op, Value | Array[Value] g, Array[Value] operands, Array[Value] results, Hash[Symbol, attribute] attrs) -> Array[Value?]
+    def self.sum_to: (Builder b, Value g, Array[Integer] shape) -> Value
+    def self.sign: (Builder b, Value x) -> Value
+    def self.zeros: (Builder b, Type type) -> Value
+    def self.keep_reduced: (Builder b, Value v, Value x, Array[Integer]? axes) -> Value
+    def self.t: (Builder b, Value m) -> Value
+    def self.conv2d_input_grad: (Builder b, Value g, Value w, Array[Integer] x_shape, Integer stride, Integer padding) -> Value
     def self.mean: (Builder b, Value x, Array[Integer] axes) -> Value
     def self.standardize: (Builder b, Value x, Array[Integer] axes, Numeric eps) -> [Value, Value]
     def self.standardized_grad: (Builder b, Value dx_hat, Value x_hat, Value inv_std, Array[Integer] axes) -> Value

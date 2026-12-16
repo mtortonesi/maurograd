@@ -106,7 +106,7 @@ describe Maurograd::IR::OpDef do
         traits :elementwise, :extension
         traits :elementwise
         infer { |x| x }
-        vjp(uses: :output) { |g, x, y| [g * 2] }
+        vjp(uses: :output) { |_b, g, _x, _y| [g * 2] }
         decompose { |x| x + 1 }
       end
       expect(op.name).to be == :ident
@@ -115,7 +115,7 @@ describe Maurograd::IR::OpDef do
       expect(op.trait?(:extension)).to be == true
       expect(op.differentiable?).to be == true
       expect(op.dtypes).to be == :any
-      expect(op.vjp_rule.call(3, nil, nil)).to be == [6]
+      expect(op.vjp_rule.call(nil, 3, nil, nil)).to be == [6]
       expect(op.vjp_uses).to be == :output
       expect(op.decompose_rule.call(1)).to be == 2
       expect(op).to be(:frozen?)

@@ -10,6 +10,7 @@ module Maurograd
       traits :elementwise, :extension
       infer { |x| x }
       decompose { |b, x| b.maximum(x, IR.scalar(b, 0, x)) }
+      vjp { |b, g, x| [b.mul(g, b.greater(x, IR.scalar(b, 0, x)))] }
     end
 
     # log(sum(exp(x))) over axes, computed as m + log(sum(exp(x - m))) with
@@ -26,6 +27,9 @@ module Maurograd
         y = b.add(b.log(b.reduce_sum(b.exp(b.sub(x, m)), axes: axes, keepdims: true)), m)
         keepdims ? y : b.reshape(y, shape: x.type.reduce(axes).shape)
       end
+      vjp(uses: :output) do |b, g, x, y, axes:, **|
+        [b.mul(IR.keep_reduced(b, g, x, axes), b.exp(b.sub(x, IR.keep_reduced(b, y, x, axes))))]
+      end
     end
 
     # x - logsumexp(x) along axis, computed as (x - m) - log(sum(exp(x - m))).
@@ -39,6 +43,7 @@ module Maurograd
         shifted = b.sub(x, b.reduce_max(x, axes: axis, keepdims: true))
         b.sub(shifted, b.log(b.reduce_sum(b.exp(shifted), axes: axis, keepdims: true)))
       end
+      vjp(uses: :output) { |b, g, _x, y, axis:| [b.sub(g, b.mul(b.exp(y), b.reduce_sum(g, axes: axis, keepdims: true)))] }
     end
 
     # Batch normalization of x [N, C, H, W] with the batch's statistics:
@@ -57,10 +62,12 @@ module Maurograd
         x_hat, = IR.standardize(b, x, [0, 2, 3], eps)
         IR.scale_shift(b, x_hat, gamma, beta)
       end
+      vjp { |b, g, x, gamma, _beta, eps:| b.batchnorm2d_grad(g, x, gamma, eps: eps) }
     end
 
     # batchnorm2d's gradients, for the output gradient g: [dx, dgamma,
-    # dbeta]. Recomputes the statistics from x.
+    # dbeta]. Recomputes the statistics from x. No gradient rule: second
+    # derivatives go through the decomposition.
     define_op :batchnorm2d_grad do
       operands :g, :x, :gamma
       attribute :eps, :numeric, default: 1e-5
@@ -98,10 +105,12 @@ module Maurograd
         x_hat, = IR.standardize(b, IR.by_group(b, x, groups), [2], eps)
         IR.scale_shift(b, b.reshape(x_hat, shape: x.shape), gamma, beta)
       end
+      vjp { |b, g, x, gamma, _beta, groups:, eps:| b.group_norm_grad(g, x, gamma, groups: groups, eps: eps) }
     end
 
     # group_norm's gradients, for the output gradient g: [dx, dgamma,
-    # dbeta]. Recomputes the statistics from x.
+    # dbeta]. Recomputes the statistics from x. No gradient rule: second
+    # derivatives go through the decomposition.
     define_op :group_norm_grad do
       operands :g, :x, :gamma
       attribute :groups, :integer

@@ -204,7 +204,7 @@ module Maurograd
         def self.inv: (Numo::NArray a) -> Numo::NArray
         def self.logdet: (Numo::NArray a) -> Numo::NArray
         def self.conv2d: (Numo::NArray x, Numo::NArray w, Integer stride, Integer padding) -> Numo::NArray
-        def self.conv_transpose2d: (Numo::NArray x, Numo::NArray w, Integer stride, Integer padding, Integer output_padding) -> Numo::NArray
+        def self.conv_transpose2d: (Numo::NArray x, Numo::NArray w, Integer stride, Integer padding, Array[Integer] output_padding) -> Numo::NArray
         def self.conv2d_weight_grad: (Numo::NArray x, Numo::NArray g, Array[Integer] kernel, Integer stride, Integer padding) -> Numo::NArray
         def self.maxpool2d: (Numo::NArray x, Array[Integer] kernel, Integer stride, Integer padding) -> Numo::NArray
         def self.maxpool2d_grad: (Numo::NArray g, Numo::NArray x, Array[Integer] kernel, Integer stride, Integer padding) -> Numo::NArray

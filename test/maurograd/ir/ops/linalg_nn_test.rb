@@ -43,7 +43,8 @@ describe "IR convolution and pooling ops" do
   it "transposes convolutions, with output size (H - 1) stride - 2 padding + KH + output_padding" do
     expect(infer(:conv_transpose2d, [ir.f32(2, 4, 4, 4), ir.f32(4, 3, 3, 3)], stride: 2, padding: 1, output_padding: 1)).to be == [ir.f32(2, 3, 8, 8)]
     expect(infer(:conv_transpose2d, [ir.f32(1, 2, 3, 5), ir.f32(2, 1, 2, 3)])).to be == [ir.f32(1, 1, 4, 7)]
-    expect_rejected("conv_transpose2d: output_padding must be in 0...2, got 2",
+    expect(infer(:conv_transpose2d, [ir.f32(1, 2, 3, 3), ir.f32(2, 1, 3, 3)], stride: 2, output_padding: [0, 1])).to be == [ir.f32(1, 1, 7, 8)]
+    expect_rejected("conv_transpose2d: output_padding must be in 0...2, got [2, 2]",
       :conv_transpose2d, [ir.f32(1, 2, 3, 3), ir.f32(2, 1, 3, 3)], stride: 2, output_padding: 2)
     expect_rejected("conv_transpose2d: padding 2 leaves no output for f32[1,2,1,1]",
       :conv_transpose2d, [ir.f32(1, 2, 1, 1), ir.f32(2, 1, 3, 3)], padding: 2)

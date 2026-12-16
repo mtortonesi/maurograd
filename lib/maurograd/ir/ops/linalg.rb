@@ -14,6 +14,7 @@ module Maurograd
 
         Type.new(shape: [a.shape[0], b.shape[1]], dtype: dtype)
       end
+      vjp { |b, g, x, y| [b.matmul(g, IR.t(b, y)), b.matmul(IR.t(b, x), g)] }
     end
 
     # x with a x = b, for a square, invertible a [n, n] and b [n] or [n, k].
@@ -28,6 +29,12 @@ module Maurograd
 
         b
       end
+      # db = solve(a^T, g); da = -db x^T.
+      vjp(uses: :output) do |bld, g, a, _b, x|
+        db = bld.solve(IR.t(bld, a), g)
+        as_matrix = ->(v) { (v.shape.size == 1) ? bld.reshape(v, shape: [v.shape[0], 1]) : v }
+        [bld.neg(bld.matmul(as_matrix.call(db), IR.t(bld, as_matrix.call(x)))), db]
+      end
     end
 
     # The inverse of a square, invertible matrix.
@@ -35,6 +42,11 @@ module Maurograd
       operands :a
       dtypes :float
       infer { |a| IR.square!(a) }
+      # da = -y^T g y^T.
+      vjp(uses: :output) do |b, g, _a, y|
+        yt = IR.t(b, y)
+        [b.neg(b.matmul(b.matmul(yt, g), yt))]
+      end
     end
 
     # log |det a|, a scalar, for a square matrix (-Infinity if singular).
@@ -42,9 +54,16 @@ module Maurograd
       operands :a
       dtypes :float
       infer { |a| IR.square!(a).with_shape([]) }
+      # da = g (a^-1)^T.
+      vjp { |b, g, a| [b.mul(IR.t(b, b.inv(a)), g)] }
     end
 
     class << self
+      # The transpose of a matrix.
+      #
+      # @private
+      def t(b, m) = b.transpose(m, perm: [1, 0])
+
       # @param type [Type]
       # @return [Type] the type, if it is a square matrix's
       # @raise [ArgumentError] otherwise
