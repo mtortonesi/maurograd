@@ -103,6 +103,11 @@ module Maurograd
       def self.op_errors: (Operation operation, String where) -> Array[String]
     end
 
+    module Interpreter
+      def self.run: (Function function, Array[untyped] args, ?backend: backend_spec | Module) -> Array[untyped]
+      def self.mismatch: (Module backend, Type type, untyped array) -> String?
+    end
+
     class OpDef
       TRAITS: Array[Symbol]
       DTYPE_CONSTRAINTS: Array[Symbol]

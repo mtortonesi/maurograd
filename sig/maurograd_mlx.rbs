@@ -87,6 +87,35 @@ module Maurograd
 
       Lib: singleton(Maurograd::MLX)
 
+      # The IR kernels (see CPU::Kernels).
+      module Kernels
+        IR_DTYPES: Hash[Symbol, Symbol]
+
+        def self.neg: (Maurograd::MLX::Array x) -> Maurograd::MLX::Array
+        def self.abs: (Maurograd::MLX::Array x) -> Maurograd::MLX::Array
+        def self.exp: (Maurograd::MLX::Array x) -> Maurograd::MLX::Array
+        def self.log: (Maurograd::MLX::Array x) -> Maurograd::MLX::Array
+        def self.log1p: (Maurograd::MLX::Array x) -> Maurograd::MLX::Array
+        def self.sqrt: (Maurograd::MLX::Array x) -> Maurograd::MLX::Array
+        def self.tanh: (Maurograd::MLX::Array x) -> Maurograd::MLX::Array
+        def self.logistic: (Maurograd::MLX::Array x) -> Maurograd::MLX::Array
+        def self.pow: (Maurograd::MLX::Array x, Numeric exponent) -> Maurograd::MLX::Array
+        def self.add: (Maurograd::MLX::Array a, Maurograd::MLX::Array b) -> Maurograd::MLX::Array
+        def self.sub: (Maurograd::MLX::Array a, Maurograd::MLX::Array b) -> Maurograd::MLX::Array
+        def self.mul: (Maurograd::MLX::Array a, Maurograd::MLX::Array b) -> Maurograd::MLX::Array
+        def self.div: (Maurograd::MLX::Array a, Maurograd::MLX::Array b) -> Maurograd::MLX::Array
+        def self.maximum: (Maurograd::MLX::Array a, Maurograd::MLX::Array b) -> Maurograd::MLX::Array
+        def self.minimum: (Maurograd::MLX::Array a, Maurograd::MLX::Array b) -> Maurograd::MLX::Array
+        def self.greater: (Maurograd::MLX::Array a, Maurograd::MLX::Array b) -> Maurograd::MLX::Array
+        def self.greater_equal: (Maurograd::MLX::Array a, Maurograd::MLX::Array b) -> Maurograd::MLX::Array
+        def self.reduce_sum: (Maurograd::MLX::Array x, Array[Integer] axes, bool keepdims) -> Maurograd::MLX::Array
+        def self.reduce_max: (Maurograd::MLX::Array x, Array[Integer] axes, bool keepdims) -> Maurograd::MLX::Array
+        def self.float_comparison: (Symbol name, Maurograd::MLX::Array a, Maurograd::MLX::Array b) -> Maurograd::MLX::Array
+      end
+
+      def self.ir_kernels: () -> singleton(Kernels)
+      def self.ir_dtype: (Maurograd::MLX::Array x) -> Symbol?
+
       def self.first_max_mask: (Maurograd::MLX::Array windows, Maurograd::MLX::Array max, Maurograd::MLX::Array offsets, Integer axis) -> Maurograd::MLX::Array
       def self.tiling_pool?: (Integer h, Integer w, Integer kh, Integer kw, Integer stride, Integer padding) -> bool
       def self.conv2d_nchw: (Maurograd::MLX::Array x, Maurograd::MLX::Array w, Integer stride, Integer padding) -> Maurograd::MLX::Array

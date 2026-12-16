@@ -37,7 +37,7 @@ Gem::Specification.new do |spec|
       next false if f == "lib/maurograd/backends/mlx.rb" || f == "lib/maurograd-mlx.rb"
 
       f.start_with?("lib/", "ext/maurograd_ext/", "examples/") ||
-        %w[sig/maurograd.rbs README.md LICENSE CHANGELOG.md].include?(f)
+        %w[sig/maurograd.rbs sig/maurograd_ir.rbs README.md LICENSE CHANGELOG.md].include?(f)
     end
   end
 

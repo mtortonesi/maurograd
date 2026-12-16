@@ -32,6 +32,7 @@ module Maurograd
   # loaded; optional ones (MLX) load on first use.
   require_relative "maurograd/backends"
   require_relative "maurograd/backends/cpu"
+  require_relative "maurograd/backends/cpu_kernels"
 
   # Core tensor type (autograd graph node).
   require_relative "maurograd/tensor"

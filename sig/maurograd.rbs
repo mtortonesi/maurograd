@@ -170,6 +170,34 @@ module Maurograd
     module CPU
       extend _Backend
 
+      # The IR kernels: one method per IR op (see IR::Interpreter).
+      module Kernels
+        NUMO_CLASSES: Hash[Symbol, singleton(Numo::NArray)]
+
+        def self.neg: (Numo::NArray x) -> Numo::NArray
+        def self.abs: (Numo::NArray x) -> Numo::NArray
+        def self.exp: (Numo::NArray x) -> Numo::NArray
+        def self.log: (Numo::NArray x) -> Numo::NArray
+        def self.log1p: (Numo::NArray x) -> Numo::NArray
+        def self.sqrt: (Numo::NArray x) -> Numo::NArray
+        def self.tanh: (Numo::NArray x) -> Numo::NArray
+        def self.logistic: (Numo::NArray x) -> Numo::NArray
+        def self.pow: (Numo::NArray x, Numeric exponent) -> Numo::NArray
+        def self.add: (Numo::NArray a, Numo::NArray b) -> Numo::NArray
+        def self.sub: (Numo::NArray a, Numo::NArray b) -> Numo::NArray
+        def self.mul: (Numo::NArray a, Numo::NArray b) -> Numo::NArray
+        def self.div: (Numo::NArray a, Numo::NArray b) -> Numo::NArray
+        def self.maximum: (Numo::NArray a, Numo::NArray b) -> Numo::NArray
+        def self.minimum: (Numo::NArray a, Numo::NArray b) -> Numo::NArray
+        def self.greater: (Numo::NArray a, Numo::NArray b) -> Numo::NArray
+        def self.greater_equal: (Numo::NArray a, Numo::NArray b) -> Numo::NArray
+        def self.reduce_sum: (Numo::NArray x, Array[Integer] axes, bool keepdims) -> Numo::NArray
+        def self.reduce_max: (Numo::NArray x, Array[Integer] axes, bool keepdims) -> Numo::NArray
+        def self.reduce: (Symbol method, Numo::NArray x, Array[Integer] axes, bool keepdims) -> Numo::NArray
+      end
+
+      def self.ir_kernels: () -> singleton(Kernels)
+      def self.ir_dtype: (Numo::NArray x) -> Symbol?
       def self.float_type: (*untyped arrays) -> (singleton(Numo::SFloat) | singleton(Numo::DFloat))
       def self.contiguous_sfloat: (Numo::NArray a) -> Numo::SFloat
     end

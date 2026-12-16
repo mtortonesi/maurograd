@@ -574,6 +574,103 @@ module Maurograd
       end
     end
 
+    module MLX
+      # The MLX backend's IR kernels (see CPU::Kernels for the contract).
+      # MLX arrays here are float32 or int32: f64 functions do not run on
+      # MLX, and neither do comparisons of i32 operands (MLX's give float32,
+      # and there is no cast yet).
+      module Kernels
+        # The IR dtype of each MLX dtype.
+        IR_DTYPES = {float32: :f32, int32: :i32}.freeze
+
+        module_function
+
+        # --- Unary --------------------------------------------------------------
+
+        # (see CPU::Kernels.neg)
+        def neg(x) = -x
+
+        # (see CPU::Kernels.abs)
+        def abs(x) = Lib.abs(x)
+
+        # (see CPU::Kernels.exp)
+        def exp(x) = Lib.exp(x)
+
+        # (see CPU::Kernels.log)
+        def log(x) = Lib.log(x)
+
+        # (see CPU::Kernels.log1p)
+        def log1p(x) = Lib.log1p(x)
+
+        # (see CPU::Kernels.sqrt)
+        def sqrt(x) = Lib.sqrt(x)
+
+        # (see CPU::Kernels.tanh)
+        # As 2 * logistic(2x) - 1: the binding has no tanh yet.
+        def tanh(x) = (logistic(x * 2.0) * 2.0) - 1.0
+
+        # (see CPU::Kernels.logistic)
+        def logistic(x) = 1.0 / (Lib.exp(-x) + 1.0)
+
+        # (see CPU::Kernels.pow)
+        def pow(x, exponent) = x**exponent
+
+        # --- Binary (broadcasting) ----------------------------------------------
+
+        # (see CPU::Kernels.add)
+        def add(a, b) = a + b
+
+        # (see CPU::Kernels.sub)
+        def sub(a, b) = a - b
+
+        # (see CPU::Kernels.mul)
+        def mul(a, b) = a * b
+
+        # (see CPU::Kernels.div)
+        def div(a, b) = a / b
+
+        # (see CPU::Kernels.maximum)
+        def maximum(a, b) = Lib.maximum(a, b)
+
+        # (see CPU::Kernels.minimum)
+        def minimum(a, b) = Lib.minimum(a, b)
+
+        # (see CPU::Kernels.greater)
+        # @raise [NotImplementedError] for int32 operands
+        def greater(a, b) = float_comparison(:greater, a, b)
+
+        # (see CPU::Kernels.greater_equal)
+        # @raise [NotImplementedError] for int32 operands
+        def greater_equal(a, b) = float_comparison(:greater_equal, a, b)
+
+        # --- Reductions ---------------------------------------------------------
+
+        # (see CPU::Kernels.reduce_sum)
+        def reduce_sum(x, axes, keepdims) = axes.empty? ? x : Lib.sum(x, axes, keepdims)
+
+        # (see CPU::Kernels.reduce_max)
+        def reduce_max(x, axes, keepdims) = axes.empty? ? x : Lib.max(x, axes, keepdims)
+
+        # A comparison, for float32 operands only.
+        #
+        # @private
+        def self.float_comparison(name, a, b)
+          raise NotImplementedError, "MLX kernels compare float32 arrays only, got #{a.dtype}" unless a.dtype == :float32
+
+          Lib.public_send(name, a, b)
+        end
+        private_class_method :float_comparison
+      end
+
+      module_function
+
+      # (see CPU.ir_kernels)
+      def ir_kernels = Kernels
+
+      # (see CPU.ir_dtype)
+      def ir_dtype(x) = Kernels::IR_DTYPES[x.dtype]
+    end
+
     register(:mlx, MLX)
   end
 end
