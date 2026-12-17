@@ -1,6 +1,6 @@
 require "maurograd"
 
-describe Maurograd::Ops::Permute do
+describe "Tensor#permute and #transpose" do
   # loss = sum(y * w) for a fixed random w, so dL/dy = w and the expected
   # dL/dx is w moved back to x's layout. (With a plain sum, dL/dy would be
   # all ones and couldn't reveal a wrongly ordered gradient.)
@@ -37,7 +37,7 @@ describe Maurograd::Ops::Permute do
 
     weighted_loss(y, w).backward
 
-    expect(y.creator).to be_a(Maurograd::Ops::Permute)
+    expect(y.creator.op.name).to be == :transpose
     expect(x.grad).to be == w.transpose
   end
 
@@ -63,7 +63,7 @@ describe Maurograd::Ops::Permute do
     w = Maurograd::Tensor.new(Numo::SFloat.new(2, 3).rand_norm)
     loss_of = lambda do |x_tensor|
       # x [3, 5] -> x^T [5, 3] -> Linear to [5, 2]
-      Maurograd::Ops::Linear.apply(x_tensor.transpose, w).sum
+      x_tensor.transpose.linear(w).sum
     end
 
     x = Maurograd::Tensor.new(Numo::SFloat.cast(xd), requires_grad: true)

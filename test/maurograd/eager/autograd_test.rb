@@ -26,7 +26,8 @@ describe "Eager autograd" do
       # Several results: the loss sum_k <cotangent_k, result_k>.
       results.zip(cotangents).map { |r, ct| e.reduce_sum(e.mul(r, Maurograd::Tensor.new(ct, backend: backend))) }.reduce { |a, b| e.add(a, b) }.backward
     end
-    [tensors.map { |t| bk.to_numo(t.grad) }, want.map { |g| bk.to_numo(g) }]
+    # No gradient reached (a rule gave none): IR.vjp's zeros.
+    [tensors.map { |t| bk.to_numo(t.grad || bk.zeros(t.shape)) }, want.map { |g| bk.to_numo(g) }]
   end
 
   with "every gradient rule against IR.vjp" do
@@ -118,9 +119,9 @@ describe "Eager autograd" do
       calls = []
       kernels = Maurograd::Backends::CPU::Kernels.clone
       matmul = kernels.method(:matmul)
-      kernels.define_singleton_method(:matmul) do |a, b|
+      kernels.define_singleton_method(:matmul) do |a, b, *flags|
         calls << :matmul
-        matmul.call(a, b)
+        matmul.call(a, b, *flags)
       end
       backend = Maurograd::Backends::CPU.dup
       backend.define_singleton_method(:ir_kernels) { kernels }

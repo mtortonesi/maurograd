@@ -1072,6 +1072,48 @@ static VALUE sfloat_new_like(VALUE v)
     return nary_new(cSFloat_, na->ndim, na->shape);
 }
 
+/* ---------- Maurograd::Ext.greater ---------- */
+
+/* 1 where a > b (a >= b with or_equal), 0 elsewhere, as Numo::SFloat: the
+ * comparisons masks in gradients are made of. Numo's own (a Bit array,
+ * then cast) take ~15x longer. a and b have the same number of elements,
+ * or one of them has a single one (broadcast); the result has the shape
+ * of the larger. Written as arithmetic on the comparison, so that it
+ * vectorizes. */
+static VALUE mg_greater(VALUE self, VALUE va, VALUE vb, VALUE vor_equal)
+{
+    check_sfloat_contiguous(va, "a");
+    check_sfloat_contiguous(vb, "b");
+    narray_t *na, *nb;
+    GetNArray(va, na);
+    GetNArray(vb, nb);
+    size_t n = na->size > nb->size ? na->size : nb->size;
+    if (!((na->size == n || na->size == 1) && (nb->size == n || nb->size == 1)))
+        rb_raise(rb_eArgError, "greater: a and b must have the same size, or one a single element");
+
+    VALUE vy = sfloat_new_like(na->size == n ? va : vb);
+    const float *restrict a = (const float*)na_data_for_read(va);
+    const float *restrict b = (const float*)na_data_for_read(vb);
+    float *restrict y = (float*)na_data_for_write(vy);
+    const int eq = RTEST(vor_equal);
+    if (na->size == n && nb->size == n) {
+        if (eq) for (size_t i = 0; i < n; i++) y[i] = (float)(a[i] >= b[i]);
+        else for (size_t i = 0; i < n; i++) y[i] = (float)(a[i] > b[i]);
+    } else if (nb->size == 1) {
+        const float s = b[0];
+        if (eq) for (size_t i = 0; i < n; i++) y[i] = (float)(a[i] >= s);
+        else for (size_t i = 0; i < n; i++) y[i] = (float)(a[i] > s);
+    } else {
+        const float s = a[0];
+        if (eq) for (size_t i = 0; i < n; i++) y[i] = (float)(s >= b[i]);
+        else for (size_t i = 0; i < n; i++) y[i] = (float)(s > b[i]);
+    }
+
+    RB_GC_GUARD(va);
+    RB_GC_GUARD(vb);
+    return vy;
+}
+
 /* y = max(x, 0), any shape. */
 static VALUE mg_relu_forward(VALUE self, VALUE vx)
 {
@@ -1485,6 +1527,7 @@ void Init_maurograd_ext(void)
     rb_define_singleton_method(mExt, "maxpool2d_forward", mg_maxpool2d_forward, 5);
     rb_define_singleton_method(mExt, "maxpool2d_backward", mg_maxpool2d_backward, 3);
 
+    rb_define_singleton_method(mExt, "greater", mg_greater, 3);
     rb_define_singleton_method(mExt, "relu_forward", mg_relu_forward, 1);
     rb_define_singleton_method(mExt, "relu_backward", mg_relu_backward, 2);
 

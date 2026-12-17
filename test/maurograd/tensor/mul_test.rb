@@ -1,12 +1,11 @@
-require "maurograd/tensor"
-require "maurograd/ops/mul"
+require "maurograd"
 
-describe Maurograd::Ops::Mul do
+describe "Tensor#*" do
   it "computes forward elementwise multiplication" do
     a = Maurograd::Tensor.new(Numo::SFloat[1, 2, 3], requires_grad: true)
     b = Maurograd::Tensor.new(Numo::SFloat[4, 5, 6], requires_grad: true)
 
-    c = Maurograd::Ops::Mul.apply(a, b)
+    c = a * b
     expect(c.data).to be == Numo::SFloat[4, 10, 18]
   end
 
@@ -14,7 +13,7 @@ describe Maurograd::Ops::Mul do
     a = Maurograd::Tensor.new(Numo::SFloat[1, 2, 3], requires_grad: true)
     b = Maurograd::Tensor.new(Numo::SFloat[4, 5, 6], requires_grad: true)
 
-    c = Maurograd::Ops::Mul.apply(a, b)
+    c = a * b
     c.backward(Numo::SFloat[1, 1, 1])
 
     # d(a*b)/da = b
@@ -29,7 +28,7 @@ describe Maurograd::Ops::Mul do
       [4, 5, 6]], requires_grad: true)
     b = Maurograd::Tensor.new(Numo::SFloat[[10, 20, 30]], requires_grad: true)
 
-    c = Maurograd::Ops::Mul.apply(a, b)
+    c = a * b
     expect(c.shape).to be == [2, 3]
     expect(c.data).to be == Numo::SFloat[[10, 40, 90],
       [40, 100, 180]]

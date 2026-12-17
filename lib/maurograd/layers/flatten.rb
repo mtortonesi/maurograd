@@ -1,4 +1,4 @@
-require_relative "../ops/flatten"
+require_relative "../tensor"
 require_relative "module"
 
 module Maurograd
@@ -9,7 +9,7 @@ module Maurograd
       # @param input [Tensor] [N, d1, ..., dk]
       # @return [Tensor] [N, d1 * ... * dk]
       def forward(input)
-        Maurograd::Ops::Flatten.apply(input)
+        input.flatten
       end
     end
   end

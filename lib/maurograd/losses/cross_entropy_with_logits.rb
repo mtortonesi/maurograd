@@ -5,9 +5,8 @@ module Maurograd
   module Losses
     # CrossEntropyWithLogits loss (multi-class), numerically stable.
     #
-    # We implement CE-with-logits as a dedicated loss to:
-    # 1) keep the early core small (no need for Ops::Log/Ops::Exp yet),
-    # 2) provide a stable implementation via the log-sum-exp trick.
+    # A dedicated loss, with a stable implementation via the log-sum-exp
+    # trick (A2 step 4 replaces it with IR::Compositions.cross_entropy_with_logits).
     #
     # Inputs:
     # - logits: Tensor [N, C]
@@ -46,7 +45,7 @@ module Maurograd
         @c = nil
       end
 
-      # (see Maurograd::Ops::Add#forward)
+      # (see Maurograd::Ops: the old op protocol)
       def forward
         logits, target = @inputs
         x = logits.data
@@ -102,7 +101,7 @@ module Maurograd
         out
       end
 
-      # (see Maurograd::Ops::Add#backward)
+      # (see Maurograd::Ops: the old op protocol)
       def backward(grad_output)
         Maurograd::Utils.assert_finite!(grad_output, where: "CEWithLogits backward: grad_output")
 

@@ -62,7 +62,7 @@ module Maurograd
         @mask = nil
       end
 
-      # (see Maurograd::Ops::Add#forward)
+      # (see Maurograd::Ops: the old op protocol)
       def forward
         input = @inputs.first
 
@@ -86,7 +86,7 @@ module Maurograd
         out
       end
 
-      # (see Maurograd::Ops::Add#backward)
+      # (see Maurograd::Ops: the old op protocol)
       def backward(grad_output)
         input = @inputs.first
         return unless input.requires_grad

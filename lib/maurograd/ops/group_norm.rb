@@ -43,7 +43,7 @@ module Maurograd
         @eps = eps
       end
 
-      # (see Maurograd::Ops::Add#forward)
+      # (see Maurograd::Ops: the old op protocol)
       def forward
         @backend = bk = Ops.backend_of(*@inputs)
         y, @ctx = bk.group_norm_forward(@input.data, @gamma&.data, @beta&.data, @groups, @eps)
@@ -55,7 +55,7 @@ module Maurograd
         out
       end
 
-      # (see Maurograd::Ops::Add#backward)
+      # (see Maurograd::Ops: the old op protocol)
       def backward(grad_output)
         dout = grad_output.is_a?(Tensor) ? grad_output.data : grad_output
         dx, dgamma, dbeta = @backend.group_norm_backward(@ctx, dout)

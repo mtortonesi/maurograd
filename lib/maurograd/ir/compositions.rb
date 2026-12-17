@@ -41,22 +41,30 @@ module Maurograd
       # @return [Value]
       def silu(b, x) = b.mul(x, b.logistic(x))
 
-      # log(1 + e^x), as max(x, 0) + log1p(e^-|x|), which doesn't overflow.
-      # Its gradient is sigmoid(x) everywhere but at 0, where it is 0
-      # (today's: 1/2), from the kinks of max and |x|.
+      # log(1 + e^x), as max(x, 0) + log1p(e^-|x|), which doesn't overflow,
+      # with max(x, 0) written (x + |x|) / 2: the kinks of |x| then cancel
+      # out, and the gradient is sigmoid(x) at 0 too (1/2; |x|'s gradient
+      # is 0 there).
       #
       # @param b [Builder]
       # @param x [Value]
       # @return [Value]
-      def softplus(b, x) = b.add(b.maximum(x, IR.scalar(b, 0, x)), log1p_exp_neg_abs(b, x))
+      def softplus(b, x)
+        abs = b.abs(x)
+        b.add(b.mul(b.add(x, abs), IR.scalar(b, 0.5, x)), log1p_exp_neg(b, abs))
+      end
 
       # log(sigmoid(x)), as min(x, 0) - log1p(e^-|x|), which doesn't
-      # underflow. Its gradient is 0 at 0, as softplus's (today's: 1/2).
+      # underflow, with min(x, 0) written (x - |x|) / 2 (see #softplus):
+      # the gradient is sigmoid(-x) everywhere.
       #
       # @param b [Builder]
       # @param x [Value]
       # @return [Value]
-      def log_sigmoid(b, x) = b.sub(b.minimum(x, IR.scalar(b, 0, x)), log1p_exp_neg_abs(b, x))
+      def log_sigmoid(b, x)
+        abs = b.abs(x)
+        b.sub(b.mul(b.sub(x, abs), IR.scalar(b, 0.5, x)), log1p_exp_neg(b, abs))
+      end
 
       # x for x > 0, negative_slope * x otherwise: x times a mask (whose
       # comparison passes no gradient), so the gradient is the mask.
@@ -71,9 +79,9 @@ module Maurograd
         b.mul(x, b.add(positive, b.mul(negative, IR.scalar(b, Float(negative_slope), x))))
       end
 
-      # x clipped to [min, max] (either may be nil). At a bound itself the
-      # gradient is 0 (maximum and minimum give ties to the bound); today's
-      # Clamp passes it through. Elsewhere they agree.
+      # x clipped to [min, max] (either may be nil). The gradient passes
+      # where min <= x <= max, bounds included, as in PyTorch: maximum and
+      # minimum give ties to their right-hand operand, here x.
       #
       # @param b [Builder]
       # @param x [Value]
@@ -85,8 +93,8 @@ module Maurograd
         raise ArgumentError, "clamp needs a min:, a max:, or both" if min.nil? && max.nil?
         raise ArgumentError, "clamp needs min <= max, got #{min} and #{max}" if min && max && min > max
 
-        y = min ? b.maximum(x, IR.scalar(b, min.to_f, x)) : x
-        max ? b.minimum(y, IR.scalar(b, max.to_f, x)) : y
+        y = min ? b.maximum(IR.scalar(b, min.to_f, x), x) : x
+        max ? b.minimum(IR.scalar(b, max.to_f, x), y) : y
       end
 
       # Probabilities along axis: exp(log_softmax(x)).
@@ -110,7 +118,7 @@ module Maurograd
           raise ArgumentError, "Linear: input last dim #{x.shape[-1]} must match weight In #{w.shape[1]}"
         end
 
-        y = b.matmul(x, b.transpose(w, perm: [1, 0]))
+        y = b.matmul(x, w, transpose_b: true)
         bias ? b.add(y, bias) : y
       end
 
@@ -263,8 +271,9 @@ module Maurograd
         b.neg(mean(b, b.add(positive, negative)))
       end
 
-      # Binary cross-entropy of logits z, without overflow:
-      # max(z, 0) - y z + log1p(e^-|z|), averaged (reduction :mean) or summed.
+      # Binary cross-entropy of logits z, without overflow: softplus(z) - y z
+      # (see #softplus: the gradient is sigmoid(z) - y everywhere, 0
+      # included), averaged (reduction :mean) or summed.
       #
       # @param b [Builder]
       # @param logits [Value]
@@ -278,7 +287,7 @@ module Maurograd
         end
 
         same_shape!("BCEWithLogits", "logits", logits, target)
-        per_element = b.add(b.sub(b.maximum(logits, IR.scalar(b, 0, logits)), b.mul(target, logits)), log1p_exp_neg_abs(b, logits))
+        per_element = b.sub(softplus(b, logits), b.mul(target, logits))
         (reduction == :mean) ? mean(b, per_element) : b.reduce_sum(per_element)
       end
 
@@ -311,7 +320,7 @@ module Maurograd
       # log1p(e^-|x|).
       #
       # @private
-      def log1p_exp_neg_abs(b, x) = b.log1p(b.exp(b.neg(b.abs(x))))
+      def log1p_exp_neg(b, abs) = b.log1p(b.exp(b.neg(abs)))
 
       # @private
       def same_shape!(loss, what, x, target)

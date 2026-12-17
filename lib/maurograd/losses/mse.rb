@@ -36,7 +36,7 @@ module Maurograd
         @n_elems = nil
       end
 
-      # (see Maurograd::Ops::Add#forward)
+      # (see Maurograd::Ops: the old op protocol)
       def forward
         pred, target = @inputs
 
@@ -57,7 +57,7 @@ module Maurograd
         out
       end
 
-      # (see Maurograd::Ops::Add#backward)
+      # (see Maurograd::Ops: the old op protocol)
       def backward(grad_output)
         pred, target = @inputs
 

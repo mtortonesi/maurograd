@@ -82,7 +82,7 @@ module Maurograd
         @ctx = nil # backend-specific state saved by forward for backward
       end
 
-      # (see Maurograd::Ops::Add#forward)
+      # (see Maurograd::Ops: the old op protocol)
       def forward
         input, weight, bias = @inputs
         @backend = Ops.backend_of(*@inputs)
@@ -97,7 +97,7 @@ module Maurograd
         out
       end
 
-      # (see Maurograd::Ops::Add#backward)
+      # (see Maurograd::Ops: the old op protocol)
       def backward(grad_output)
         input, weight, bias = @inputs
 

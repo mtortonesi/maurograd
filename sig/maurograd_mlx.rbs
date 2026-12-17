@@ -121,7 +121,7 @@ module Maurograd
         def self.slice: (Maurograd::MLX::Array x, Integer axis, Integer start, Integer stop) -> Maurograd::MLX::Array
         def self.pad: (Maurograd::MLX::Array x, Integer axis, Integer before, Integer after) -> Maurograd::MLX::Array
         def self.concat: (Array[Maurograd::MLX::Array] xs, Integer axis) -> Maurograd::MLX::Array
-        def self.matmul: (Maurograd::MLX::Array a, Maurograd::MLX::Array b) -> Maurograd::MLX::Array
+        def self.matmul: (Maurograd::MLX::Array a, Maurograd::MLX::Array b, bool transpose_a, bool transpose_b) -> Maurograd::MLX::Array
         def self.solve: (Maurograd::MLX::Array a, Maurograd::MLX::Array b) -> Maurograd::MLX::Array
         def self.inv: (Maurograd::MLX::Array a) -> Maurograd::MLX::Array
         def self.logdet: (Maurograd::MLX::Array a) -> Maurograd::MLX::Array

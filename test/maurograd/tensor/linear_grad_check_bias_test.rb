@@ -1,7 +1,4 @@
-require "maurograd/tensor"
-require "maurograd/ops/linear"
-require "maurograd/ops/power"
-require "maurograd/ops/sum"
+require "maurograd"
 
 describe "Linear bias grad-check (multi out_features)" do
   it "matches numerical gradient for one bias element and keeps correct shape" do
@@ -12,8 +9,8 @@ describe "Linear bias grad-check (multi out_features)" do
     w = Maurograd::Tensor.new(Numo::SFloat.new(7, 3).rand, requires_grad: true)  # Out=7
     b = Maurograd::Tensor.new(Numo::SFloat.new(7).rand, requires_grad: true)
 
-    y = Maurograd::Ops::Linear.apply(x, w, b)
-    loss = Maurograd::Ops::Sum.apply(Maurograd::Ops::Power.apply(y, 2))
+    y = x.linear(w, b)
+    loss = (y**2).sum
     loss.backward
 
     expect(b.grad.shape).to be == b.shape
@@ -24,12 +21,12 @@ describe "Linear bias grad-check (multi out_features)" do
     orig = b.data[k]
 
     b.data[k] = orig + h
-    y1 = Maurograd::Ops::Linear.apply(x, w, b)
-    l1 = Maurograd::Ops::Sum.apply(Maurograd::Ops::Power.apply(y1, 2)).data
+    y1 = x.linear(w, b)
+    l1 = (y1**2).sum.data
 
     b.data[k] = orig - h
-    y2 = Maurograd::Ops::Linear.apply(x, w, b)
-    l2 = Maurograd::Ops::Sum.apply(Maurograd::Ops::Power.apply(y2, 2)).data
+    y2 = x.linear(w, b)
+    l2 = (y2**2).sum.data
 
     b.data[k] = orig
 

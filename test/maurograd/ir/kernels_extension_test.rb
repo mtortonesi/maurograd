@@ -31,6 +31,12 @@ describe "IR extension ops" do
   # [op, [[shape, kind], ...], attrs, reference giving an Array of results]
   cases = [
     [:relu, [[[3, 4], :normal]], {}, ->(_bk, x) { [x.relu] }],
+    [:relu_grad, [[[3, 4], :normal], [[3, 4], :normal]], {},
+      lambda do |_bk, g, x|
+        x = Maurograd::Tensor.new(x.data, requires_grad: true, backend: x.backend)
+        x.relu.backward(g.data)
+        [x.grad]
+      end],
     [:logsumexp, [[[2, 3, 4], :normal]], {}, ->(_bk, x) { [x.logsumexp] }],
     [:logsumexp, [[[2, 3, 4], :normal]], {axes: [0, 2], keepdims: true}, ->(_bk, x) { [x.logsumexp(axis: [0, 2], keepdims: true)] }],
     [:logsumexp, [[[2, 3, 4], :normal]], {axes: -1}, ->(_bk, x) { [x.logsumexp(axis: -1)] }],

@@ -86,7 +86,7 @@ module Maurograd
         @eps = eps
       end
 
-      # (see Maurograd::Ops::Add#forward)
+      # (see Maurograd::Ops: the old op protocol)
       def forward
         @backend = bk = Ops.backend_of(*@inputs)
         n, _c, h, w = @input.shape
@@ -121,7 +121,7 @@ module Maurograd
         out
       end
 
-      # (see Maurograd::Ops::Add#backward)
+      # (see Maurograd::Ops: the old op protocol)
       def backward(grad_output)
         dout = grad_output.is_a?(Tensor) ? grad_output.data : grad_output
 

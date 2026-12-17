@@ -43,26 +43,10 @@ module Maurograd
   # Utilities used by multiple ops (broadcast reduction, im2col/col2im, etc.).
   require_relative "maurograd/utils/utils"
 
-  # Ops (autograd operations).
-  require_relative "maurograd/ops/add"
-  require_relative "maurograd/ops/sub"
-  require_relative "maurograd/ops/mul"
-  require_relative "maurograd/ops/matmul"
-  require_relative "maurograd/ops/power"
-  require_relative "maurograd/ops/sum"
+  # The remaining old-style autograd ops (A2 step 4 moves them to the IR).
   require_relative "maurograd/ops/conv2d"
   require_relative "maurograd/ops/conv_transpose2d"
-  require_relative "maurograd/ops/linear"
-  require_relative "maurograd/ops/flatten"
-  require_relative "maurograd/ops/relu"
   require_relative "maurograd/ops/maxpool2d"
-  require_relative "maurograd/ops/permute"
-  require_relative "maurograd/ops/reshape"
-  require_relative "maurograd/ops/elementwise"
-  require_relative "maurograd/ops/slice"
-  require_relative "maurograd/ops/concat"
-  require_relative "maurograd/ops/log_softmax"
-  require_relative "maurograd/ops/linalg"
   require_relative "maurograd/ops/batchnorm2d"
   require_relative "maurograd/ops/group_norm"
   require_relative "maurograd/ops/dropout"

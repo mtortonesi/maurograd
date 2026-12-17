@@ -45,8 +45,13 @@ module Maurograd
       # @return [Emitter]
       # @raise [ArgumentError] for an unknown backend, or one without a kernel table
       def emitter(backend = Maurograd.backend)
-        backend = Backends.fetch(backend)
-        (@emitters ||= {})[backend] ||= Emitter.new(backend)
+        emitters = (@emitters ||= {}.compare_by_identity)
+        emitters[backend] || begin
+          emitter = (emitters[Backends.fetch(backend)] ||= Emitter.new(Backends.fetch(backend)))
+          # Backend objects and names (Symbols) are kept as keys too.
+          emitters[backend] = emitter if backend.is_a?(Module) || backend.is_a?(Symbol)
+          emitter
+        end
       end
 
       # Whether kernel results are checked against the inferred types.

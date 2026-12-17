@@ -103,9 +103,12 @@ module Maurograd
       "(it needs mlx-c: `brew install mlx-c`, then `gem install maurograd-mlx`)"
   end
 
-  # Autograd operations. Each op class computes one function forward and
-  # its derivative backward, and Tensor's methods are thin wrappers that
-  # call them. Every op follows the same protocol:
+  # The old-style autograd operations, which the IR's ops are replacing
+  # (Tensor's methods run on the eager emitter, Eager::Emitter; the
+  # convolution, pooling, normalization and dropout ops here are next).
+  # Each op class computes one function forward and its derivative
+  # backward. Every op follows the same protocol (which Autograd::Node
+  # follows too, so that graphs may mix both):
   #
   # - `SomeOp.apply(inputs, options)` is the entry point: it builds the op
   #   and returns the output of its `forward`.
@@ -116,8 +119,7 @@ module Maurograd
   #   adds dL/d(input) to every input that requires grad.
   # - `inputs` lists the input tensors: the edges Tensor#backward follows.
   #
-  # Ops::Add#forward and Ops::Add#backward document the two methods for
-  # all of them. The formulas of each op are in its class's description.
+  # The formulas of each op are in its class's description.
   module Ops
     # The backend shared by all the given tensors (nils ignored). Ops run on
     # their inputs' backend, so mixing backends in one op is an error rather

@@ -1,4 +1,4 @@
-require_relative "../ops/reshape"
+require_relative "../tensor"
 require_relative "module"
 
 module Maurograd

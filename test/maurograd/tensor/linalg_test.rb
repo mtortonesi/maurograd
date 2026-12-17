@@ -42,7 +42,7 @@ describe "Maurograd.solve and Tensor#logdet" do
     expect(x.shape).to be == [4, 3]
     expect((a.dot(doubles(x)) - b).abs.max).to be < 1e-5
 
-    v = tensor(a).solve(b[true, 0])
+    v = tensor(a).solve(Numo::SFloat.cast(b[true, 0])) # native arrays keep their dtype
     expect(v.shape).to be == [4]
     expect((doubles(v) - doubles(x)[true, 0]).abs.max).to be < 1e-6
   end

@@ -1,5 +1,4 @@
 require_relative "../tensor"
-require_relative "../ops/linear"
 require_relative "../utils/utils"
 require_relative "module"
 
@@ -11,7 +10,7 @@ module Maurograd
     # - weights: [Out, In]
     # - bias:    [Out]
     #
-    # Delegates actual computation + autograd logic to Ops::Linear.
+    # Delegates the computation to Tensor#linear.
     class Linear < Module
       attr_accessor :weights, :bias
 
@@ -43,7 +42,7 @@ module Maurograd
       # @param input [Tensor] [N, In]
       # @return [Tensor] [N, Out]
       def forward(input)
-        Maurograd::Ops::Linear.apply(input, @weights, @bias)
+        input.linear(@weights, @bias)
       end
     end
   end

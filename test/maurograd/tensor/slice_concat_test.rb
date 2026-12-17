@@ -1,6 +1,6 @@
 require "maurograd"
 
-describe Maurograd::Ops::Slice do
+describe "Tensor#slice" do
   def tensor(*shape, requires_grad: true)
     Maurograd::Tensor.new(Numo::SFloat.new(*shape).seq, requires_grad: requires_grad)
   end
@@ -55,7 +55,7 @@ describe Maurograd::Ops::Slice do
   end
 end
 
-describe Maurograd::Ops::Concat do
+describe "Maurograd.concat" do
   def randn(*shape, requires_grad: true)
     Maurograd::Tensor.new(Numo::SFloat.new(*shape).rand_norm, requires_grad: requires_grad)
   end
@@ -95,7 +95,7 @@ describe Maurograd::Ops::Concat do
 
   it "checks the shapes" do
     a = randn(2, 3)
-    expect { Maurograd.concat([a, randn(3, 3)], axis: 1) }.to raise_exception(ArgumentError, message: be =~ /same shape/)
+    expect { Maurograd.concat([a, randn(3, 3)], axis: 1) }.to raise_exception(ArgumentError, message: be == "concat: cannot concatenate f32[2,3], f32[3,3] along axis 1")
     expect { Maurograd.concat([a, randn(2, 3, 1)], axis: 1) }.to raise_exception(ArgumentError)
     expect { Maurograd.concat([], axis: 0) }.to raise_exception(ArgumentError)
     expect { Maurograd.concat([a, a.data], axis: 0) }.to raise_exception(ArgumentError)

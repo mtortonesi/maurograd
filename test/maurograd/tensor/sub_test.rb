@@ -1,12 +1,11 @@
-require "maurograd/tensor"
-require "maurograd/ops/sub"
+require "maurograd"
 
-describe Maurograd::Ops::Sub do
+describe "Tensor#-" do
   it "computes forward subtraction" do
     a = Maurograd::Tensor.new(Numo::SFloat[5, 7, 9], requires_grad: true)
     b = Maurograd::Tensor.new(Numo::SFloat[1, 2, 3], requires_grad: true)
 
-    c = Maurograd::Ops::Sub.apply(a, b)
+    c = a - b
     expect(c.data).to be == Numo::SFloat[4, 5, 6]
   end
 
@@ -14,7 +13,7 @@ describe Maurograd::Ops::Sub do
     a = Maurograd::Tensor.new(Numo::SFloat[5, 7, 9], requires_grad: true)
     b = Maurograd::Tensor.new(Numo::SFloat[1, 2, 3], requires_grad: true)
 
-    c = Maurograd::Ops::Sub.apply(a, b)
+    c = a - b
     c.backward(Numo::SFloat[1, 1, 1])
 
     # d(a-b)/da = 1
@@ -28,7 +27,7 @@ describe Maurograd::Ops::Sub do
       [4, 5, 6]], requires_grad: true)
     b = Maurograd::Tensor.new(Numo::SFloat[[10, 20, 30]], requires_grad: true)
 
-    c = Maurograd::Ops::Sub.apply(a, b)
+    c = a - b
     expect(c.data).to be == Numo::SFloat[[-9, -18, -27],
       [-6, -15, -24]]
 

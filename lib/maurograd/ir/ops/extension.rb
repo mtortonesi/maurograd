@@ -10,7 +10,23 @@ module Maurograd
       traits :elementwise, :extension
       infer { |x| x }
       decompose { |b, x| b.maximum(x, IR.scalar(b, 0, x)) }
-      vjp { |b, g, x| [b.mul(g, b.greater(x, IR.scalar(b, 0, x)))] }
+      vjp { |b, g, x| [b.relu_grad(g, x)] }
+    end
+
+    # relu's gradient, for the output gradient g: g where x > 0, 0
+    # elsewhere. Linear in g; no gradient flows to x (its derivative is 0
+    # almost everywhere).
+    define_op :relu_grad do
+      operands :g, :x
+      traits :elementwise, :extension
+      dtypes :float
+      infer do |g, x|
+        raise ArgumentError, "g should have x's type #{x}, got #{g}" unless g == x
+
+        x
+      end
+      decompose { |b, g, x| b.mul(g, b.greater(x, IR.scalar(b, 0, x))) }
+      vjp { |b, gg, _g, x| [b.relu_grad(gg, x), nil] }
     end
 
     # log(sum(exp(x))) over axes, computed as m + log(sum(exp(x - m))) with

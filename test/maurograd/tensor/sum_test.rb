@@ -1,6 +1,6 @@
 require "maurograd"
 
-describe Maurograd::Ops::Sum do
+describe "Tensor#sum" do
   def weighted(y, w)
     (y * Maurograd::Tensor.new(w)).sum
   end

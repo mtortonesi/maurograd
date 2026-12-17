@@ -86,15 +86,21 @@ module Maurograd
         # @return [Numo::NArray] the elementwise minimum
         def minimum(a, b) = a.class.minimum(a, b)
 
+        # f32 operands of the same shape, or with one a single element,
+        # go to a C kernel (Numo's comparisons, a Bit array then cast, take
+        # ~15x longer); others to Numo.
+        #
         # @param a [Numo::NArray]
         # @param b [Numo::NArray]
         # @return [Numo::NArray] 1 where a > b, 0 elsewhere, in a's dtype
-        def greater(a, b) = a.class.cast(a.gt(b))
+        def greater(a, b) = compare(a, b, false) || a.class.cast(a.gt(b))
 
+        # (see .greater)
+        #
         # @param a [Numo::NArray]
         # @param b [Numo::NArray]
         # @return [Numo::NArray] 1 where a >= b, 0 elsewhere, in a's dtype
-        def greater_equal(a, b) = a.class.cast(a.ge(b))
+        def greater_equal(a, b) = compare(a, b, true) || a.class.cast(a.ge(b))
 
         # --- Reductions ---------------------------------------------------------
 
@@ -148,10 +154,17 @@ module Maurograd
 
         # --- Linear algebra -----------------------------------------------------
 
-        # @param a [Numo::NArray] [m, k]
-        # @param b [Numo::NArray] [k, n]
+        # op(a) op(b), op transposing or not: BLAS's gemm takes the
+        # transposed (strided) views as they are.
+        #
+        # @param a [Numo::NArray] [m, k] ([k, m] with transpose_a)
+        # @param b [Numo::NArray] [k, n] ([n, k] with transpose_b)
+        # @param transpose_a [Boolean]
+        # @param transpose_b [Boolean]
         # @return [Numo::NArray] [m, n]
-        def matmul(a, b) = a.dot(b)
+        def matmul(a, b, transpose_a, transpose_b)
+          (transpose_a ? a.transpose(1, 0) : a).dot(transpose_b ? b.transpose(1, 0) : b)
+        end
 
         # @param a [Numo::NArray] [n, n]
         # @param b [Numo::NArray] [n] or [n, k]
@@ -284,6 +297,15 @@ module Maurograd
           Maurograd::Ext.relu_forward(CPU.contiguous_sfloat(x))
         end
 
+        # @param g [Numo::SFloat]
+        # @param x [Numo::SFloat] of g's shape
+        # @return [Numo::SFloat] g where x > 0, 0 elsewhere
+        def relu_grad(g, x)
+          f32!(:relu_grad, x)
+          f32!(:relu_grad, g)
+          Maurograd::Ext.relu_backward(CPU.contiguous_sfloat(g), CPU.contiguous_sfloat(x))
+        end
+
         # @param x [Numo::SFloat] [N, C, H, W]
         # @param gamma [Numo::SFloat] [C]
         # @param beta [Numo::SFloat] [C]
@@ -338,6 +360,19 @@ module Maurograd
           x.class.cast(x.public_send(method, axis: axes, keepdims: keepdims))
         end
         private_class_method :reduce
+
+        # The C comparison, for the operands it takes (else nil).
+        #
+        # @private
+        def self.compare(a, b, or_equal)
+          floats = a.is_a?(::Numo::SFloat) && b.is_a?(::Numo::SFloat)
+          shapes = a.shape == b.shape || (b.size == 1 && b.ndim <= a.ndim) || (a.size == 1 && a.ndim <= b.ndim)
+          return nil unless floats && shapes
+
+          Maurograd::Ext.greater(CPU.contiguous_sfloat(a), CPU.contiguous_sfloat(b), or_equal)
+        end
+
+        private_class_method :compare
 
         # @raise [NotImplementedError] unless x is f32
         # @private

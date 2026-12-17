@@ -2,19 +2,32 @@ module Maurograd
   module IR
     # Linear algebra, on floating-point matrices.
 
-    # The product of [m, k] and [k, n] matrices: [m, n].
+    # The product of [m, k] and [k, n] matrices: [m, n]. With transpose_a
+    # (transpose_b), a (b) is taken transposed, as BLAS's gemm does:
+    # matmul(x, w, transpose_b: true) is x w^T for w [n, k]. Gradients are
+    # then single products too, with no transposes of their own: a linear
+    # layer's weight gradient is g^T x, computed as such.
     define_op :matmul do
       operands :a, :b
+      attribute :transpose_a, :boolean, default: false
+      attribute :transpose_b, :boolean, default: false
       dtypes :float
-      infer do |a, b|
+      infer do |a, b, transpose_a:, transpose_b:|
         dtype = Type.common_dtype(a, b)
-        unless a.rank == 2 && b.rank == 2 && a.shape[1] == b.shape[0]
-          raise ArgumentError, "expects [m, k] and [k, n] matrices, got #{a} and #{b}"
+        m, k = transpose_a ? a.shape.reverse : a.shape
+        k_b, n = transpose_b ? b.shape.reverse : b.shape
+        unless a.rank == 2 && b.rank == 2 && k == k_b
+          raise ArgumentError, "expects #{transpose_a ? "[k, m]" : "[m, k]"} and #{transpose_b ? "[n, k]" : "[k, n]"} matrices, got #{a} and #{b}"
         end
 
-        Type.new(shape: [a.shape[0], b.shape[1]], dtype: dtype)
+        Type.new(shape: [m, n], dtype: dtype)
       end
-      vjp { |b, g, x, y| [-> { b.matmul(g, IR.t(b, y)) }, -> { b.matmul(IR.t(b, x), g) }] }
+      # For c = op(a) op(b): d op(a) = g op(b)^T and d op(b) = op(a)^T g,
+      # transposed back where a (b) was taken transposed.
+      vjp do |bld, g, a, b, transpose_a:, transpose_b:|
+        [-> { transpose_a ? bld.matmul(b, g, transpose_a: transpose_b, transpose_b: true) : bld.matmul(g, b, transpose_b: !transpose_b) },
+          -> { transpose_b ? bld.matmul(g, a, transpose_a: true, transpose_b: transpose_a) : bld.matmul(a, g, transpose_a: !transpose_a) }]
+      end
     end
 
     # x with a x = b, for a square, invertible a [n, n] and b [n] or [n, k].

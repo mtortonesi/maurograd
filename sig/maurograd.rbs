@@ -199,7 +199,7 @@ module Maurograd
         def self.slice: (Numo::NArray x, Integer axis, Integer start, Integer stop) -> Numo::NArray
         def self.pad: (Numo::NArray x, Integer axis, Integer before, Integer after) -> Numo::NArray
         def self.concat: (Array[Numo::NArray] xs, Integer axis) -> Numo::NArray
-        def self.matmul: (Numo::NArray a, Numo::NArray b) -> Numo::NArray
+        def self.matmul: (Numo::NArray a, Numo::NArray b, bool transpose_a, bool transpose_b) -> Numo::NArray
         def self.solve: (Numo::NArray a, Numo::NArray b) -> Numo::NArray
         def self.inv: (Numo::NArray a) -> Numo::NArray
         def self.logdet: (Numo::NArray a) -> Numo::NArray
@@ -215,12 +215,14 @@ module Maurograd
         def self.random_uniform: (Array[Integer] shape, Symbol dtype) -> Numo::NArray
         def self.random_bernoulli: (Array[Integer] shape, Numeric p, Symbol dtype) -> Numo::NArray
         def self.relu: (Numo::NArray x) -> Numo::NArray
+        def self.relu_grad: (Numo::NArray g, Numo::NArray x) -> Numo::NArray
         def self.batchnorm2d: (Numo::NArray x, Numo::NArray gamma, Numo::NArray beta, Numeric eps) -> Numo::NArray
         def self.batchnorm2d_grad: (Numo::NArray g, Numo::NArray x, Numo::NArray gamma, Numeric eps) -> Array[Numo::NArray]
         def self.group_norm: (Numo::NArray x, Numo::NArray gamma, Numo::NArray beta, Integer groups, Numeric eps) -> Numo::NArray
         def self.group_norm_grad: (Numo::NArray g, Numo::NArray x, Numo::NArray gamma, Integer groups, Numeric eps) -> Array[Numo::NArray]
         def self.reduce: (Symbol method, Numo::NArray x, Array[Integer] axes, bool keepdims) -> Numo::NArray
         def self.f32!: (Symbol name, Numo::NArray x) -> void
+        def self.compare: (Numo::NArray a, Numo::NArray b, bool or_equal) -> Numo::SFloat?
       end
 
       def self.ir_kernels: () -> singleton(Kernels)
@@ -273,6 +275,12 @@ module Maurograd
     def dtype: () -> Symbol?
     def type: () -> IR::Type
     def coerce: (Numeric other) -> [Tensor, Tensor]
+    def cast: (Symbol dtype) -> Tensor
+    def self.resolve_shape: (Array[Integer] shape, Integer size) -> Array[Integer]
+    def self.resolve_range: (Range[Integer?] range, Integer size) -> [Integer, Integer]
+    def self.normalize_perm: (Array[Integer] axes, Integer ndim) -> Array[Integer]
+    private def eager: () -> Eager::Emitter
+    private def operand: (tensor_data other) -> Tensor
 
     private def init_wrapped: (Backends::_NativeArray data, Backends::_Backend | Module backend, IR::Type? type, Autograd::Node? creator) -> void
     private def initial_gradient: ((Backends::_NativeArray | Numo::NArray | Tensor)? gradient) -> Backends::_NativeArray
@@ -339,8 +347,10 @@ module Maurograd
     def upsample2d: (?Integer scale) -> Tensor
   end
 
-  # Autograd operations. Each op class has an `apply` class method, which
-  # builds the op and runs it, and its instances follow _Op.
+  # The old-style autograd operations (convolution, pooling,
+  # normalization, dropout), until A2 moves them to the IR. Each op class
+  # has an `apply` class method, which builds the op and runs it, and its
+  # instances follow _Op.
   module Ops
     # What every op does once built.
     interface _Op
@@ -366,96 +376,6 @@ module Maurograd
 
     def self.backend_of: (*Tensor? tensors) -> Backends::_Backend
     def self.requires_grad?: (*Tensor? tensors) -> bool
-
-    class Add
-      include _Op
-      def self.apply: (Tensor a, Tensor b) -> Tensor
-    end
-
-    class Sub
-      include _Op
-      def self.apply: (Tensor a, Tensor b) -> Tensor
-    end
-
-    class Mul
-      include _Op
-      def self.apply: (Tensor a, Tensor b) -> Tensor
-    end
-
-    class Power
-      include _Op
-      def self.apply: (Tensor tensor, Numeric exponent) -> Tensor
-    end
-
-    class MatMul
-      include _Op
-      def self.apply: (Tensor a, Tensor b) -> Tensor
-    end
-
-    class Sum
-      include _Op
-      attr_reader axes: Array[Integer]?
-      def self.apply: (Tensor tensor, ?axis: axes, ?keepdims: bool) -> Tensor
-      def self.normalize_axes: (axes axis, Integer ndim) -> Array[Integer]?
-    end
-
-    class LogSumExp
-      include _Op
-      attr_reader axes: Array[Integer]
-      def self.apply: (Tensor input, ?axis: axes, ?keepdims: bool) -> Tensor
-    end
-
-    class LogSoftmax
-      include _Op
-      attr_reader axis: Integer
-      def self.apply: (Tensor input, ?axis: Integer) -> Tensor
-    end
-
-    # y = f(x), elementwise. Subclasses with a parameter take it as a
-    # keyword argument of apply.
-    class Elementwise
-      include _Op
-      def self.apply: (Tensor input, **untyped) -> Tensor
-    end
-
-    class Exp < Elementwise
-    end
-
-    class Log < Elementwise
-    end
-
-    class Sigmoid < Elementwise
-    end
-
-    class Tanh < Elementwise
-    end
-
-    class SiLU < Elementwise
-    end
-
-    class Softplus < Elementwise
-    end
-
-    class LogSigmoid < Elementwise
-    end
-
-    class LeakyReLU < Elementwise
-      def self.apply: (Tensor input, ?negative_slope: Numeric) -> Tensor
-    end
-
-    class Clamp < Elementwise
-      def self.apply: (Tensor input, ?min: Numeric?, ?max: Numeric?) -> Tensor
-    end
-
-    class ReLU
-      include _Op
-      def self.apply: (Tensor input) -> Tensor
-    end
-
-    class Linear
-      include _Op
-      def self.apply: (Tensor input, Tensor weight, ?Tensor? bias) -> Tensor
-    end
 
     class Conv2D
       include _Op
@@ -496,50 +416,6 @@ module Maurograd
       include _Op
       def self.apply: (Tensor input, ?p: Numeric, ?training: bool) -> Tensor
       def self.validate_p!: (Numeric p) -> void
-    end
-
-    class Flatten
-      include _Op
-      def self.apply: (Tensor input) -> Tensor
-    end
-
-    class Reshape
-      include _Op
-      attr_reader shape: Array[Integer]
-      def self.apply: (Tensor input, Array[Integer] shape) -> Tensor
-      def self.resolve_shape: (Array[Integer] shape, Integer size) -> Array[Integer]
-    end
-
-    class Permute
-      include _Op
-      attr_reader axes: Array[Integer]
-      def self.apply: (Tensor input, Array[Integer] axes) -> Tensor
-      def self.normalize_axes: (Array[Integer] axes, Integer ndim) -> Array[Integer]
-    end
-
-    class Slice
-      include _Op
-      attr_reader axis: Integer
-      attr_reader start: Integer
-      attr_reader stop: Integer
-      def self.apply: (Tensor input, Integer axis, Range[Integer?] range) -> Tensor
-      def self.resolve_range: (Range[Integer?] range, Integer size) -> [Integer, Integer]
-    end
-
-    class Concat
-      include _Op
-      attr_reader axis: Integer
-      def self.apply: (Array[Tensor] tensors, ?axis: Integer) -> Tensor
-    end
-
-    class Solve
-      include _Op
-      def self.apply: (Tensor a, Tensor b) -> Tensor
-    end
-
-    class LogDet
-      include _Op
-      def self.apply: (Tensor a) -> Tensor
     end
   end
 

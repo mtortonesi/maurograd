@@ -1,6 +1,6 @@
 require "maurograd"
 
-describe Maurograd::Ops::Elementwise do
+describe "Tensor elementwise functions" do
   # name => [reference f on DFloat, input range]
   def functions
     nm = Numo::NMath

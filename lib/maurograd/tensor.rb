@@ -3,23 +3,8 @@ require "numo/narray"
 require_relative "backends"
 require_relative "backends/cpu"
 
-require_relative "ops/add"
-require_relative "ops/sub"
-require_relative "ops/mul"
-require_relative "ops/matmul"
-require_relative "ops/power"
-require_relative "ops/sum"
 require_relative "ops/conv2d"
-require_relative "ops/linear"
-require_relative "ops/flatten"
-require_relative "ops/relu"
 require_relative "ops/maxpool2d"
-require_relative "ops/permute"
-require_relative "ops/reshape"
-require_relative "ops/elementwise"
-require_relative "ops/slice"
-require_relative "ops/concat"
-require_relative "ops/log_softmax"
 
 require_relative "autograd"
 
@@ -274,31 +259,61 @@ module Maurograd
       @grad = @backend.zeros(shape) if @requires_grad
     end
 
-    # --- Basic Ops (syntactic sugar) -----------------------------------------
+    # --- Operations ------------------------------------------------------
     #
-    # These methods create new tensors by calling Ops, which:
-    # - compute the forward result
-    # - record graph links (creator + inputs) if gradients are required
+    # Each runs one or more of the IR's ops through the eager emitter
+    # (Eager::Emitter) of this tensor's backend, which records the graph
+    # (Autograd::Node) when an operand requires grad; the methods built
+    # from several ops are IR::Compositions.
     #
-    # In Ruby we must explicitly wrap scalars/arrays into Tensor objects.
+    # Operands must share a dtype (no automatic conversions: see #cast).
+    # Ruby numbers and Arrays, which have no dtype of their own, take this
+    # tensor's; native arrays must already have it.
 
-    # self + other, with broadcasting (Ops::Add).
+    # self + other, with broadcasting.
     #
     # @param other [Tensor, Numeric, Array, native array]
     # @return [Tensor]
-    def +(other)
-      other = Tensor.new(other, backend: @backend) unless other.is_a?(Tensor)
-      Ops::Add.apply(self, other)
-    end
+    # @raise [ArgumentError] for shapes that don't broadcast, or another dtype
+    def +(other) = eager.add(self, operand(other))
 
-    # The matrix product of two 2D tensors (Ops::MatMul).
+    # self - other, with broadcasting.
+    #
+    # @param other [Tensor, Numeric, Array, native array]
+    # @return [Tensor]
+    def -(other) = eager.sub(self, operand(other))
+
+    # self * other, elementwise, with broadcasting.
+    #
+    # @param other [Tensor, Numeric, Array, native array]
+    # @return [Tensor]
+    def *(other) = eager.mul(self, operand(other))
+
+    # self / other, elementwise, with broadcasting (floating-point only).
+    #
+    # @param other [Tensor, Numeric, Array, native array]
+    # @return [Tensor]
+    def /(other) = eager.div(self, operand(other))
+
+    # -self.
+    #
+    # @return [Tensor]
+    def -@ = eager.neg(self)
+
+    # self ** exponent, elementwise.
+    #
+    # @param other [Numeric] the exponent
+    # @return [Tensor]
+    # @raise [ArgumentError] if the exponent isn't a number
+    def **(other) = eager.pow(self, exponent: other)
+
+    # The matrix product: [M, K] x [K, N] -> [M, N] (and batched, see the
+    # IR's matmul op).
     #
     # @param other [Tensor, Array, native array] [K, N], for self [M, K]
     # @return [Tensor] [M, N]
-    def matmul(other)
-      other = Tensor.new(other, backend: @backend) unless other.is_a?(Tensor)
-      Ops::MatMul.apply(self, other)
-    end
+    # @raise [ArgumentError] for shapes that don't match
+    def matmul(other) = eager.matmul(self, operand(other))
 
     # Transposed convolution with weight [Cin, Cout, Kh, Kw] (see
     # Ops::ConvTranspose2D).
@@ -324,148 +339,72 @@ module Maurograd
       Ops::Conv2D.apply(self, other)
     end
 
-    # self ** other, elementwise (Ops::Power).
-    #
-    # @param other [Numeric] the exponent
-    # @return [Tensor]
-    # @raise [ArgumentError] if the exponent isn't a number
-    def **(other)
-      Ops::Power.apply(self, other)
-    end
-
     # Sum of all elements (a scalar), or over the given axes:
-    # x.sum(axis: 1), x.sum(axis: [2, 3], keepdims: true). See Ops::Sum.
+    # x.sum(axis: 1), x.sum(axis: [2, 3], keepdims: true). axis: [] sums
+    # over nothing (the identity).
     #
     # @param axis [Integer, Array<Integer>, nil] the axes to sum over; all if nil
     # @param keepdims [Boolean] keep the summed axes, with size 1
     # @return [Tensor]
     # @raise [ArgumentError] for an axis out of range or repeated
-    def sum(axis: nil, keepdims: false)
-      Ops::Sum.apply(self, axis: axis, keepdims: keepdims)
-    end
+    def sum(axis: nil, keepdims: false) = eager.reduce_sum(self, axes: axis, keepdims: keepdims)
 
     # Mean of all elements, or over the given axes (same arguments as
-    # #sum): the sum times 1/count, so its gradient is the upstream
-    # gradient spread evenly over the elements that were averaged.
+    # #sum): the sum times 1/count.
     #
     # @param axis [Integer, Array<Integer>, nil] the axes to average over; all if nil
     # @param keepdims [Boolean] keep the averaged axes, with size 1
     # @return [Tensor]
     # @raise [ArgumentError] for an axis out of range or repeated
-    def mean(axis: nil, keepdims: false)
-      axes = Ops::Sum.normalize_axes(axis, ndim)
-      count = axes ? axes.map { |a| shape[a] }.reduce(1, :*) : size
-      sum(axis: axis, keepdims: keepdims) * (1.0 / count)
-    end
+    def mean(axis: nil, keepdims: false) = IR::Compositions.mean(eager, self, axis: axis, keepdims: keepdims)
 
-    # self - other, with broadcasting (Ops::Sub).
-    #
-    # @param other [Tensor, Numeric, Array, native array]
-    # @return [Tensor]
-    def -(other)
-      other = Tensor.new(other, backend: @backend) unless other.is_a?(Tensor)
-      Ops::Sub.apply(self, other)
-    end
+    # Elementwise functions: each returns a Tensor of the same shape.
 
-    # self * other, elementwise, with broadcasting (Ops::Mul).
-    #
-    # @param other [Tensor, Numeric, Array, native array]
-    # @return [Tensor]
-    def *(other)
-      other = Tensor.new(other, backend: @backend) unless other.is_a?(Tensor)
-      Ops::Mul.apply(self, other)
-    end
-
-    # x / y: by a number it's x * (1/y); by a Tensor, x * y**-1, so the
-    # gradient comes from Mul and Power with no op of its own.
-    #
-    # @param other [Tensor, Numeric, Array, native array]
-    # @return [Tensor]
-    def /(other)
-      return self * (1.0 / other) if other.is_a?(Numeric)
-
-      other = Tensor.new(other, backend: @backend) unless other.is_a?(Tensor)
-      self * (other**-1)
-    end
-
-    # -x, as x * -1.
-    #
-    # @return [Tensor]
-    def -@
-      self * -1.0
-    end
-
-    # Elementwise functions (Ops::Elementwise and its subclasses). Each
-    # returns a Tensor of the same shape.
-
-    # e^x (Ops::Exp).
+    # e^x.
     #
     # @return [Tensor] of the same shape
-    def exp = Ops::Exp.apply(self)
+    def exp = eager.exp(self)
 
-    # The natural logarithm (Ops::Log): -Infinity at 0, NaN below.
+    # The natural logarithm: -Infinity at 0, NaN below.
     #
     # @return [Tensor] of the same shape
-    def log = Ops::Log.apply(self)
+    def log = eager.log(self)
 
-    # 1 / (1 + e^-x) (Ops::Sigmoid).
+    # 1 / (1 + e^-x).
     #
     # @return [Tensor] of the same shape
-    def sigmoid = Ops::Sigmoid.apply(self)
+    def sigmoid = eager.logistic(self)
 
-    # The hyperbolic tangent (Ops::Tanh).
+    # The hyperbolic tangent.
     #
     # @return [Tensor] of the same shape
-    def tanh = Ops::Tanh.apply(self)
+    def tanh = eager.tanh(self)
 
-    # x * sigmoid(x) (Ops::SiLU).
+    # x * sigmoid(x).
     #
     # @return [Tensor] of the same shape
-    def silu = Ops::SiLU.apply(self)
+    def silu = IR::Compositions.silu(eager, self)
 
     # log(1 + e^x), computed without overflow.
     #
     # @return [Tensor] of the same shape
-    def softplus = Ops::Softplus.apply(self)
+    def softplus = IR::Compositions.softplus(eager, self)
 
     # log(sigmoid(x)), computed without underflow.
     #
     # @return [Tensor] of the same shape
-    def log_sigmoid = Ops::LogSigmoid.apply(self)
+    def log_sigmoid = IR::Compositions.log_sigmoid(eager, self)
 
-    # x for x > 0, negative_slope * x otherwise (Ops::LeakyReLU).
+    # x for x > 0, negative_slope * x otherwise.
     #
     # @param negative_slope [Float]
     # @return [Tensor]
-    def leaky_relu(negative_slope: 0.01) = Ops::LeakyReLU.apply(self, negative_slope: negative_slope)
+    def leaky_relu(negative_slope: 0.01) = IR::Compositions.leaky_relu(eager, self, negative_slope: negative_slope)
 
-    # log(sum(exp(x))) over all elements or the given axes (same arguments
-    # as #sum), computed without overflow; see Ops::LogSumExp.
+    # max(0, x), elementwise.
     #
-    # @param axis [Integer, Array<Integer>, nil] the axes to reduce; all if nil
-    # @param keepdims [Boolean] keep the reduced axes, with size 1
     # @return [Tensor]
-    # @raise [ArgumentError] for an axis out of range or repeated
-    def logsumexp(axis: nil, keepdims: false)
-      Ops::LogSumExp.apply(self, axis: axis, keepdims: keepdims)
-    end
-
-    # Log-probabilities from logits along `axis`: x - logsumexp(x).
-    #
-    # @param axis [Integer] the classes' axis
-    # @return [Tensor] of the same shape
-    def log_softmax(axis: -1)
-      Ops::LogSoftmax.apply(self, axis: axis)
-    end
-
-    # Probabilities from logits along `axis`, summing to 1 there:
-    # exp(log_softmax(x)), so its gradient comes from those two ops.
-    #
-    # @param axis [Integer] the classes' axis
-    # @return [Tensor] of the same shape
-    def softmax(axis: -1)
-      log_softmax(axis: axis).exp
-    end
+    def relu = eager.relu(self)
 
     # Clips to [min, max] (either may be nil).
     #
@@ -473,7 +412,40 @@ module Maurograd
     # @param max [Numeric, nil]
     # @return [Tensor]
     # @raise [ArgumentError] without bounds, or with min > max
-    def clamp(min: nil, max: nil) = Ops::Clamp.apply(self, min: min, max: max)
+    def clamp(min: nil, max: nil) = IR::Compositions.clamp(eager, self, min: min, max: max)
+
+    # log(sum(exp(x))) over all elements or the given axes (same arguments
+    # as #sum), computed without overflow.
+    #
+    # @param axis [Integer, Array<Integer>, nil] the axes to reduce; all if nil
+    # @param keepdims [Boolean] keep the reduced axes, with size 1
+    # @return [Tensor]
+    # @raise [ArgumentError] for an axis out of range or repeated
+    def logsumexp(axis: nil, keepdims: false) = eager.logsumexp(self, axes: axis, keepdims: keepdims)
+
+    # Log-probabilities from logits along `axis`: x - logsumexp(x).
+    #
+    # @param axis [Integer] the classes' axis
+    # @return [Tensor] of the same shape
+    def log_softmax(axis: -1) = eager.log_softmax(self, axis: axis)
+
+    # Probabilities from logits along `axis`, summing to 1 there:
+    # exp(log_softmax(x)).
+    #
+    # @param axis [Integer] the classes' axis
+    # @return [Tensor] of the same shape
+    def softmax(axis: -1) = IR::Compositions.softmax(eager, self, axis: axis)
+
+    # The same values in another dtype (:f32, :f64 or :i32): operations
+    # never convert dtypes by themselves. Gradients flow back through the
+    # conversion to floating-point tensors.
+    #
+    #   x64 = x.cast(:f64)
+    #
+    # @param dtype [Symbol]
+    # @return [Tensor]
+    # @raise [ArgumentError] for an unknown dtype
+    def cast(dtype) = eager.cast(self, dtype: dtype)
 
     # The same data, cut off from the graph: a new leaf tensor that doesn't
     # require grad, so nothing is backpropagated through it. Use it to treat
@@ -486,66 +458,62 @@ module Maurograd
       Tensor.new(@data, backend: @backend)
     end
 
-    # log |det self| for a square matrix (see Ops::LogDet).
+    # log |det self| for a square matrix.
     #
     # @return [Tensor] a scalar
     # @raise [ArgumentError] if self isn't a square matrix
-    def logdet = Ops::LogDet.apply(self)
+    def logdet = eager.logdet(self)
 
-    # x with self x = b, for a square matrix self (see Ops::Solve).
+    # x with self x = b, for a square matrix self.
     #
     # @param b [Tensor, Array, native array] [n] or [n, k], for self [n, n]
     # @return [Tensor] x, of b's shape
     # @raise [ArgumentError] if self isn't square or b's shape doesn't match it
-    def solve(b)
-      b = Tensor.new(b, backend: @backend) unless b.is_a?(Tensor)
-      Ops::Solve.apply(self, b)
-    end
+    def solve(b) = eager.solve(self, operand(b))
 
-    # self W^T + b (Ops::Linear).
+    # self W^T + b.
     #
     # @param weight [Tensor, Array, native array] [Out, In], for self [N, In]
     # @param bias [Tensor, Array, native array, nil] [Out]
     # @return [Tensor] [N, Out]
+    # @raise [ArgumentError] if self's last dimension isn't In
     def linear(weight, bias = nil)
-      weight = Tensor.new(weight, backend: @backend) unless weight.is_a?(Tensor)
-      bias = Tensor.new(bias, backend: @backend) if bias && !bias.is_a?(Tensor)
-      Ops::Linear.apply(self, weight, bias)
+      IR::Compositions.linear(eager, self, operand(weight), bias && operand(bias))
     end
 
-    # [N, d1, ..., dk] -> [N, d1 * ... * dk] (Ops::Flatten).
+    # [N, d1, ..., dk] -> [N, d1 * ... * dk].
     #
     # @return [Tensor]
-    def flatten
-      Ops::Flatten.apply(self)
-    end
+    def flatten = IR::Compositions.flatten(eager, self)
 
     # Same elements in the same (row-major) order, in a new shape:
     # reshape(6, 4), reshape([6, 4]), or reshape(2, -1) to infer one
     # dimension. The element count must not change.
     #
-    # An autograd op (Ops::Reshape). It regroups elements and never moves
-    # them, so it is not a substitute for permute/transpose: [2, 3] ->
-    # [3, 2] by reshape is not the transposed matrix.
+    # It regroups elements and never moves them, so it is not a substitute
+    # for permute/transpose: [2, 3] -> [3, 2] by reshape is not the
+    # transposed matrix.
     #
     # @param shape [Array<Integer>] the dimensions, or one Array of them; one may be -1
     # @return [Tensor]
     # @raise [ArgumentError] if the shape can't hold the tensor's elements
     def reshape(*shape)
       shape = shape.first if shape.length == 1 && shape.first.is_a?(Array)
-      Ops::Reshape.apply(self, shape)
+      eager.reshape(self, shape: Tensor.resolve_shape(shape, size))
     end
 
-    # The elements in `range` along `axis` (Ops::Slice): x.slice(1, 0...4)
-    # is x[:, 0:4] in NumPy. Any Ruby Range works, including negative and
-    # endless ones: x.slice(-1, -2..) is the last two along the last axis.
+    # The elements in `range` along `axis`: x.slice(1, 0...4) is x[:, 0:4]
+    # in NumPy. Any Ruby Range works, including negative and endless ones:
+    # x.slice(-1, -2..) is the last two along the last axis.
     #
     # @param axis [Integer] negative axes count from the end
     # @param range [Range<Integer>]
     # @return [Tensor]
     # @raise [ArgumentError] for an axis out of range or a range that selects nothing
     def slice(axis, range)
-      Ops::Slice.apply(self, axis, range)
+      axis = IR::OpDef.normalize_axis(axis, ndim)
+      start, stop = Tensor.resolve_range(range, shape[axis])
+      eager.slice(self, axis: axis, start: start, stop: stop)
     end
 
     # Splits the tensor into `n` parts along `axis`, as consecutive slices
@@ -558,37 +526,15 @@ module Maurograd
     # @param axis [Integer] negative axes count from the end
     # @return [Array<Tensor>]
     # @raise [ArgumentError] for a non-positive n or an axis out of range
-    def chunk(n, axis: 0)
-      raise ArgumentError, "chunk needs a positive number of parts, got #{n.inspect}" unless n.is_a?(Integer) && n.positive?
-
-      axis = Ops::Sum.normalize_axes(axis, ndim).first
-      step = (shape[axis] + n - 1) / n
-      (0...shape[axis]).step(step).map { |start| slice(axis, start...(start + step)) }
-    end
-
-    # max(0, x), elementwise (Ops::ReLU).
-    #
-    # @return [Tensor]
-    def relu
-      Ops::ReLU.apply(self)
-    end
+    def chunk(n, axis: 0) = IR::Compositions.chunk(eager, self, n, axis: axis)
 
     # Nearest-neighbor upsampling of an NCHW tensor: each pixel becomes a
     # scale x scale block, [N, C, H, W] -> [N, C, H * scale, W * scale].
-    # Built from reshape and a broadcast multiplication, whose backward sums
-    # each block's gradients back into its pixel.
     #
     # @param scale [Integer] positive
     # @return [Tensor] [N, C, H * scale, W * scale]
     # @raise [ArgumentError] unless self is 4-dimensional and scale a positive Integer
-    def upsample2d(scale = 2)
-      raise ArgumentError, "upsample2d expects an NCHW tensor, got #{shape.inspect}" unless ndim == 4
-      raise ArgumentError, "scale must be a positive Integer, got #{scale.inspect}" unless scale.is_a?(Integer) && scale.positive?
-
-      n, c, h, w = shape
-      blocks = Tensor.new(@backend.ones([1, 1, 1, scale, 1, scale]), backend: @backend)
-      (reshape(n, c, h, 1, w, 1) * blocks).reshape(n, c, h * scale, w * scale)
-    end
+    def upsample2d(scale = 2) = IR::Compositions.upsample2d(eager, self, scale)
 
     # Max pooling of an NCHW tensor (Ops::MaxPool2D).
     #
@@ -620,51 +566,123 @@ module Maurograd
       self
     end
 
-    # Swap two axes of a tensor.
-    #
-    # This is the typical "transpose" used in neural nets:
-    # - For matrices (2D): swap rows and columns.
-    # - For NCHW images (4D): swap H and W (or other chosen axes) without permuting everything.
-    #
-    # Why not call Numo's transpose() directly with no args?
-    # -----------------------------------------------------
-    # Numo::NArray#transpose with no arguments reverses ALL axes.
-    # For a 4D tensor [N, C, H, W], that would become [W, H, C, N],
-    # which is almost never what we want in CNNs.
-    #
-    # Therefore this method swaps only two axes (default: the last two).
-    # It is an autograd op (Ops::Permute): gradients flow back through it.
+    # Swaps two axes (by default the last two: a matrix's transpose). For
+    # NCHW images, transpose(2, 3) swaps H and W. Unlike Numo's transpose,
+    # it never reverses all the axes.
     #
     # @param ax0 [Integer]
     # @param ax1 [Integer]
     # @return [Tensor]
-    def transpose(ax0 = -2, ax1 = -1)
-      axes = (0...ndim).to_a
-      axes[ax0], axes[ax1] = axes[ax1], axes[ax0]
-      Ops::Permute.apply(self, axes)
-    end
+    # @raise [ArgumentError] for an axis out of range
+    def transpose(ax0 = -2, ax1 = -1) = IR::Compositions.swapaxes(eager, self, ax0, ax1)
 
-    # Permute tensor axes arbitrarily.
-    #
-    # This is useful to change data layout conventions, e.g.:
-    # - NCHW -> NHWC: permute(0, 2, 3, 1)
-    # - NHWC -> NCHW: permute(0, 3, 1, 2)
-    #
-    # Notes:
-    # - It is an autograd op (Ops::Permute): gradients flow back through it.
-    # - Negative axes count from the end; the axes must be a permutation of
-    #   0...ndim, or it raises ArgumentError.
-    # - On the CPU backend the result may be a strided Numo view; the kernels
-    #   that need contiguous memory copy it themselves.
+    # Permutes the axes arbitrarily, e.g. NCHW -> NHWC: permute(0, 2, 3, 1).
+    # Negative axes count from the end. On the CPU backend the result may
+    # be a strided Numo view; the kernels that need contiguous memory copy
+    # it themselves.
     #
     # @param axes [Array<Integer>] a permutation of 0...ndim
     # @return [Tensor]
     # @raise [ArgumentError] if the axes aren't a permutation
-    def permute(*axes)
-      Ops::Permute.apply(self, axes)
+    def permute(*axes) = eager.transpose(self, perm: Tensor.normalize_perm(axes, ndim))
+
+    # Resolves a requested `shape` for a tensor of `size` elements: checks
+    # the dimensions and replaces a -1 with the size it must have.
+    #
+    # @param shape [Array<Integer>] non-negative dimensions, and at most one -1
+    # @param size [Integer] the number of elements
+    # @return [Array<Integer>] the concrete shape
+    # @raise [ArgumentError] for invalid dimensions or a shape that doesn't hold size elements
+    # @private
+    def self.resolve_shape(shape, size)
+      unless shape.all? { |d| d.is_a?(Integer) && (d >= 0 || d == -1) }
+        raise ArgumentError, "reshape dimensions must be non-negative Integers or a single -1, got #{shape.inspect}"
+      end
+
+      inferred = shape.count(-1)
+      raise ArgumentError, "reshape can infer only one dimension, got #{shape.inspect}" if inferred > 1
+
+      known = shape.reject { |d| d == -1 }.reduce(1, :*)
+      if inferred == 1
+        raise ArgumentError, "cannot reshape #{size} elements into #{shape.inspect}" if known.zero? || size % known != 0
+
+        return shape.map { |d| (d == -1) ? size / known : d }
+      end
+      raise ArgumentError, "cannot reshape #{size} elements into #{shape.inspect}" unless known == size
+
+      shape
+    end
+
+    # Turns `range` (any Ruby Range of Integers: 1...3, 2.., ..-1, -2..)
+    # into [start, stop] with 0 <= start < stop <= size, stop excluded, as
+    # Array#[] reads ranges.
+    #
+    # @param range [Range<Integer>]
+    # @param size [Integer] the size of the axis
+    # @return [Array<Integer>] [start, stop]
+    # @raise [ArgumentError] for a range of non-Integers, or one that selects nothing
+    # @private
+    def self.resolve_range(range, size)
+      raise ArgumentError, "slice needs a Range, got #{range.inspect}" unless range.is_a?(Range)
+
+      first = range.begin || 0
+      last = range.end
+      integers = first.is_a?(Integer) && (last.nil? || last.is_a?(Integer))
+      raise ArgumentError, "slice ranges must be of Integers, got #{range.inspect}" unless integers
+
+      start = first.negative? ? first + size : first
+      stop = if last.nil? then size
+      elsif last.negative? then last + size + (range.exclude_end? ? 0 : 1)
+      else last + (range.exclude_end? ? 0 : 1)
+      end
+      stop = stop.clamp(0, size)
+      raise ArgumentError, "range #{range.inspect} selects nothing from an axis of size #{size}" if start.negative? || start >= stop
+
+      [start, stop]
+    end
+
+    # Normalizes the axes of a permutation (negative axes count from the
+    # end) and checks that they are one, of 0...ndim.
+    #
+    # @param axes [Array<Integer>]
+    # @param ndim [Integer]
+    # @return [Array<Integer>]
+    # @raise [ArgumentError] if axes isn't a permutation of 0...ndim
+    # @private
+    def self.normalize_perm(axes, ndim)
+      unless axes.length == ndim
+        raise ArgumentError, "permute needs #{ndim} axes for a #{ndim}-dimensional tensor, got #{axes.inspect}"
+      end
+
+      normalized = axes.map do |a|
+        raise ArgumentError, "axes must be Integers, got #{axes.inspect}" unless a.is_a?(Integer)
+
+        a.negative? ? a + ndim : a
+      end
+      raise ArgumentError, "axes #{axes.inspect} are not a permutation of 0...#{ndim}" unless normalized.sort == (0...ndim).to_a
+
+      normalized
     end
 
     private
+
+    # The eager emitter of this tensor's backend.
+    def eager = Eager.emitter(@backend)
+
+    # `other` as a Tensor on this backend, for an operation with self:
+    # Ruby numbers become constants, and Arrays tensors, of self's dtype;
+    # Tensors and native arrays are kept as they are.
+    def operand(other)
+      case other
+      when Tensor then other
+      when Numeric then eager.constant(value: other, dtype: dtype)
+      when Array
+        data = @backend.from(other)
+        data = @backend.ir_kernels.cast(data, dtype) unless @backend.ir_dtype(data) == dtype
+        Tensor.wrap(data, @backend)
+      else Tensor.new(other, backend: @backend)
+      end
+    end
 
     # Sets up a Tensor made by Tensor.wrap.
     def init_wrapped(data, backend, type, creator)
@@ -690,5 +708,29 @@ module Maurograd
       dtype = self.dtype
       (dtype && @backend.ir_dtype(gradient) != dtype) ? @backend.ir_kernels.cast(gradient, dtype) : gradient
     end
+  end
+end
+
+module Maurograd
+  # x with a x = b: Maurograd.solve(a, b), the same as a.solve(b).
+  #
+  # @param a [Tensor] [n, n], invertible
+  # @param b [Tensor] [n] or [n, k]
+  # @return [Tensor] x, of b's shape
+  # @raise [ArgumentError] if a isn't square or b's shape doesn't match it
+  def self.solve(a, b) = a.solve(b)
+
+  # Joins tensors along an existing axis:
+  #
+  #   h = Maurograd.concat([decoder_features, skip], axis: 1)
+  #
+  # @param tensors [Array<Tensor>] of the same shape except along axis
+  # @param axis [Integer] negative axes count from the end
+  # @return [Tensor] with the sum of their sizes along axis
+  # @raise [ArgumentError] for an empty list, non-Tensors, or mismatched shapes
+  def self.concat(tensors, axis: 0)
+    raise ArgumentError, "concat needs a non-empty Array of Tensors" unless tensors.is_a?(Array) && !tensors.empty? && tensors.all?(Tensor)
+
+    Eager.emitter(tensors.first.backend).concat(*tensors, axis: axis)
   end
 end

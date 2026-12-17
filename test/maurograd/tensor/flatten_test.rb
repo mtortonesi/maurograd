@@ -1,15 +1,13 @@
-require "maurograd/tensor"
-require "maurograd/ops/flatten"
-require "maurograd/ops/sum"
+require "maurograd"
 
-describe Maurograd::Ops::Flatten do
+describe "Tensor#flatten" do
   it "flattens [N, ...] to [N, D] and backprop reshapes gradients correctly" do
     x = Maurograd::Tensor.new(Numo::SFloat.new(2, 3, 4).seq, requires_grad: true)
 
-    y = Maurograd::Ops::Flatten.apply(x)
+    y = x.flatten
     expect(y.shape).to be == [2, 12]
 
-    loss = Maurograd::Ops::Sum.apply(y)
+    loss = y.sum
     loss.backward
 
     expect(x.grad.shape).to be == [2, 3, 4]

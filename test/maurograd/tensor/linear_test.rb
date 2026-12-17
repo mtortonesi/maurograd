@@ -1,7 +1,6 @@
-require "maurograd/tensor"
-require "maurograd/ops/linear"
+require "maurograd"
 
-describe Maurograd::Ops::Linear do
+describe "Tensor#linear" do
   it "computes Y = X @ W^T + b with correct shape and values" do
     # X: [2,3]
     x = Maurograd::Tensor.new(Numo::SFloat[[1, 2, 3],
@@ -16,7 +15,7 @@ describe Maurograd::Ops::Linear do
     # b: [4]
     b = Maurograd::Tensor.new(Numo::SFloat[0.5, 1.0, -1.0, 0.0], requires_grad: false)
 
-    y = Maurograd::Ops::Linear.apply(x, w, b)
+    y = x.linear(w, b)
 
     expect(y.shape).to be == [2, 4]
 

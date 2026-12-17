@@ -59,7 +59,7 @@ module Maurograd
         @ctx = nil
       end
 
-      # (see Maurograd::Ops::Add#forward)
+      # (see Maurograd::Ops: the old op protocol)
       def forward
         # NOTE ON PADDING FOR MAXPOOL:
         # ----------------------------
@@ -87,7 +87,7 @@ module Maurograd
         out
       end
 
-      # (see Maurograd::Ops::Add#backward)
+      # (see Maurograd::Ops: the old op protocol)
       def backward(grad_output)
         Maurograd::Utils.assert_finite!(grad_output, where: "MaxPool2D backward: grad_output")
 

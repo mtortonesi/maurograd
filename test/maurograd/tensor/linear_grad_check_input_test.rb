@@ -1,7 +1,4 @@
-require "maurograd/tensor"
-require "maurograd/ops/linear"
-require "maurograd/ops/power"
-require "maurograd/ops/sum"
+require "maurograd"
 
 describe "Linear grad-check (input element)" do
   it "matches numerical gradient for one input element" do
@@ -12,8 +9,8 @@ describe "Linear grad-check (input element)" do
     w = Maurograd::Tensor.new(Numo::SFloat.new(4, 3).rand, requires_grad: true)
     b = Maurograd::Tensor.new(Numo::SFloat.new(4).rand, requires_grad: true)
 
-    y = Maurograd::Ops::Linear.apply(x, w, b)
-    loss = Maurograd::Ops::Sum.apply(Maurograd::Ops::Power.apply(y, 2)) # sum(y^2)
+    y = x.linear(w, b)
+    loss = (y**2).sum # sum(y^2)
     loss.backward
 
     i = 0
@@ -23,12 +20,12 @@ describe "Linear grad-check (input element)" do
     orig = x.data[i, j]
 
     x.data[i, j] = orig + h
-    y1 = Maurograd::Ops::Linear.apply(x, w, b)
-    l1 = Maurograd::Ops::Sum.apply(Maurograd::Ops::Power.apply(y1, 2)).data
+    y1 = x.linear(w, b)
+    l1 = (y1**2).sum.data
 
     x.data[i, j] = orig - h
-    y2 = Maurograd::Ops::Linear.apply(x, w, b)
-    l2 = Maurograd::Ops::Sum.apply(Maurograd::Ops::Power.apply(y2, 2)).data
+    y2 = x.linear(w, b)
+    l2 = (y2**2).sum.data
 
     x.data[i, j] = orig
 

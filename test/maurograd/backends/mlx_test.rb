@@ -124,7 +124,7 @@ describe "MLX backend" do
 
   it "matches CPU on Linear" do
     Maurograd.seed!(2)
-    cpu, mlx = on_both(randn(8, 5), randn(3, 5), randn(3)) { |x, w, b| Maurograd::Ops::Linear.apply(x, w, b) }
+    cpu, mlx = on_both(randn(8, 5), randn(3, 5), randn(3)) { |x, w, b| x.linear(w, b) }
     expect_match(cpu, mlx)
   end
 
@@ -186,7 +186,7 @@ describe "MLX backend" do
 
   it "matches CPU on ReLU" do
     Maurograd.seed!(5)
-    cpu, mlx = on_both(randn(4, 6)) { |x| Maurograd::Ops::ReLU.apply(x) }
+    cpu, mlx = on_both(randn(4, 6)) { |x| x.relu }
     expect_match(cpu, mlx)
   end
 

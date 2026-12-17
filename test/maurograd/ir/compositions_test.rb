@@ -94,6 +94,37 @@ describe Maurograd::IR::Compositions do
     end
   end
 
+  # At the kinks of the functions they are built from (max, |x|), the
+  # compositions still have the right gradients: those of the smooth
+  # functions, and PyTorch's at clamp's bounds.
+  with "gradients at kinks" do
+    def eager_grad(values)
+      x = Maurograd::Tensor.new(Numo::DFloat.cast(values), requires_grad: true)
+      yield(x).sum.backward
+      x.grad.to_a
+    end
+
+    it "is sigmoid(x) for softplus, and sigmoid(-x) for log_sigmoid, at 0" do
+      expect(eager_grad([0.0, 0.0]) { |x| x.softplus }).to be == [0.5, 0.5]
+      expect(eager_grad([0.0]) { |x| x.log_sigmoid }).to be == [0.5]
+    end
+
+    it "is sigmoid(z) - y for bce_with_logits at z = 0" do
+      t = Maurograd::Tensor.new(Numo::DFloat[1.0, 0.0])
+      e = Maurograd::Eager.emitter(:cpu)
+      expect(eager_grad([0.0, 0.0]) { |z| c.bce_with_logits(e, z, t, reduction: :sum) }).to be == [-0.5, 0.5]
+    end
+
+    it "passes clamp's gradient at the bounds themselves" do
+      expect(eager_grad([-1.0, 1.0, 2.0]) { |x| x.clamp(min: -1, max: 1) }).to be == [1.0, 1.0, 0.0]
+      expect(eager_grad([0.0]) { |x| x.clamp(min: 0) }).to be == [1.0]
+    end
+
+    it "is 0 for relu at 0" do
+      expect(eager_grad([0.0]) { |x| x.relu }).to be == [0.0]
+    end
+  end
+
   it "gives batchnorm2d's running statistics from a batch, as the eager layer" do
     x = ir_input([4, 3, 2, 2], :normal, :f32, 1)
     stats = bn_stats.new(Numo::SFloat.zeros(3), Numo::SFloat.zeros(3))

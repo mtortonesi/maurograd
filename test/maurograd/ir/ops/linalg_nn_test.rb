@@ -9,6 +9,8 @@ describe "IR linear algebra ops" do
     expect(infer(:matmul, [ir.f32(3, 4), ir.f32(4, 5)])).to be == [ir.f32(3, 5)]
     expect_rejected("matmul: expects [m, k] and [k, n] matrices, got f32[3,4] and f32[5,4]", :matmul, [ir.f32(3, 4), ir.f32(5, 4)])
     expect_rejected("matmul: expects [m, k] and [k, n] matrices, got f32[2,3,4] and f32[4,5]", :matmul, [ir.f32(2, 3, 4), ir.f32(4, 5)])
+    expect(infer(:matmul, [ir.f32(4, 3), ir.f32(5, 4)], transpose_a: true, transpose_b: true)).to be == [ir.f32(3, 5)]
+    expect_rejected("matmul: expects [m, k] and [n, k] matrices, got f32[3,4] and f32[4,5]", :matmul, [ir.f32(3, 4), ir.f32(4, 5)], transpose_b: true)
     expect_rejected("matmul: operand dtypes differ: f32[3,4], f64[4,5]", :matmul, [ir.f32(3, 4), ir.f64(4, 5)])
     expect_rejected("matmul: expects floating-point operands, got i32[3,4]", :matmul, [ir.i32(3, 4), ir.i32(4, 5)])
   end

@@ -51,7 +51,7 @@ module Maurograd
         @reduction = reduction
       end
 
-      # (see Maurograd::Ops::Add#forward)
+      # (see Maurograd::Ops: the old op protocol)
       def forward
         logits, target = @inputs
         unless logits.shape == target.shape
@@ -72,7 +72,7 @@ module Maurograd
         out
       end
 
-      # (see Maurograd::Ops::Add#backward)
+      # (see Maurograd::Ops: the old op protocol)
       def backward(grad_output)
         logits, target = @inputs
         bk = @backend

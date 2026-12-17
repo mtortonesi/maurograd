@@ -1,6 +1,6 @@
 require "maurograd"
 
-describe Maurograd::Ops::Reshape do
+describe "Tensor#reshape" do
   # loss = sum(y * w) for a fixed random w, so dL/dy = w. (With a plain sum,
   # dL/dy would be all ones and couldn't reveal a wrongly ordered gradient.)
   def weighted_loss(y, w)
@@ -42,7 +42,7 @@ describe Maurograd::Ops::Reshape do
 
     weighted_loss(y, w).backward
 
-    expect(y.creator).to be_a(Maurograd::Ops::Reshape)
+    expect(y.creator.op.name).to be == :reshape
     expect(x.grad.shape).to be == [2, 3, 4]
     expect(x.grad).to be == w.reshape(2, 3, 4)
   end
@@ -67,8 +67,8 @@ describe Maurograd::Ops::Reshape do
     w2 = Maurograd::Tensor.new(Numo::SFloat.new(2, 3).rand_norm)
     loss_of = lambda do |x_tensor|
       # [2, 6] -> Linear [2, 6] -> reshape [4, 3] -> Linear [4, 2], squared
-      h = Maurograd::Ops::Linear.apply(x_tensor, w1).reshape(4, 3)
-      out = Maurograd::Ops::Linear.apply(h, w2)
+      h = x_tensor.linear(w1).reshape(4, 3)
+      out = h.linear(w2)
       (out * out).sum
     end
 

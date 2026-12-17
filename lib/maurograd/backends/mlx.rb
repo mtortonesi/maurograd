@@ -673,7 +673,9 @@ module Maurograd
         # --- Linear algebra -----------------------------------------------------
 
         # (see CPU::Kernels.matmul)
-        def matmul(a, b) = Lib.matmul(a, b)
+        def matmul(a, b, transpose_a, transpose_b)
+          Lib.matmul(transpose_a ? Lib.transpose(a, [1, 0]) : a, transpose_b ? Lib.transpose(b, [1, 0]) : b)
+        end
 
         # (see CPU::Kernels.solve)
         def solve(a, b) = MLX.solve(a, b)

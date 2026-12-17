@@ -241,7 +241,7 @@ module Maurograd
       def self.bce: (emitter b, value pred, value target, ?eps: Numeric) -> value
       def self.bce_with_logits: (emitter b, value logits, value target, ?reduction: Symbol) -> value
       def self.cross_entropy_with_logits: (emitter b, value logits, value target) -> value
-      def self.log1p_exp_neg_abs: (emitter b, value x) -> value
+      def self.log1p_exp_neg: (emitter b, value abs) -> value
       def self.same_shape!: (String loss, String what, value x, value target) -> void
     end
   end

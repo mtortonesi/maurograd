@@ -1,4 +1,4 @@
-require_relative "../ops/elementwise"
+require_relative "../tensor"
 require_relative "module"
 
 module Maurograd
