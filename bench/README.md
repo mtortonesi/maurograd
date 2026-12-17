@@ -88,7 +88,7 @@ to compare against while its internals change. Its workloads are in
 | `mlp` | one training step of a 784-256-256-10 MLP with Adam, batch 128 |
 | `lenet` | one training step of LeNet-5 (as in `examples/mnist.rb`) with SGD, batch 128 |
 | `toy2d` | one training step of maurograd-dgm's flow matching on 2D toy data (TimeMLP 64x3, batch 256, Adam): small tensors, where per-op overhead dominates |
-| `toy2d_sample` | sampling 256 points from that model, 20 Euler steps, without gradients |
+| `toy2d_sample` | sampling 256 points from that model, 20 Heun steps (40 network evaluations), without gradients |
 | `unet` | one DDPM training step of maurograd-dgm's UNet 32/64/128, batch 128 of 28x28 |
 
 `toy2d`, `toy2d_sample` and `unet` need a maurograd-dgm checkout (`DGM=`,

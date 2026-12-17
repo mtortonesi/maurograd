@@ -14,9 +14,12 @@ module Maurograd
       attr_accessor attrs: Hash[Symbol, untyped]
       attr_accessor positional: Array[untyped]
       attr_accessor result_types: Array[IR::Type]
+      attr_accessor kernel: Method | false
 
-      def self.new: (Hash[Symbol, untyped] attrs, Array[untyped] positional, Array[IR::Type] result_types) -> Signature
+      def self.new: (Hash[Symbol, untyped] attrs, Array[untyped] positional, Array[IR::Type] result_types, Method | false kernel) -> Signature
     end
+
+    NO_ATTRS: Object
 
     class Emitter
       attr_reader backend: untyped
@@ -30,6 +33,7 @@ module Maurograd
       @saving_methods: Hash[IR::OpDef, Method | false]
       @using_methods: Hash[IR::OpDef, Method | false]
       @saved: untyped
+      @default_registry: bool
 
       def initialize: (untyped backend, ?registry: IR::Registry) -> void
       def emit: (Symbol | IR::OpDef op, *Tensor operands, **untyped attrs) -> (Tensor | Array[Tensor])
@@ -43,6 +47,7 @@ module Maurograd
 
       def check_operand: (IR::OpDef op, untyped tensor) -> void
       def signature: (IR::OpDef op, Array[Tensor] operands, Hash[Symbol, untyped] attrs) -> Signature
+      def new_signature: (IR::OpDef op, Array[Tensor] operands, Hash[Symbol, untyped] attrs) -> Signature
       def run_kernel: (IR::OpDef op, Array[Tensor] operands, Signature sig) -> untyped
       def run_saving_kernel: (IR::OpDef op, Array[Tensor] operands, Signature sig) -> [untyped, untyped]?
       def kernel_method: (Hash[IR::OpDef, Method | false] cache, IR::OpDef op, String suffix) -> (Method | false)

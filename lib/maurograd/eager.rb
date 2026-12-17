@@ -35,8 +35,12 @@ module Maurograd
 
     # What a call signature (op, operand types, attributes) determines:
     # the normalized attributes, the kernel's positional attribute
-    # arguments, the (interned) result types.
-    Signature = Struct.new(:attrs, :positional, :result_types)
+    # arguments, the (interned) result types, and the kernel (a Method of
+    # the kernel table, or false if it has none).
+    Signature = Struct.new(:attrs, :positional, :result_types, :kernel)
+
+    # The signature cache's key for a call without attributes.
+    NO_ATTRS = Object.new.freeze
 
     class << self
       # The emitter for a backend (one per backend, kept).
@@ -88,6 +92,7 @@ module Maurograd
         @backend = backend
         @kernels = backend.ir_kernels
         @registry = registry
+        @default_registry = registry.equal?(IR.registry)
         @constants = {}
         @signatures = {}.compare_by_identity
         @signature_count = 0
@@ -109,7 +114,12 @@ module Maurograd
       #   nor its decomposition
       def emit(op, *operands, **attrs)
         op = registry.fetch(op) if op.is_a?(Symbol)
-        operands.each { |t| check_operand(op, t) unless t.is_a?(Tensor) && t.backend.equal?(@backend) }
+        i = 0
+        while i < operands.size
+          t = operands[i]
+          check_operand(op, t) unless t.is_a?(Tensor) && t.backend.equal?(@backend)
+          i += 1
+        end
         sig = signature(op, operands, attrs)
         types = sig.result_types
 
@@ -128,14 +138,14 @@ module Maurograd
         end
         if types.size == 1
           check_result(op, output, types.first) if Eager.check?
-          result = Tensor.wrap(output, @backend, types.first, node)
+          result = Tensor.wrap(output, @backend, types.first, node, self)
           node.outputs = [result] if node&.keeps_outputs?
           return result
         end
 
         results = output.each_with_index.map do |array, i|
           check_result(op, array, types[i]) if Eager.check?
-          Tensor.wrap(array, @backend, types[i], node)
+          Tensor.wrap(array, @backend, types[i], node, self)
         end
         node.outputs = results if node
         results
@@ -182,9 +192,11 @@ module Maurograd
       def with_registry(registry)
         saved = @registry
         @registry = registry
+        @default_registry = registry.equal?(IR.registry)
         yield
       ensure
         @registry = saved
+        @default_registry = saved.equal?(IR.registry)
       end
 
       # Ops by name: e.add(x, y), e.reduce_sum(x, axes: 1). The ops of
@@ -206,7 +218,7 @@ module Maurograd
         next if method_defined?(name)
 
         define_method(name) do |*operands, **attrs|
-          emit(@registry.equal?(IR.registry) ? op : @registry.fetch(name), *operands, **attrs)
+          emit(@default_registry ? op : @registry.fetch(name), *operands, **attrs)
         end
       end
 
@@ -215,7 +227,14 @@ module Maurograd
       # Whether a call records a node: a differentiable op, an operand
       # that requires grad, recording on.
       def recording?(op, operands)
-        operands.any?(&:requires_grad) && op.differentiable? && Maurograd.grad_enabled?
+        return false unless op.differentiable?
+
+        i = 0
+        while i < operands.size
+          return Maurograd.grad_enabled? if operands[i].requires_grad
+          i += 1
+        end
+        false
       end
 
       def check_operand(op, tensor)
@@ -232,19 +251,34 @@ module Maurograd
       # what the op rejects; nothing is kept then).
       def signature(op, operands, attrs)
         node = (@signatures[op] ||= {}.compare_by_identity)
-        operands.each { |t| node = (node[t.type] ||= {}.compare_by_identity) }
-        by_attrs = (node[:attrs] ||= {})
-        by_attrs[attrs] || begin
-          types = operands.map(&:type)
-          normalized = op.normalize_attrs(types, attrs)
-          result_types = op.infer(types, normalized).map(&:interned)
-          positional = op.attributes.keys.map { |key| normalized.fetch(key) }
-          if (@signature_count += 1) > SIGNATURE_CACHE_SIZE
-            @signatures.clear
-            @signature_count = 0
-          end
-          by_attrs[attrs.dup.freeze] = Signature.new(normalized, positional, result_types).freeze
+        i = 0
+        while i < operands.size
+          type = operands[i].type
+          node = (node[type] ||= {}.compare_by_identity)
+          i += 1
         end
+        # Most calls have no attributes: their signature is kept under
+        # NO_ATTRS, which spares hashing an (empty) Hash.
+        if attrs.empty?
+          node[NO_ATTRS] || (node[NO_ATTRS] = new_signature(op, operands, attrs))
+        else
+          by_attrs = (node[:attrs] ||= {})
+          by_attrs[attrs] || (by_attrs[attrs.dup.freeze] = new_signature(op, operands, attrs))
+        end
+      end
+
+      # A cache miss of #signature: the attributes normalized, the result
+      # types inferred (raising what the op rejects), the kernel looked up.
+      def new_signature(op, operands, attrs)
+        types = operands.map(&:type)
+        normalized = op.normalize_attrs(types, attrs)
+        result_types = op.infer(types, normalized).map(&:interned)
+        positional = op.attributes.keys.map { |key| normalized.fetch(key) }
+        if (@signature_count += 1) > SIGNATURE_CACHE_SIZE
+          @signatures.clear
+          @signature_count = 0
+        end
+        Signature.new(normalized, positional, result_types, kernel_method(@kernel_methods, op, "")).freeze
       end
 
       # The kernel's result (an Array of them for a multi-result op), or
@@ -259,11 +293,17 @@ module Maurograd
           return output unless output.nil?
         end
 
-        kernel = kernel_method(@kernel_methods, op, "")
+        kernel = sig.kernel
         if kernel
           begin
-            arrays = operands.map(&:data)
-            return op.variadic? ? kernel.call(arrays, *sig.positional) : kernel.call(*arrays, *sig.positional)
+            return kernel.call(operands.map(&:data), *sig.positional) if op.variadic?
+
+            # The usual arities without an intermediate Array.
+            case operands.size
+            when 1 then return kernel.call(operands[0].data, *sig.positional)
+            when 2 then return kernel.call(operands[0].data, operands[1].data, *sig.positional)
+            end
+            return kernel.call(*operands.map(&:data), *sig.positional)
           rescue NotImplementedError
             raise unless op.decompose_rule
           end

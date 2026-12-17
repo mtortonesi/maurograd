@@ -102,6 +102,19 @@ describe Maurograd::Eager do
       expect { e.add(x, y) }.to raise_exception(ArgumentError, message: be(:start_with?, "tensors on different backends (cpu and mlx)"))
     end
 
+    it "takes its ops from the registry of with_registry, and only within it" do
+      toy = Maurograd::IR::Registry.new.tap do |r|
+        Maurograd::IR.registry.each { |op| r.register(op) unless op.name == :neg }
+        r.define(:neg) do
+          operands :x
+          infer { |_x| raise ArgumentError, "the toy neg" }
+        end
+      end
+      expect { e.with_registry(toy) { e.neg(x) } }.to raise_exception(ArgumentError, message: be == "neg: the toy neg")
+      expect(e.neg(x).data).to be == Numo::SFloat[-1, -2]
+      expect { Maurograd::Eager::Emitter.new(e.backend, registry: toy).neg(x) }.to raise_exception(ArgumentError, message: be == "neg: the toy neg")
+    end
+
     it "keeps no signature for a call that fails, and none tied to the caller's Hash" do
       expect { e.reduce_sum(x, axes: 3) }.to raise_exception(ArgumentError)
       expect { e.reduce_sum(x, axes: 3) }.to raise_exception(ArgumentError)

@@ -265,7 +265,7 @@ module Maurograd
 
     def initialize: (tensor_data data, ?requires_grad: bool, ?backend: backend_spec?) -> void
     def self.to_native: (tensor_data x, Backends::_Backend backend) -> Backends::_NativeArray
-    def self.wrap: (Backends::_NativeArray data, Backends::_Backend | Module backend, ?IR::Type? type, ?Autograd::Node? creator) -> Tensor
+    def self.wrap: (Backends::_NativeArray data, Backends::_Backend | Module backend, ?IR::Type? type, ?Autograd::Node? creator, ?Eager::Emitter? emitter) -> Tensor
     def data=: (Backends::_NativeArray value) -> Backends::_NativeArray
     def dtype: () -> Symbol?
     def type: () -> IR::Type
@@ -277,7 +277,7 @@ module Maurograd
     private def eager: () -> Eager::Emitter
     private def operand: (tensor_data other) -> Tensor
 
-    private def init_wrapped: (Backends::_NativeArray data, Backends::_Backend | Module backend, IR::Type? type, Autograd::Node? creator) -> void
+    private def init_wrapped: (Backends::_NativeArray data, Backends::_Backend | Module backend, IR::Type? type, Autograd::Node? creator, Eager::Emitter? emitter) -> void
     private def initial_gradient: ((Backends::_NativeArray | Numo::NArray | Tensor)? gradient) -> Backends::_NativeArray
 
     def device: () -> Symbol

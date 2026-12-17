@@ -261,6 +261,15 @@ describe "MLX backend" do
     expect((y[y.ne(0)] - 1.0 / 0.7).abs.max).to be < 1e-5
   end
 
+  it "runs a tensor's operations on its new backend after Tensor#to" do
+    x = Maurograd::Tensor.new(Numo::SFloat[1, 2])
+    expect((x + x).backend).to be(:equal?, Maurograd::Backends::CPU)
+    x.to(:mlx)
+    y = x + x
+    expect(y.backend).to be(:equal?, Maurograd::Backends.fetch(:mlx))
+    expect(y.to_numo).to be == Numo::SFloat[2, 4]
+  end
+
   it "moves a custom Module, nested BatchNorm2D statistics included, with to(:mlx)" do
     Maurograd.seed!(18)
     x = randn(4, 3, 6, 6)

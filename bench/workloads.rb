@@ -10,14 +10,15 @@
 # Data is synthetic (seeded random tensors), so nothing needs downloading.
 module BenchWorkloads
   # name => [description, needs maurograd-dgm, warmup steps, timed steps]
-  # (the step counts are defaults for one run, on the CPU)
+  # (the step counts are defaults for one run, on the CPU; enough steps for
+  # the process's warm-up, the heap's growth above all, not to dominate)
   CATALOG = {
     "ops" => ["a chain of 301 tiny elementwise ops (8x8), forward and backward: per-op overhead", false, 5, 30],
     "ops_fwd" => ["the same chain, forward only", false, 5, 30],
     "mlp" => ["MLP 784-256-256-10, batch 128, Adam, cross-entropy: one training step", false, 5, 30],
     "lenet" => ["LeNet-5, batch 128 of 28x28, SGD, cross-entropy: one training step", false, 3, 15],
     "toy2d" => ["flow matching on 2D toy data: TimeMLP 64x3, batch 256, Adam: one training step", true, 5, 30],
-    "toy2d_sample" => ["sampling 256 points from that model, 20 Euler steps, no grad", true, 2, 10],
+    "toy2d_sample" => ["sampling 256 points from that model, 20 Heun steps, no grad", true, 3, 30],
     "unet" => ["DDPM UNet 32/64/128, batch 128 of 28x28, Adam: one training step", true, 1, 3]
   }.freeze
 

@@ -60,6 +60,9 @@ module Maurograd
       # If false, backward() becomes a no-op and gradients are not stored.
       @requires_grad = requires_grad
 
+      # This backend's eager emitter, looked up on first use (see #eager).
+      @eager = nil
+
       # Pointer to the Op that produced this tensor.
       # This is how we traverse the computation graph during backprop.
       # Note: leaf tensors (parameters) have creator=nil
@@ -83,11 +86,12 @@ module Maurograd
     # @param type [IR::Type, nil] the array's type, if known
     # @param creator [Autograd::Node, nil] what computed it: then the
     #   tensor requires grad; a leaf not requiring grad if nil
+    # @param emitter [Eager::Emitter, nil] the backend's emitter, if at hand
     # @return [Tensor]
     # @private
-    def self.wrap(data, backend, type = nil, creator = nil)
+    def self.wrap(data, backend, type = nil, creator = nil, emitter = nil)
       tensor = allocate
-      tensor.__send__(:init_wrapped, data, backend, type, creator)
+      tensor.__send__(:init_wrapped, data, backend, type, creator, emitter)
       tensor
     end
 
@@ -564,6 +568,7 @@ module Maurograd
       return self if target.equal?(@backend)
 
       @type = nil
+      @eager = nil
       @data = target.from(@backend.to_numo(@data))
       @grad = target.from(@backend.to_numo(@grad)) if @grad
       @backend = target
@@ -671,7 +676,7 @@ module Maurograd
     private
 
     # The eager emitter of this tensor's backend.
-    def eager = Eager.emitter(@backend)
+    def eager = @eager ||= Eager.emitter(@backend)
 
     # `other` as a Tensor on this backend, for an operation with self:
     # Ruby numbers become constants, and Arrays tensors, of self's dtype;
@@ -689,7 +694,8 @@ module Maurograd
     end
 
     # Sets up a Tensor made by Tensor.wrap.
-    def init_wrapped(data, backend, type, creator)
+    def init_wrapped(data, backend, type, creator, emitter)
+      @eager = emitter
       @backend = backend
       @data = data
       @type = type
