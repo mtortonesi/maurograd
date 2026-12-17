@@ -12,6 +12,11 @@ module Maurograd
     # Plain data, as attribute values.
     type attribute = Integer | Float | bool | nil | Symbol | String | Array[attribute]
 
+    # What rules, decompositions and compositions emit ops on and get
+    # values from: the IR builder (recording) or the eager emitter (running).
+    type emitter = Builder | Eager::Emitter
+    type value = Value | Tensor
+
     # What an Operation's op must provide; the registry's op definitions do.
     interface _Op
       def name: () -> Symbol
@@ -30,22 +35,22 @@ module Maurograd
     def self.registry: () -> Registry
     def self.square!: (Type type) -> Type
     def self.decompose: (Function function) ?{ (OpDef op) -> bool } -> Function
-    def self.decompose_with: (Builder builder, OpDef op, Array[Value] operands, Hash[Symbol, attribute] attrs) -> (Value | Array[Value])
-    def self.scalar: (Builder b, Numeric value, Value like) -> Value
+    def self.decompose_with: (emitter builder, OpDef op, Array[value] operands, Hash[Symbol, attribute] attrs) -> (value | Array[value])
+    def self.scalar: (emitter b, Numeric value, value like) -> value
     def self.vjp: (Function function) -> Function
-    def self.vjp_with: (Builder b, OpDef op, Value | Array[Value] g, Array[Value] operands, Array[Value] results, Hash[Symbol, attribute] attrs) -> Array[Value?]
-    def self.sum_to: (Builder b, Value g, Array[Integer] shape) -> Value
-    def self.sign: (Builder b, Value x) -> Value
-    def self.zeros: (Builder b, Type type) -> Value
-    def self.keep_reduced: (Builder b, Value v, Value x, Array[Integer]? axes) -> Value
-    def self.t: (Builder b, Value m) -> Value
-    def self.conv2d_input_grad: (Builder b, Value g, Value w, Array[Integer] x_shape, Integer stride, Integer padding) -> Value
-    def self.mean: (Builder b, Value x, Array[Integer] axes) -> Value
-    def self.standardize: (Builder b, Value x, Array[Integer] axes, Numeric eps) -> [Value, Value]
-    def self.standardized_grad: (Builder b, Value dx_hat, Value x_hat, Value inv_std, Array[Integer] axes) -> Value
-    def self.per_channel: (Builder b, Value v, Integer rank) -> Value
-    def self.scale_shift: (Builder b, Value x_hat, Value gamma, Value beta) -> Value
-    def self.by_group: (Builder b, Value x, Integer groups) -> Value
+    def self.vjp_with: (emitter b, OpDef op, value | Array[value] g, Array[value] operands, Array[value] results, Hash[Symbol, attribute] attrs) -> Array[value?]
+    def self.sum_to: (emitter b, value g, Array[Integer] shape) -> value
+    def self.sign: (emitter b, value x) -> value
+    def self.zeros: (emitter b, Type type) -> value
+    def self.keep_reduced: (emitter b, value v, value x, Array[Integer]? axes) -> value
+    def self.t: (emitter b, value m) -> value
+    def self.conv2d_input_grad: (emitter b, value g, value w, Array[Integer] x_shape, Integer stride, Integer padding) -> value
+    def self.mean: (emitter b, value x, Array[Integer] axes) -> value
+    def self.standardize: (emitter b, value x, Array[Integer] axes, Numeric eps) -> [value, value]
+    def self.standardized_grad: (emitter b, value dx_hat, value x_hat, value inv_std, Array[Integer] axes) -> value
+    def self.per_channel: (emitter b, value v, Integer rank) -> value
+    def self.scale_shift: (emitter b, value x_hat, value gamma, value beta) -> value
+    def self.by_group: (emitter b, value x, Integer groups) -> value
     def self.check_norm: (Type x, Type gamma, Type beta, Integer? rank, ?Integer groups) -> void
     def self.check_window: (Array[Integer] kernel, Integer stride, Integer padding) -> void
     def self.window_output: (Type x, Array[Integer] kernel, Integer stride, Integer padding) -> Array[Integer]
@@ -60,6 +65,10 @@ module Maurograd
       def self.new: (Array[Integer] shape, Symbol dtype) -> instance
                   | (shape: Array[Integer], dtype: Symbol) -> instance
 
+      INTERNED_LIMIT: Integer
+
+      def self.intern: (Array[Integer] shape, Symbol dtype) -> Type
+      def interned: () -> Type
       def initialize: (shape: Array[Integer], dtype: Symbol) -> void
       def rank: () -> Integer
       def size: () -> Integer
@@ -212,28 +221,28 @@ module Maurograd
     end
 
     module Compositions
-      def self.mean: (Builder b, Value x, ?axis: Integer | Array[Integer] | nil, ?keepdims: bool) -> Value
-      def self.sigmoid: (Builder b, Value x) -> Value
-      def self.silu: (Builder b, Value x) -> Value
-      def self.softplus: (Builder b, Value x) -> Value
-      def self.log_sigmoid: (Builder b, Value x) -> Value
-      def self.leaky_relu: (Builder b, Value x, ?negative_slope: Numeric) -> Value
-      def self.clamp: (Builder b, Value x, ?min: Numeric?, ?max: Numeric?) -> Value
-      def self.softmax: (Builder b, Value x, ?axis: Integer) -> Value
-      def self.linear: (Builder b, Value x, Value w, ?Value? bias) -> Value
-      def self.flatten: (Builder b, Value x) -> Value
-      def self.swapaxes: (Builder b, Value x, ?Integer ax0, ?Integer ax1) -> Value
-      def self.chunk: (Builder b, Value x, Integer n, ?axis: Integer) -> Array[Value]
-      def self.upsample2d: (Builder b, Value x, ?Integer scale) -> Value
-      def self.dropout: (Builder b, Value x, ?p: Numeric, ?training: bool) -> Value
-      def self.batchnorm2d_eval: (Builder b, Value x, Value gamma, Value beta, Value running_mean, Value running_var, ?eps: Numeric) -> Value
-      def self.batchnorm2d_statistics: (Builder b, Value x) -> [Value, Value]
-      def self.mse: (Builder b, Value pred, Value target) -> Value
-      def self.bce: (Builder b, Value pred, Value target, ?eps: Numeric) -> Value
-      def self.bce_with_logits: (Builder b, Value logits, Value target, ?reduction: Symbol) -> Value
-      def self.cross_entropy_with_logits: (Builder b, Value logits, Value target) -> Value
-      def self.log1p_exp_neg_abs: (Builder b, Value x) -> Value
-      def self.same_shape!: (String loss, String what, Value x, Value target) -> void
+      def self.mean: (emitter b, value x, ?axis: Integer | Array[Integer] | nil, ?keepdims: bool) -> value
+      def self.sigmoid: (emitter b, value x) -> value
+      def self.silu: (emitter b, value x) -> value
+      def self.softplus: (emitter b, value x) -> value
+      def self.log_sigmoid: (emitter b, value x) -> value
+      def self.leaky_relu: (emitter b, value x, ?negative_slope: Numeric) -> value
+      def self.clamp: (emitter b, value x, ?min: Numeric?, ?max: Numeric?) -> value
+      def self.softmax: (emitter b, value x, ?axis: Integer) -> value
+      def self.linear: (emitter b, value x, value w, ?value? bias) -> value
+      def self.flatten: (emitter b, value x) -> value
+      def self.swapaxes: (emitter b, value x, ?Integer ax0, ?Integer ax1) -> value
+      def self.chunk: (emitter b, value x, Integer n, ?axis: Integer) -> Array[value]
+      def self.upsample2d: (emitter b, value x, ?Integer scale) -> value
+      def self.dropout: (emitter b, value x, ?p: Numeric, ?training: bool) -> value
+      def self.batchnorm2d_eval: (emitter b, value x, value gamma, value beta, value running_mean, value running_var, ?eps: Numeric) -> value
+      def self.batchnorm2d_statistics: (emitter b, value x) -> [value, value]
+      def self.mse: (emitter b, value pred, value target) -> value
+      def self.bce: (emitter b, value pred, value target, ?eps: Numeric) -> value
+      def self.bce_with_logits: (emitter b, value logits, value target, ?reduction: Symbol) -> value
+      def self.cross_entropy_with_logits: (emitter b, value logits, value target) -> value
+      def self.log1p_exp_neg_abs: (emitter b, value x) -> value
+      def self.same_shape!: (String loss, String what, value x, value target) -> void
     end
   end
 end

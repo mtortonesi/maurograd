@@ -44,6 +44,31 @@ module Maurograd
       # @return [String] the type as the printer writes it, e.g. "f32[2,3]"
       def to_s = "#{dtype}[#{shape.join(",")}]"
 
+      # The most types Type.intern keeps (then it starts afresh).
+      INTERNED_LIMIT = 4096
+
+      # The canonical Type of a shape and dtype: the same object for equal
+      # arguments (while fewer than INTERNED_LIMIT types are kept), so that
+      # caches can compare types by identity (see Eager::Emitter).
+      #
+      # @param shape [Array<Integer>]
+      # @param dtype [Symbol]
+      # @return [Type]
+      # @raise [ArgumentError] for a malformed shape or an unknown dtype
+      def self.intern(shape, dtype)
+        table = (@interned ||= {})
+        table[[shape, dtype]] || begin
+          type = new(shape: shape, dtype: dtype)
+          table.clear if table.size >= INTERNED_LIMIT
+          table[[type.shape, dtype]] = type
+        end
+      end
+
+      # The canonical object for this type (see Type.intern).
+      #
+      # @return [Type]
+      def interned = Type.intern(shape, dtype)
+
       # @param shape [Array<Integer>]
       # @return [Type] a type with this dtype and the given shape
       def with_shape(shape) = Type.new(shape: shape, dtype: dtype)

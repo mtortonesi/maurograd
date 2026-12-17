@@ -233,7 +233,7 @@ module Maurograd
   # The node of the autograd graph: data on a backend, its gradient, and
   # the op that computed it.
   class Tensor
-    attr_accessor data: Backends::_NativeArray
+    attr_reader data: Backends::_NativeArray
     attr_accessor grad: Backends::_NativeArray?
     attr_accessor creator: Ops::_Op?
     attr_reader requires_grad: bool
@@ -241,6 +241,13 @@ module Maurograd
 
     def initialize: (tensor_data data, ?requires_grad: bool, ?backend: backend_spec?) -> void
     def self.to_native: (tensor_data x, Backends::_Backend backend) -> Backends::_NativeArray
+    def self.wrap: (Backends::_NativeArray data, Backends::_Backend | Module backend, ?IR::Type? type) -> Tensor
+    def data=: (Backends::_NativeArray value) -> Backends::_NativeArray
+    def dtype: () -> Symbol?
+    def type: () -> IR::Type
+    def coerce: (Numeric other) -> [Tensor, Tensor]
+
+    private def init_wrapped: (Backends::_NativeArray data, Backends::_Backend | Module backend, IR::Type? type) -> void
 
     def device: () -> Symbol
     def to_numo: () -> Numo::NArray

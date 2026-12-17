@@ -96,8 +96,10 @@ module Maurograd
   require_relative "maurograd/optim/ema"
   require_relative "maurograd/optim/lr_scheduler"
 
-  # The intermediate representation (not used by the eager engine yet).
+  # The intermediate representation, and the eager emitter that runs its
+  # ops (not used by Tensor methods yet).
   require_relative "maurograd/ir"
+  require_relative "maurograd/eager"
 
   # Datasets
   # Saving and loading weights (safetensors format).

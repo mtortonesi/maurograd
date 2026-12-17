@@ -39,7 +39,7 @@ module Maurograd
   #
   class Tensor
     # @return [native array] the values
-    attr_accessor :data
+    attr_reader :data
 
     # @return [native array, nil] dL/d(data), accumulated by backward; nil until then
     attr_accessor :grad
@@ -85,6 +85,64 @@ module Maurograd
       # Many tensors in a network never need to store gradients (e.g., inference),
       # so allocating eagerly would waste memory.
       @grad = nil
+
+      # The IR type of the data (#type), memoized.
+      @type = nil
+    end
+
+    # A Tensor around a native array of `backend`, without converting or
+    # checking it: for the eager emitter (Eager::Emitter), which knows the
+    # array's type from the op's type inference.
+    #
+    # @param data [native array] of backend
+    # @param backend [Module]
+    # @param type [IR::Type, nil] the array's type, if known
+    # @return [Tensor] a leaf, not requiring grad
+    # @private
+    def self.wrap(data, backend, type = nil)
+      tensor = allocate
+      tensor.__send__(:init_wrapped, data, backend, type)
+      tensor
+    end
+
+    # Replaces the values (e.g. a parameter's, in an optimizer step).
+    #
+    # @param value [native array] of this tensor's backend
+    # @return [native array] value
+    def data=(value)
+      @type = nil
+      @data = value
+    end
+
+    # The IR dtype of the values: :f32, :f64 or :i32 (nil for arrays the
+    # IR has no dtype for, such as Numo::Int64).
+    #
+    # @return [Symbol, nil]
+    def dtype = @backend.ir_dtype(@data)
+
+    # The IR type of the values: shape and dtype.
+    #
+    # @return [IR::Type]
+    # @raise [ArgumentError] for values with no IR dtype
+    def type
+      @type ||= begin
+        dtype = self.dtype
+        raise ArgumentError, "a tensor of #{@data.class} has no IR dtype (#{IR::DTYPES.join(", ")})" unless dtype
+
+        IR::Type.intern(@data.shape, dtype)
+      end
+    end
+
+    # Lets a Ruby number come first in arithmetic (2.0 - x, 0.5 * x): it
+    # becomes a 0-dimensional constant of this tensor's dtype and backend.
+    #
+    # @param other [Numeric]
+    # @return [Array(Tensor, Tensor)] [the constant, self]
+    # @raise [TypeError] for anything but a Numeric
+    def coerce(other)
+      raise TypeError, "#{other.class} can't be coerced into Maurograd::Tensor" unless other.is_a?(Numeric)
+
+      [Eager.emitter(@backend).constant(value: other, dtype: dtype), self]
     end
 
     # Converts `x` (host data, a Tensor, or a native array of any backend)
@@ -589,6 +647,7 @@ module Maurograd
       target = Backends.fetch(backend)
       return self if target.equal?(@backend)
 
+      @type = nil
       @data = target.from(@backend.to_numo(@data))
       @grad = target.from(@backend.to_numo(@grad)) if @grad
       @backend = target
@@ -637,6 +696,18 @@ module Maurograd
     # @raise [ArgumentError] if the axes aren't a permutation
     def permute(*axes)
       Ops::Permute.apply(self, axes)
+    end
+
+    private
+
+    # Sets up a Tensor made by Tensor.wrap.
+    def init_wrapped(data, backend, type)
+      @backend = backend
+      @data = data
+      @type = type
+      @requires_grad = false
+      @creator = nil
+      @grad = nil
     end
   end
 end

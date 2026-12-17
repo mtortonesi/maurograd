@@ -1,0 +1,227 @@
+module Maurograd
+  # Eager execution of the IR's ops: the op emitter that runs each op on
+  # Tensors as it is emitted, through the backend's kernel table, instead
+  # of recording it in a function as IR::Builder does. Gradient rules,
+  # decompositions and IR::Compositions are written against an op emitter,
+  # so the same code runs eagerly here and is traced into IR there.
+  #
+  #   e = Maurograd::Eager.emitter(:cpu)
+  #   y = e.add(x, e.exp(x))                   # Tensors in, Tensors out
+  #   z = Maurograd::IR::Compositions.softplus(e, x)
+  #
+  # Each call is checked as the builder checks it: the attributes are
+  # normalized and the result types inferred, with the same errors. Both
+  # depend only on the op, the operand types and the attributes, so they
+  # are memoized per call signature (types are interned, see Type.intern,
+  # and compared by identity): a repeated call costs a few Hash lookups. An op
+  # with no kernel on the backend (or whose kernel raises
+  # NotImplementedError, as the CPU's f32-only C kernels do on f64) runs
+  # its decomposition, op by op, through the same emitter.
+  #
+  # With checking on (Eager.check = true, or MAUROGRAD_CHECK=1 in the
+  # environment; the test suite turns it on) every kernel result is also
+  # compared with the inferred type, as the IR interpreter does.
+  #
+  # Forward only for now: results are recorded for autograd from A2 step 2.
+  module Eager
+    # The most scalar constants kept per emitter (see Emitter#constant).
+    CONSTANT_CACHE_SIZE = 1024
+
+    # The most call signatures kept per emitter (then it starts afresh).
+    SIGNATURE_CACHE_SIZE = 8192
+
+    # What a call signature (op, operand types, attributes) determines:
+    # the normalized attributes, the kernel's positional attribute
+    # arguments, the (interned) result types.
+    Signature = Struct.new(:attrs, :positional, :result_types)
+
+    class << self
+      # The emitter for a backend (one per backend, kept).
+      #
+      # @param backend [Symbol, String, Module] a backend name or object
+      # @return [Emitter]
+      # @raise [ArgumentError] for an unknown backend, or one without a kernel table
+      def emitter(backend = Maurograd.backend)
+        backend = Backends.fetch(backend)
+        (@emitters ||= {})[backend] ||= Emitter.new(backend)
+      end
+
+      # Whether kernel results are checked against the inferred types.
+      #
+      # @return [Boolean]
+      def check?
+        @check = ENV["MAUROGRAD_CHECK"] == "1" if @check.nil?
+        @check
+      end
+
+      # Turns the checking of kernel results on or off.
+      #
+      # @param value [Boolean]
+      # @return [Boolean]
+      def check=(value)
+        @check = value ? true : false
+      end
+    end
+
+    # Runs ops on the Tensors of one backend.
+    class Emitter
+      # @return [Module] the backend whose kernels run the ops
+      attr_reader :backend
+
+      # @return [IR::Registry] where op names are looked up
+      attr_reader :registry
+
+      # @param backend [Module] a backend with a kernel table (ir_kernels)
+      # @param registry [IR::Registry]
+      # @raise [ArgumentError] if the backend has no kernel table
+      def initialize(backend, registry: IR.registry)
+        raise ArgumentError, "backend #{backend.backend_name} does not run IR" unless backend.respond_to?(:ir_kernels)
+
+        @backend = backend
+        @kernels = backend.ir_kernels
+        @registry = registry
+        @constants = {}
+        @signatures = {}.compare_by_identity
+        @signature_count = 0
+      end
+
+      # Runs one op.
+      #
+      # @param op [Symbol, IR::OpDef]
+      # @param operands [Array<Tensor>] on this emitter's backend
+      # @param attrs [Hash{Symbol => Object}] the op's attributes
+      # @return [Tensor, Array<Tensor>] the result, or the results of a
+      #   multi-result op
+      # @raise [ArgumentError] for operands or attributes the op rejects
+      # @raise [NotImplementedError] if the backend can run neither the op
+      #   nor its decomposition
+      def emit(op, *operands, **attrs)
+        op = registry.fetch(op) if op.is_a?(Symbol)
+        operands.each { |t| check_operand(op, t) }
+        sig = signature(op, operands, attrs)
+        attrs = sig.attrs
+        result_types = sig.result_types
+
+        arrays = run_kernel(op, operands, sig)
+        return decomposition(op, operands, attrs, result_types) unless arrays
+
+        results = arrays.zip(result_types).map do |array, type|
+          check_result(op, array, type) if Eager.check?
+          Tensor.wrap(array, @backend, type)
+        end
+        (results.size == 1) ? results.first : results
+      end
+
+      # A scalar constant, as the constant op makes it, but kept: the same
+      # (value, dtype) gives a Tensor sharing the same array, so constants
+      # in Tensor operators, rules and compositions (x * 0.5, 1 - y) are
+      # made once. Arrays are never modified in place, so sharing is safe.
+      #
+      # @param value [Numeric]
+      # @param dtype [Symbol] :f32, :f64 or :i32
+      # @return [Tensor] a 0-dimensional Tensor
+      # @raise [ArgumentError] for a value the dtype can't hold (an i32 needs an Integer)
+      def constant(value:, dtype: :f32)
+        key = [value, dtype]
+        cached = @constants[key]
+        return Tensor.wrap(cached.data, @backend, cached.type) if cached
+
+        @constants.clear if @constants.size >= CONSTANT_CACHE_SIZE
+        tensor = emit(:constant, value: value, dtype: dtype)
+        @constants[key] = tensor
+        Tensor.wrap(tensor.data, @backend, tensor.type)
+      end
+
+      # Runs the block with op names looked up in another registry (for a
+      # rule written for the ops of that registry).
+      #
+      # @param registry [IR::Registry]
+      # @return [Object] the block's value
+      def with_registry(registry)
+        saved = @registry
+        @registry = registry
+        yield
+      ensure
+        @registry = saved
+      end
+
+      # Ops by name: e.add(x, y), e.reduce_sum(x, axes: 1).
+      def method_missing(name, *operands, **attrs)
+        return super unless registry.key?(name)
+
+        emit(name, *operands, **attrs)
+      end
+
+      # @param name [Symbol]
+      # @param include_private [Boolean]
+      # @return [Boolean]
+      def respond_to_missing?(name, include_private = false) = registry.key?(name) || super
+
+      private
+
+      def check_operand(op, tensor)
+        raise ArgumentError, "#{op.name}: operands must be Tensors, got #{tensor.inspect}" unless tensor.is_a?(Tensor)
+        return if tensor.backend.equal?(@backend)
+
+        raise ArgumentError, "tensors on different backends (#{@backend.backend_name} and #{tensor.backend.backend_name}) " \
+          "in one operation; move them with Tensor#to first"
+      end
+
+      # The Signature of a call: looked up by op, then by each operand's
+      # (interned) type, then by the attributes as given; on a miss, the
+      # attributes are normalized and the result types inferred (raising
+      # what the op rejects; nothing is kept then).
+      def signature(op, operands, attrs)
+        node = (@signatures[op] ||= {}.compare_by_identity)
+        operands.each { |t| node = (node[t.type] ||= {}.compare_by_identity) }
+        by_attrs = (node[:attrs] ||= {})
+        by_attrs[attrs] || begin
+          types = operands.map(&:type)
+          normalized = op.normalize_attrs(types, attrs)
+          result_types = op.infer(types, normalized).map(&:interned)
+          positional = op.attributes.keys.map { |key| normalized.fetch(key) }
+          if (@signature_count += 1) > SIGNATURE_CACHE_SIZE
+            @signatures.clear
+            @signature_count = 0
+          end
+          by_attrs[attrs.dup.freeze] = Signature.new(normalized, positional, result_types).freeze
+        end
+      end
+
+      # The kernel's results (an Array, one per result), or nil if the op
+      # must run its decomposition instead.
+      def run_kernel(op, operands, sig)
+        if @kernels.respond_to?(op.name)
+          begin
+            arrays = operands.map(&:data)
+            positional = sig.positional
+            output = op.variadic? ? @kernels.public_send(op.name, arrays, *positional) : @kernels.public_send(op.name, *arrays, *positional)
+            return (sig.result_types.size == 1) ? [output] : output
+          rescue NotImplementedError
+            raise unless op.decompose_rule
+          end
+        elsif !op.decompose_rule
+          raise NotImplementedError, "backend #{@backend.backend_name} has no kernel for #{op.name}"
+        end
+        nil
+      end
+
+      def decomposition(op, operands, attrs, result_types)
+        result = IR.decompose_with(self, op, operands, attrs)
+        if Eager.check?
+          results = result.is_a?(Array) ? result : [result]
+          unless results.all?(Tensor) && results.map(&:type) == result_types
+            raise IR::Error, "the decomposition of #{op.name} gives #{results.map { |r| r.respond_to?(:type) ? r.type : r }.join(", ")}, " \
+              "but #{op.name} gives #{result_types.join(", ")}"
+          end
+        end
+        result
+      end
+
+      def check_result(op, array, type)
+        problem = IR::Interpreter.mismatch(@backend, type, array)
+        raise IR::Error, "kernel #{@backend.backend_name}.#{op.name} #{problem}" if problem
+      end
+    end
+  end
+end
