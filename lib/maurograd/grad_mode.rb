@@ -40,6 +40,25 @@ module Maurograd
       end
     end
 
+    # Runs the block with gradient recording on, even inside no_grad, and
+    # returns its value: for code that must record a graph whatever its
+    # caller's mode, such as a gradient penalty computed while evaluating.
+    #
+    # @yieldreturn [Object]
+    # @return [Object] the block's value
+    # @raise [ArgumentError] without a block
+    def enable_grad
+      raise ArgumentError, "Maurograd.enable_grad needs a block" unless block_given?
+
+      previous = grad_enabled?
+      Thread.current.thread_variable_set(GRAD_ENABLED_KEY, true)
+      begin
+        yield
+      ensure
+        Thread.current.thread_variable_set(GRAD_ENABLED_KEY, previous)
+      end
+    end
+
     # True unless inside a no_grad block (on this thread).
     #
     # @return [Boolean]

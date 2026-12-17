@@ -225,6 +225,13 @@ describe "Eager autograd" do
       expect(x.grad).to be == Numo::SFloat[1, 1]
     end
 
+    it "gives Maurograd.grad zeros for the results no gradient reached" do
+      _, b = e.twins(x)
+      expect(Maurograd.grad(e.reduce_sum(b), x).data).to be == Numo::SFloat[1, 1]
+      a, b = e.twins(x)
+      expect(Maurograd.grad([e.reduce_sum(a), e.reduce_sum(b)], x).data).to be == Numo::SFloat[3, 3]
+    end
+
     it "checks the gradients a rule gives" do
       expect { e.reduce_sum(e.broken(x)).backward }
         .to raise_exception(Maurograd::IR::Error, message: be == "the gradient rule of broken gives f32[], for operands f32[2]")

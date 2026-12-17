@@ -77,5 +77,19 @@ describe "Maurograd.no_grad" do
 
   it "needs a block" do
     expect { Maurograd.no_grad }.to raise_exception(ArgumentError)
+    expect { Maurograd.enable_grad }.to raise_exception(ArgumentError)
+  end
+
+  it "records again inside enable_grad, then goes back to the caller's mode" do
+    x = Maurograd::Tensor.new([1.0, 2.0], requires_grad: true)
+    Maurograd.no_grad do
+      y = Maurograd.enable_grad { x * 2.0 }
+      expect(y.requires_grad).to be == true
+      expect(Maurograd.grad_enabled?).to be == false
+      expect { Maurograd.enable_grad { raise "inside" } }.to raise_exception(RuntimeError)
+      expect((x * 2.0).requires_grad).to be == false
+    end
+    expect(Maurograd.enable_grad { 42 }).to be == 42
+    expect(Maurograd.grad_enabled?).to be == true
   end
 end

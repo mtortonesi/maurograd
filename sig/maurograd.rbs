@@ -49,6 +49,12 @@ module Maurograd
   # @returns the block's value.
   def self.no_grad: [T] () { () -> T } -> T
   def self.grad_enabled?: () -> bool
+  def self.enable_grad: [T] () { () -> T } -> T
+
+  type grad_output = Tensor | Backends::_NativeArray | Numo::NArray | nil
+  def self.grad: (Tensor outputs, Tensor inputs, ?grad_outputs: grad_output, ?create_graph: bool, ?allow_unused: bool) -> Tensor?
+               | (Tensor | Array[Tensor] outputs, Array[Tensor] inputs, ?grad_outputs: grad_output | Array[grad_output], ?create_graph: bool, ?allow_unused: bool) -> Array[Tensor?]
+               | (Array[Tensor] outputs, Tensor inputs, ?grad_outputs: grad_output | Array[grad_output], ?create_graph: bool, ?allow_unused: bool) -> Tensor?
 
   def self.seed!: (Integer n) -> Integer
 
@@ -243,6 +249,7 @@ module Maurograd
       def initialize: (Eager::Emitter emitter, IR::OpDef op, Array[Tensor] inputs, Hash[Symbol, untyped] attrs, Array[IR::Type] types) -> void
       def keeps_outputs?: () -> bool
       def backward: (Backends::_NativeArray? grad) -> void
+      def vjp: (Tensor | Array[Tensor] g, Array[bool] needed) -> Array[Tensor?]
       def inspect: () -> String
 
       private
@@ -250,8 +257,15 @@ module Maurograd
       def gradients: (Backends::_NativeArray? grad) -> (Tensor | Array[Tensor])?
     end
 
-    def self.reverse_topological: (Tensor root) -> Array[[Node, Tensor]]
+    def self.reverse_topological: (Tensor | Array[Tensor] roots) -> Array[[Node, Tensor]]
     def self.backpropagate: (Tensor root) -> void
+    def self.grad: (Tensor | Array[Tensor] outputs, Tensor | Array[Tensor] inputs, ?grad_outputs: untyped, ?create_graph: bool, ?allow_unused: bool) -> (Tensor? | Array[Tensor?])
+    def self.listed: (Tensor | Array[Tensor] tensors, String what) -> Array[Tensor]
+    def self.initial_gradient: (Tensor output, untyped given) -> Tensor
+    def self.accumulate: (Hash[Tensor, Tensor] grads, Tensor tensor, Tensor grad) -> Tensor
+    def self.propagate: (Hash[Tensor, Tensor] grads, Array[Tensor] outputs, Hash[Tensor, bool] targets) -> void
+    def self.result_gradients: (Hash[Tensor, Tensor] grads, Node creator, Tensor tensor) -> (Tensor | Array[Tensor])?
+    def self.with_recording: [T] (bool on) { () -> T } -> T
   end
 
   # The node of the autograd graph: data on a backend, its gradient, and
