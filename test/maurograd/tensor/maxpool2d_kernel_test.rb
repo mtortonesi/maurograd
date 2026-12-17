@@ -52,7 +52,7 @@ describe "MaxPool2D C kernels" do
       xd = Numo::SFloat.new(*shape).rand_norm # includes negatives, so padding can win
       x = Maurograd::Tensor.new(xd, requires_grad: true)
 
-      y = Maurograd::Ops::MaxPool2D.apply(x, kh, kw, stride, pad)
+      y = x.maxpool2d([kh, kw], stride: stride, padding: pad)
       dy = Numo::SFloat.new(*y.shape).rand_norm
       y.backward(dy)
 
@@ -64,7 +64,7 @@ describe "MaxPool2D C kernels" do
 
   it "sends a tied window's gradient to the first maximum only" do
     x = Maurograd::Tensor.new(Numo::SFloat.ones(1, 1, 2, 2), requires_grad: true)
-    y = Maurograd::Ops::MaxPool2D.apply(x, 2, 2, 2, 0)
+    y = x.maxpool2d(2, stride: 2, padding: 0)
     y.backward(Numo::SFloat[[[[1.0]]]])
 
     expect(x.grad).to be == Numo::SFloat[[[[1, 0], [0, 0]]]]
@@ -72,7 +72,7 @@ describe "MaxPool2D C kernels" do
 
   it "sends no gradient anywhere when a padding cell is the maximum" do
     x = Maurograd::Tensor.new(Numo::SFloat.new(1, 1, 2, 2).fill(-1.0), requires_grad: true)
-    y = Maurograd::Ops::MaxPool2D.apply(x, 2, 2, 2, 1)
+    y = x.maxpool2d(2, stride: 2, padding: 1)
     expect(y.data).to be == Numo::SFloat.zeros(1, 1, 2, 2)
 
     y.backward(Numo::SFloat.ones(1, 1, 2, 2))
@@ -85,7 +85,7 @@ describe "MaxPool2D C kernels" do
     expect(xd.contiguous?).to be == false
 
     x = Maurograd::Tensor.new(xd, requires_grad: true)
-    y = Maurograd::Ops::MaxPool2D.apply(x, 2, 2, 2, 0)
+    y = x.maxpool2d(2, stride: 2, padding: 0)
     ref_y, = reference(xd.copy, Numo::SFloat.zeros(*y.shape), 2, 2, 2, 0)
     expect(y.data).to be == ref_y
   end

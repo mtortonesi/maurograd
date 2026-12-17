@@ -1,7 +1,7 @@
 require "maurograd"
 
 # Checks the C BatchNorm2D kernels element-by-element against a pure-Numo
-# reference that follows the step-by-step derivation in ops/batchnorm2d.rb
+# reference that follows the step-by-step derivation of the gradient
 # (dvar, dmu, then dx), while the kernel uses the compact closed form.
 describe "BatchNorm2D C kernels" do
   let(:eps) { 1e-5 }

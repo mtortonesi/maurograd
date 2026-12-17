@@ -1,0 +1,142 @@
+require "ir_kernel_check"
+
+# Kernels' side data (Autograd::Node#saved): an op's `<op>_saving` kernel
+# keeps what its gradient's `<op>_using` kernel needs (the CPU
+# convolution's im2col, pooling's argmax, normalization's statistics), so
+# that backward doesn't recompute it. The results are checked against
+# IR.vjp in eager/autograd_test; here, that the side data is used, and
+# only where it applies.
+describe "Eager kernels' side data" do
+  include IRKernelCheck
+
+  # An emitter on a copy of the backend whose kernels log their calls.
+  def logging(backend, names)
+    calls = []
+    kernels = backend.ir_kernels.clone
+    names.each do |name|
+      original = kernels.method(name)
+      kernels.define_singleton_method(name) do |*args|
+        calls << name
+        original.call(*args)
+      end
+    end
+    copy = backend.dup
+    copy.define_singleton_method(:ir_kernels) { kernels }
+    [Maurograd::Eager::Emitter.new(copy), copy, calls]
+  end
+
+  def param(values, backend) = Maurograd::Tensor.new(values, requires_grad: true, backend: backend)
+
+  def data(values, backend) = Maurograd::Tensor.new(values, backend: backend)
+
+  let(:cpu) { Maurograd::Backends::CPU }
+  let(:kernels) { cpu.ir_kernels }
+
+  it "keeps the CPU convolution's im2col for the weight gradient" do
+    names = %i[conv2d conv2d_saving conv2d_weight_grad conv2d_weight_grad_using]
+    em, backend, calls = logging(cpu, names)
+    x = data(Numo::SFloat.new(2, 3, 6, 6).rand_norm, backend)
+    w = param(Numo::SFloat.new(4, 3, 3, 3).rand_norm, backend)
+    y = em.conv2d(x, w, stride: 2, padding: 1)
+    expect(y.creator.saved[:workspace]).to have_keys(:col)
+
+    em.reduce_sum(y).backward
+    expect(calls).to be == %i[conv2d_saving conv2d_weight_grad_using]
+    want = kernels.conv2d_weight_grad(x.data, Numo::SFloat.ones(2, 4, 3, 3), [3, 3], 2, 1)
+    expect((w.grad - want).abs.max).to be < 1e-5
+  end
+
+  it "runs the plain kernel when no gradient is recorded" do
+    em, backend, calls = logging(cpu, %i[conv2d conv2d_saving maxpool2d maxpool2d_saving])
+    x = data(Numo::SFloat.new(1, 2, 4, 4).rand_norm, backend)
+    w = data(Numo::SFloat.new(2, 2, 3, 3).rand_norm, backend)
+    em.maxpool2d(em.conv2d(x, w), kernel: [2, 2], stride: 2)
+    Maurograd.no_grad { em.conv2d(x, param(w.data, backend)) }
+    expect(calls).to be == %i[conv2d maxpool2d conv2d]
+  end
+
+  it "keeps max pooling's argmax for its gradient" do
+    em, backend, calls = logging(cpu, %i[maxpool2d maxpool2d_saving maxpool2d_grad maxpool2d_grad_using])
+    x = param(Numo::SFloat.new(2, 3, 7, 7).rand_norm, backend)
+    em.reduce_sum(em.maxpool2d(x, kernel: [3, 3], stride: 2, padding: 1)).backward
+    expect(calls).to be == %i[maxpool2d_saving maxpool2d_grad_using]
+    expect(x.grad).to be == kernels.maxpool2d_grad(Numo::SFloat.ones(2, 3, 4, 4), x.data, [3, 3], 2, 1)
+  end
+
+  it "keeps the normalizations' statistics for their gradients" do
+    names = %i[batchnorm2d_saving batchnorm2d_grad batchnorm2d_grad_using group_norm_saving group_norm_grad group_norm_grad_using]
+    em, backend, calls = logging(cpu, names)
+    x = param(Numo::SFloat.new(2, 4, 3, 3).rand_norm, backend)
+    gamma = param(Numo::SFloat.new(4).rand_norm, backend)
+    beta = param(Numo::SFloat.new(4).rand_norm, backend)
+    g = data(Numo::SFloat.new(2, 4, 3, 3).rand_norm, backend)
+    em.reduce_sum(em.mul(em.batchnorm2d(x, gamma, beta), g)).backward
+    em.reduce_sum(em.mul(em.group_norm(x, gamma, beta, groups: 2), g)).backward
+    expect(calls).to be == %i[batchnorm2d_saving batchnorm2d_grad_using group_norm_saving group_norm_grad_using]
+  end
+
+  it "recomputes when the side data was kept for other operands or attributes" do
+    x, other = Array.new(2) { Numo::SFloat.new(1, 2, 5, 5).rand_norm }
+    w = Numo::SFloat.new(3, 2, 3, 3).rand_norm
+    gamma = Numo::SFloat.new(2).rand_norm
+    beta = Numo::SFloat.new(2).rand_norm
+    g = Numo::SFloat.new(1, 3, 3, 3).rand_norm
+
+    _, conv = kernels.conv2d_saving(x, w, 1, 0)
+    expect(kernels.conv2d_weight_grad_using(conv, other, g, [3, 3], 1, 0)).to be_nil
+    expect(kernels.conv2d_weight_grad_using(conv, x, g[true, true, 0...1, 0...1], [3, 3], 2, 0)).to be_nil
+    expect(kernels.conv2d_weight_grad_using(conv, x, g, [3, 3], 1, 0)).to be == kernels.conv2d_weight_grad(x, g, [3, 3], 1, 0)
+
+    _, pool = kernels.maxpool2d_saving(x, [2, 2], 2, 0)
+    expect(kernels.maxpool2d_grad_using(pool, Numo::SFloat.ones(1, 2, 2, 2), other, [2, 2], 2, 0)).to be_nil
+    expect(kernels.maxpool2d_grad_using(pool, Numo::SFloat.ones(1, 2, 5, 5), x, [1, 1], 1, 0)).to be_nil
+
+    _, bn = kernels.batchnorm2d_saving(x, gamma, beta, 1e-5)
+    expect(kernels.batchnorm2d_grad_using(bn, x, other, gamma, 1e-5)).to be_nil
+    expect(kernels.batchnorm2d_grad_using(bn, x, x, gamma.dup, 1e-5)).to be_nil
+    expect(kernels.batchnorm2d_grad_using(bn, x, x, gamma, 1e-3)).to be_nil
+
+    _, gn = kernels.group_norm_saving(x, gamma, beta, 2, 1e-5)
+    expect(kernels.group_norm_grad_using(gn, x, other, gamma, 2, 1e-5)).to be_nil
+    expect(kernels.group_norm_grad_using(gn, x, x, gamma, 1, 1e-5)).to be_nil
+    expect(kernels.group_norm_grad_using(gn, x, x, gamma.dup, 2, 1e-5)).to be_nil
+  end
+
+  it "offers side data to the kernels only within with_saved, then falls back to recomputing" do
+    em, backend, calls = logging(cpu, %i[maxpool2d_grad maxpool2d_grad_using])
+    x, other = Array.new(2) { data(Numo::SFloat.new(1, 1, 4, 4).rand_norm, backend) }
+    g = data(Numo::SFloat.ones(1, 1, 2, 2), backend)
+    _, saved = kernels.maxpool2d_saving(x.data, [2, 2], 2, 0)
+
+    want = kernels.maxpool2d_grad(g.data, other.data, [2, 2], 2, 0)
+    got = em.with_saved(saved) { em.maxpool2d_grad(g, other, kernel: [2, 2], stride: 2) }
+    expect(got.data).to be == want
+    expect(calls).to be == %i[maxpool2d_grad_using maxpool2d_grad]
+
+    calls.clear
+    em.with_saved(saved) { em.maxpool2d_grad(g, x, kernel: [2, 2], stride: 2) }
+    em.maxpool2d_grad(g, x, kernel: [2, 2], stride: 2)
+    expect(calls).to be == %i[maxpool2d_grad_using maxpool2d_grad]
+  end
+
+  it "keeps nothing for dtypes the C kernels don't take" do
+    x = Numo::DFloat.new(1, 2, 4, 4).rand_norm
+    expect(kernels.conv2d_saving(x, Numo::DFloat.new(2, 2, 3, 3).rand_norm, 1, 0)).to be_nil
+    expect(kernels.maxpool2d_saving(x, [2, 2], 2, 0)).to be_nil
+    expect(kernels.batchnorm2d_saving(x, Numo::DFloat.ones(2), Numo::DFloat.zeros(2), 1e-5)).to be_nil
+    expect(kernels.group_norm_saving(x, Numo::DFloat.ones(2), Numo::DFloat.zeros(2), 1, 1e-5)).to be_nil
+  end
+
+  it "keeps MLX's pooling windows and normalization statistics too" do
+    skip_unless_backend(:mlx)
+
+    mlx = Maurograd::Backends.fetch(:mlx)
+    names = %i[maxpool2d_saving maxpool2d_grad maxpool2d_grad_using batchnorm2d_saving batchnorm2d_grad batchnorm2d_grad_using]
+    em, backend, calls = logging(mlx, names)
+    x = param(Numo::SFloat.new(2, 3, 4, 4).rand_norm, backend)
+    gamma = param(Numo::SFloat.new(3).rand_norm, backend)
+    beta = param(Numo::SFloat.new(3).rand_norm, backend)
+    em.reduce_sum(em.maxpool2d(em.batchnorm2d(x, gamma, beta), kernel: [2, 2], stride: 2)).backward
+    expect(calls).to be == %i[batchnorm2d_saving maxpool2d_saving maxpool2d_grad_using batchnorm2d_grad_using]
+  end
+end

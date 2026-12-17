@@ -1,7 +1,7 @@
 require "ir_gradcheck"
 
-# The Ruby compositions (IR::Compositions), against today's eager methods,
-# Ops and losses, which they replace in A2: the same results, and the same
+# The Ruby compositions (IR::Compositions), traced and interpreted, against
+# the eager Tensor methods, layers and losses: the same results, and the same
 # gradients (through IR.vjp) for random cotangents, on CPU and MLX (f32).
 # Then their gradients against finite differences, in f64 on the CPU.
 describe Maurograd::IR::Compositions do
@@ -10,7 +10,6 @@ describe Maurograd::IR::Compositions do
   ir = Maurograd::IR
   c = Maurograd::IR::Compositions
 
-  bn_stats = Struct.new(:running_mean, :running_var)
   normal = ->(*shapes) { shapes.map { |s| [s, :normal] } }
   ce = Maurograd::Losses::CrossEntropyWithLogits
 
@@ -39,7 +38,11 @@ describe Maurograd::IR::Compositions do
     ["upsample2d", normal.call([2, 3, 2, 3]), ->(b, x) { c.upsample2d(b, x, 3) }, ->(x) { x.upsample2d(3) }],
     ["batchnorm2d_eval", [[[2, 3, 2, 2], :normal], [[3], :normal], [[3], :normal], [[3], :normal], [[3], :positive]],
       ->(b, x, gamma, beta, m, v) { c.batchnorm2d_eval(b, x, gamma, beta, m, v, eps: 1e-3) },
-      ->(x, gamma, beta, m, v) { Maurograd::Ops::BatchNorm2D.apply(x, gamma, beta, stats: bn_stats.new(m.data, v.data), training: false, eps: 1e-3) },
+      lambda do |x, gamma, beta, m, v|
+        bn = Maurograd::Layers::BatchNorm2D.new(3, eps: 1e-3).eval
+        bn.gamma, bn.beta, bn.running_mean, bn.running_var = gamma, beta, m.data, v.data
+        bn.call(x)
+      end,
       [0, 1, 2]],
     ["mse", normal.call([3, 4], [3, 4]), ->(b, p, t) { c.mse(b, p, t) }, ->(p, t) { Maurograd::Losses::MSE.apply(p, t) }],
     ["bce", [[[3, 4], :unit], [[3, 4], :unit]], ->(b, p, t) { c.bce(b, p, t) }, ->(p, t) { Maurograd::Losses::BCE.apply(p, t) }],
@@ -125,15 +128,20 @@ describe Maurograd::IR::Compositions do
     end
   end
 
-  it "gives batchnorm2d's running statistics from a batch, as the eager layer" do
+  it "gives batchnorm2d's running statistics from a batch: the mean and the unbiased variance" do
     x = ir_input([4, 3, 2, 2], :normal, :f32, 1)
-    stats = bn_stats.new(Numo::SFloat.zeros(3), Numo::SFloat.zeros(3))
-    gamma, beta = Maurograd::Tensor.new(Numo::SFloat.ones(3)), Maurograd::Tensor.new(Numo::SFloat.zeros(3))
-    Maurograd::Ops::BatchNorm2D.apply(Maurograd::Tensor.new(x), gamma, beta, stats: stats, training: true, momentum: 1.0)
     f = build.call(->(b, v) { c.batchnorm2d_statistics(b, v) }, [x])
     mean, var = ir::Interpreter.run(f, [x], backend: :cpu)
-    expect(rel_err(mean, stats.running_mean)).to be <= 1e-5
-    expect(rel_err(var, stats.running_var)).to be <= 1e-5
+    xd = Numo::DFloat.cast(x)
+    want_mean = xd.mean(axis: [0, 2, 3])
+    want_var = ((xd - want_mean.reshape(1, 3, 1, 1))**2).sum(axis: [0, 2, 3]) / 15
+    expect(rel_err(mean, want_mean)).to be <= 1e-5
+    expect(rel_err(var, want_var)).to be <= 1e-5
+
+    bn = Maurograd::Layers::BatchNorm2D.new(3, momentum: 1.0)
+    bn.call(Maurograd::Tensor.new(x))
+    expect(rel_err(bn.running_mean, want_mean)).to be <= 1e-5
+    expect(rel_err(bn.running_var, want_var)).to be <= 1e-5
   end
 
   with "dropout" do

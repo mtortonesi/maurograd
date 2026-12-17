@@ -105,6 +105,35 @@ module Maurograd
       # @return [Value]
       def softmax(b, x, axis: -1) = b.exp(b.log_softmax(x, axis: axis))
 
+      # The convolution of x [N, C, H, W] with w [Cout, C, KH, KW], plus
+      # bias [Cout] (or nil) per output channel.
+      #
+      # @param b [Builder]
+      # @param x [Value]
+      # @param w [Value]
+      # @param bias [Value, nil]
+      # @param stride [Integer]
+      # @param padding [Integer]
+      # @return [Value] [N, Cout, OH, OW]
+      def conv2d(b, x, w, bias = nil, stride: 1, padding: 0)
+        add_channel_bias(b, b.conv2d(x, w, stride: stride, padding: padding), bias)
+      end
+
+      # The transposed convolution of x [N, Cin, H, W] with w [Cin, Cout,
+      # KH, KW], plus bias [Cout] (or nil) per output channel.
+      #
+      # @param b [Builder]
+      # @param x [Value]
+      # @param w [Value]
+      # @param bias [Value, nil]
+      # @param stride [Integer]
+      # @param padding [Integer]
+      # @param output_padding [Integer, Array<Integer>]
+      # @return [Value] [N, Cout, OH, OW]
+      def conv_transpose2d(b, x, w, bias = nil, stride: 1, padding: 0, output_padding: 0)
+        add_channel_bias(b, b.conv_transpose2d(x, w, stride: stride, padding: padding, output_padding: output_padding), bias)
+      end
+
       # x w^T + bias, for x [N, In], w [Out, In] and bias [Out] (or nil).
       #
       # @param b [Builder]
@@ -321,6 +350,14 @@ module Maurograd
       #
       # @private
       def log1p_exp_neg(b, abs) = b.log1p(b.exp(b.neg(abs)))
+
+      # y [N, C, ...] plus bias [C] (or nil) along the channels.
+      def add_channel_bias(b, y, bias)
+        return y unless bias
+        raise ArgumentError, "bias should have shape [#{y.shape[1]}], got #{bias.shape.inspect}" unless bias.shape == [y.shape[1]]
+
+        b.add(y, b.reshape(bias, shape: [1, y.shape[1]] + [1] * (y.shape.size - 2)))
+      end
 
       # @private
       def same_shape!(loss, what, x, target)

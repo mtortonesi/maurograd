@@ -46,13 +46,13 @@ describe "IR kernels for shape, linear algebra, convolution and creation ops" do
     [:conv2d, [[[2, 3, 7, 7], :normal], [[4, 3, 3, 3], :normal]], {},
       tensor.call(->(x, w) { x.conv2d(w) }), true],
     [:conv2d, [[[2, 3, 7, 7], :normal], [[4, 3, 3, 3], :normal]], {stride: 2, padding: 1},
-      tensor.call(->(x, w) { Maurograd::Ops::Conv2D.apply(x, w, nil, 2, 1) }), true],
+      tensor.call(->(x, w) { x.conv2d(w, stride: 2, padding: 1) }), true],
     [:conv_transpose2d, [[[2, 4, 4, 4], :normal], [[4, 3, 3, 3], :normal]], {stride: 2, padding: 1, output_padding: 1},
       tensor.call(->(x, w) { x.conv_transpose2d(w, stride: 2, padding: 1, output_padding: 1) }), true],
     [:conv2d_weight_grad, [[[2, 3, 7, 7], :normal], [[2, 4, 4, 4], :normal]], {kernel: [3, 3], stride: 2, padding: 1},
       lambda do |bk, x, g|
         w = Maurograd::Tensor.new(Numo::SFloat.new(4, 3, 3, 3).rand_norm, requires_grad: true, backend: bk.backend_name)
-        Maurograd::Ops::Conv2D.apply(x, w, nil, 2, 1).backward(g.data)
+        x.conv2d(w, stride: 2, padding: 1).backward(g.data)
         w.grad
       end, true],
     [:conv2d_weight_grad, [[[2, 2, 5, 6], :normal], [[2, 3, 3, 4], :normal]], {kernel: [3, 3]},

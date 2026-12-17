@@ -31,12 +31,12 @@ describe Maurograd::Layers::GroupNorm do
       layer = subject.new(groups, 6)
       layer.gamma.data = Numo::SFloat.new(6).rand_norm
       layer.beta.data = Numo::SFloat.new(6).rand_norm
-      y = layer.call(Maurograd::Tensor.new(x))
+      y = layer.call(Maurograd::Tensor.new(Numo::SFloat.cast(x)))
       expected = reference(x, groups, Numo::DFloat.cast(layer.gamma.data), Numo::DFloat.cast(layer.beta.data))
       expect((Numo::DFloat.cast(y.data) - expected).abs.max).to be < 1e-4
     end
     # Without the affine part, each group has mean 0 and variance 1.
-    y = Numo::DFloat.cast(subject.new(2, 6, affine: false).call(Maurograd::Tensor.new(x)).data).reshape(3, 2, 60)
+    y = Numo::DFloat.cast(subject.new(2, 6, affine: false).call(Maurograd::Tensor.new(Numo::SFloat.cast(x))).data).reshape(3, 2, 60)
     expect(y.mean(axis: 2).abs.max).to be < 1e-5
     expect((y.var(axis: 2) * 59 / 60 - 1).abs.max).to be < 1e-3
     expect(subject.new(2, 6, affine: false).parameters).to be == []

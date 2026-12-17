@@ -8,9 +8,6 @@ describe "Gradient checks" do
 
   f32 = {dtype: Numo::SFloat}.freeze
 
-  # Running statistics for BatchNorm2D (training mode replaces them).
-  bn_stats = Struct.new(:running_mean, :running_var)
-
   with "arithmetic" do
     [
       [[2, 3], [2, 3]],
@@ -158,7 +155,7 @@ describe "Gradient checks" do
     [[1, 0], [1, 1], [2, 1]].each do |stride, padding|
       it "conv2d with stride #{stride}, padding #{padding}" do
         gradcheck([[2, 2, 5, 5], [3, 2, 3, 3], [3]], **f32) do |x, w, b|
-          Maurograd::Ops::Conv2D.apply(x, w, b, stride, padding)
+          x.conv2d(w, b, stride: stride, padding: padding)
         end
       end
     end
@@ -191,21 +188,27 @@ describe "Gradient checks" do
   with "normalization" do
     it "batchnorm2d in training mode" do
       gradcheck([[3, 2, 2, 2], [2], [2]], **f32) do |x, gamma, beta|
-        stats = bn_stats.new(Numo::SFloat.zeros(2), Numo::SFloat.ones(2))
-        Maurograd::Ops::BatchNorm2D.apply(x, gamma, beta, stats: stats, training: true)
+        bn = Maurograd::Layers::BatchNorm2D.new(2)
+        bn.gamma = gamma
+        bn.beta = beta
+        bn.call(x)
       end
     end
 
     it "batchnorm2d in eval mode" do
       gradcheck([[3, 2, 2, 2], [2], [2]], **f32) do |x, gamma, beta|
-        stats = bn_stats.new(Numo::SFloat[0.1, -0.2], Numo::SFloat[0.5, 2.0])
-        Maurograd::Ops::BatchNorm2D.apply(x, gamma, beta, stats: stats, training: false)
+        bn = Maurograd::Layers::BatchNorm2D.new(2).eval
+        bn.gamma = gamma
+        bn.beta = beta
+        bn.running_mean = Numo::SFloat[0.1, -0.2]
+        bn.running_var = Numo::SFloat[0.5, 2.0]
+        bn.call(x)
       end
     end
 
     it "group_norm" do
       gradcheck([[2, 4, 2, 3], [4], [4]], **f32) do |x, gamma, beta|
-        Maurograd::Ops::GroupNorm.apply(x, gamma, beta, groups: 2)
+        Maurograd::Eager.emitter(x.backend).group_norm(x, gamma, beta, groups: 2)
       end
     end
   end
@@ -214,7 +217,7 @@ describe "Gradient checks" do
     it "dropout in training mode, with a fixed mask" do
       gradcheck([[4, 5]]) do |x|
         Maurograd.seed!(7)
-        Maurograd::Ops::Dropout.apply(x, p: 0.3, training: true)
+        Maurograd::IR::Compositions.dropout(Maurograd::Eager.emitter(x.backend), x, p: 0.3, training: true)
       end
     end
   end

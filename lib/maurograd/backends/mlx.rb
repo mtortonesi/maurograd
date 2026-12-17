@@ -287,47 +287,7 @@ module Maurograd
 
       # --- Fused NN kernels ---------------------------------------------------
 
-      # (see CPU.conv2d_forward)
-      def conv2d_forward(x, w, b, stride, padding)
-        y = conv2d_nchw(x, w, stride, padding)
-        y += reshape(b, 1, b.shape[0], 1, 1) if b
-        [y, {x: x, w: w, stride: stride, padding: padding}]
-      end
-
-      # (see CPU.conv2d_backward)
-      def conv2d_backward(ctx, dout, want_dx:, want_dw:, want_db:)
-        dx = dw = db = nil
-        if want_dx || want_dw
-          dx, dw = Lib.vjp([ctx[:x], ctx[:w]], [dout]) do |x, w|
-            [conv2d_nchw(x, w, ctx[:stride], ctx[:padding])]
-          end
-        end
-        db = sum(dout, axis: [0, 2, 3]) if want_db
-        [want_dx ? dx : nil, want_dw ? dw : nil, db]
-      end
-
-      # (see CPU.conv_transpose2d_forward)
-      # Transposed convolution with w [Cin, Cout, Kh, Kw], through MLX's own
-      # (NHWC, weight [Cout, Kh, Kw, Cin]).
-      def conv_transpose2d_forward(x, w, b, stride, padding, output_padding)
-        y = conv_transpose2d_nchw(x, w, stride, padding, output_padding)
-        y += reshape(b, 1, b.shape[0], 1, 1) if b
-        [y, {x: x, w: w, stride: stride, padding: padding, output_padding: output_padding}]
-      end
-
-      # (see CPU.conv_transpose2d_backward)
-      def conv_transpose2d_backward(ctx, dout, want_dx:, want_dw:, want_db:)
-        dx = dw = nil
-        if want_dx || want_dw
-          dx, dw = Lib.vjp([ctx[:x], ctx[:w]], [dout]) do |x, w|
-            [conv_transpose2d_nchw(x, w, ctx[:stride], ctx[:padding], ctx[:output_padding])]
-          end
-        end
-        db = sum(dout, axis: [0, 2, 3]) if want_db
-        [want_dx ? dx : nil, want_dw ? dw : nil, db]
-      end
-
-      # (see CPU.maxpool2d_forward)
+      # Max pooling for the kernel table (Kernels): [y, what its gradient needs].
       # Same semantics as the CPU backend: zero padding, and on ties the
       # gradient goes to the first maximum of the window only. (MLX's own
       # vjp of max would split a tied window's gradient equally among the
@@ -352,7 +312,7 @@ module Maurograd
         [reshape(y, *y.shape[1..]), {x: x, windows: windows, max: y, kh: kh, kw: kw, stride: stride, padding: padding}]
       end
 
-      # (see CPU.maxpool2d_backward)
+      # The gradient of max pooling, from maxpool2d_forward's context.
       def maxpool2d_backward(ctx, dout)
         k = ctx[:kh] * ctx[:kw]
 
@@ -412,18 +372,8 @@ module Maurograd
         padding.zero? && stride == kh && stride == kw && (h % kh).zero? && (w % kw).zero?
       end
 
-      # (see CPU.relu_forward)
-      def relu_forward(x)
-        y = Lib.maximum(x, 0.0)
-        [y, y]
-      end
-
-      # (see CPU.relu_backward)
-      def relu_backward(ctx, dout)
-        dout * Lib.greater(ctx, 0.0)
-      end
-
-      # (see CPU.group_norm_forward)
+      # Group normalization for the kernel table (Kernels): [y, what its gradient
+      # needs].
       # The same math as the CPU kernel, on [N, groups, K] views.
       def group_norm_forward(x, gamma, beta, groups, eps)
         n, c = x.shape
@@ -438,7 +388,7 @@ module Maurograd
         [y, {x_hat: x_hat, inv_std: inv_std, gamma: gamma, groups: groups}]
       end
 
-      # (see CPU.group_norm_backward)
+      # [dx, dgamma, dbeta] of group normalization, from its context.
       def group_norm_backward(ctx, dout)
         x_hat = ctx[:x_hat]
         shape = dout.shape
@@ -459,7 +409,8 @@ module Maurograd
         [reshape(dx, *shape), dgamma, dbeta]
       end
 
-      # (see CPU.batchnorm2d_forward)
+      # Batch normalization for the kernel table (with the batch's
+      # statistics if mean is nil): [y, context, batch mean, batch var].
       def batchnorm2d_forward(x, mean, var, gamma, beta, eps)
         c = x.shape[1]
         axes = [0, 2, 3]
@@ -480,8 +431,8 @@ module Maurograd
         [y, {x_hat: x_hat, inv_std: inv_std, gamma: g}, reshape(mu, c), reshape(var4, c)]
       end
 
-      # (see CPU.batchnorm2d_backward)
-      # Same compact formulas as the CPU kernel (see Ops::BatchNorm2D).
+      # [dx, dgamma, dbeta] of batch normalization, from its context, with
+      # the same compact formulas as the CPU's C kernel.
       def batchnorm2d_backward(ctx, dout, training:)
         x_hat = ctx[:x_hat]
         axes = [0, 2, 3]
@@ -708,9 +659,65 @@ module Maurograd
         # (see CPU::Kernels.maxpool2d)
         def maxpool2d(x, kernel, stride, padding) = MLX.maxpool2d_forward(x, *kernel, stride, padding).first
 
+        # (see CPU::Kernels.batchnorm2d)
+        def batchnorm2d(x, gamma, beta, eps) = MLX.batchnorm2d_forward(x, nil, nil, gamma, beta, eps).first
+
+        # (see CPU::Kernels.batchnorm2d_saving)
+        def batchnorm2d_saving(x, gamma, beta, eps)
+          y, ctx = MLX.batchnorm2d_forward(x, nil, nil, gamma, beta, eps)
+          [y, {x: x, gamma: gamma, eps: eps, ctx: ctx}]
+        end
+
+        # (see CPU::Kernels.batchnorm2d_grad)
+        def batchnorm2d_grad(g, x, gamma, eps)
+          MLX.batchnorm2d_backward(MLX.batchnorm2d_forward(x, nil, nil, gamma, nil, eps)[1], g, training: true)
+        end
+
+        # (see CPU::Kernels.batchnorm2d_grad_using)
+        def batchnorm2d_grad_using(saved, g, x, gamma, eps)
+          return nil unless saved[:x].equal?(x) && saved[:gamma].equal?(gamma) && saved[:eps] == eps
+
+          MLX.batchnorm2d_backward(saved[:ctx], g, training: true)
+        end
+
+        # (see CPU::Kernels.group_norm)
+        def group_norm(x, gamma, beta, groups, eps) = MLX.group_norm_forward(x, gamma, beta, groups, eps).first
+
+        # (see CPU::Kernels.group_norm_saving)
+        def group_norm_saving(x, gamma, beta, groups, eps)
+          y, ctx = MLX.group_norm_forward(x, gamma, beta, groups, eps)
+          [y, {x: x, gamma: gamma, groups: groups, eps: eps, ctx: ctx}]
+        end
+
+        # (see CPU::Kernels.group_norm_grad)
+        def group_norm_grad(g, x, gamma, groups, eps)
+          MLX.group_norm_backward(MLX.group_norm_forward(x, gamma, nil, groups, eps)[1], g)
+        end
+
+        # (see CPU::Kernels.group_norm_grad_using)
+        def group_norm_grad_using(saved, g, x, gamma, groups, eps)
+          same = saved[:x].equal?(x) && saved[:gamma].equal?(gamma) && saved[:groups] == groups && saved[:eps] == eps
+          return nil unless same
+
+          MLX.group_norm_backward(saved[:ctx], g)
+        end
+
+        # (see CPU::Kernels.maxpool2d_saving): the windows and their maxima.
+        def maxpool2d_saving(x, kernel, stride, padding)
+          y, ctx = MLX.maxpool2d_forward(x, *kernel, stride, padding)
+          [y, {x: x, kernel: kernel, stride: stride, padding: padding, ctx: ctx}]
+        end
+
         # (see CPU::Kernels.maxpool2d_grad)
         def maxpool2d_grad(g, x, kernel, stride, padding)
           MLX.maxpool2d_backward(MLX.maxpool2d_forward(x, *kernel, stride, padding).last, g)
+        end
+
+        # (see CPU::Kernels.maxpool2d_grad_using)
+        def maxpool2d_grad_using(saved, g, x, kernel, stride, padding)
+          return nil unless saved[:x].equal?(x) && saved[:kernel] == kernel && saved[:stride] == stride && saved[:padding] == padding
+
+          MLX.maxpool2d_backward(saved[:ctx], g)
         end
 
         # --- Creation -----------------------------------------------------------

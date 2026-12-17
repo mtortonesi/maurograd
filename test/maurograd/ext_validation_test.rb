@@ -58,7 +58,7 @@ describe "Maurograd::Ext argument validation" do
     expect { conv.forward(Maurograd::Tensor.new(x)) }.to raise_exception(ArgumentError, message: be =~ /stride/)
   end
 
-  it "still accepts strided inputs through Ops::Conv2D, which copies them first" do
+  it "still accepts strided inputs through Layers::Conv2D, whose kernel copies them first" do
     Maurograd.seed!(1)
     base = Numo::SFloat.new(2, 8, 8, 3).rand_norm
     strided = base.transpose(0, 3, 1, 2) # NHWC -> NCHW view

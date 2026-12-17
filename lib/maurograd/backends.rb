@@ -103,54 +103,6 @@ module Maurograd
       "(it needs mlx-c: `brew install mlx-c`, then `gem install maurograd-mlx`)"
   end
 
-  # The old-style autograd operations, which the IR's ops are replacing
-  # (Tensor's methods run on the eager emitter, Eager::Emitter; the
-  # convolution, pooling, normalization and dropout ops here are next).
-  # Each op class computes one function forward and its derivative
-  # backward. Every op follows the same protocol (which Autograd::Node
-  # follows too, so that graphs may mix both):
-  #
-  # - `SomeOp.apply(inputs, options)` is the entry point: it builds the op
-  #   and returns the output of its `forward`.
-  # - `forward` computes the output on the inputs' backend, and, when some
-  #   input requires grad (outside Maurograd.no_grad), records the op as
-  #   the output's `creator`, keeping what backward will need.
-  # - `backward(grad_output)` receives dL/d(output) as a native array and
-  #   adds dL/d(input) to every input that requires grad.
-  # - `inputs` lists the input tensors: the edges Tensor#backward follows.
-  #
-  # The formulas of each op are in its class's description.
-  module Ops
-    # The backend shared by all the given tensors (nils ignored). Ops run on
-    # their inputs' backend, so mixing backends in one op is an error rather
-    # than a silent copy: move tensors explicitly with Tensor#to.
-    #
-    # @param tensors [Array<Tensor, nil>]
-    # @return [Module] the backend
-    # @raise [ArgumentError] if the tensors are on different backends
-    def self.backend_of(*tensors)
-      tensors = tensors.compact
-      backend = tensors.first.backend
-      tensors.each do |t|
-        next if t.backend.equal?(backend)
-
-        raise ArgumentError, "tensors on different backends (#{backend.backend_name} and #{t.backend.backend_name}) " \
-          "in one operation; move them with Tensor#to first"
-      end
-      backend
-    end
-
-    # Whether an op's output must be recorded for backward: some input
-    # requires grad (nils ignored), and recording isn't switched off by
-    # Maurograd.no_grad. Every op decides through this one method.
-    #
-    # @param tensors [Array<Tensor, nil>]
-    # @return [Boolean]
-    def self.requires_grad?(*tensors)
-      Maurograd.grad_enabled? && tensors.any? { |t| t&.requires_grad }
-    end
-  end
-
   class << self
     # The backend used for tensors created without an explicit backend:.
     # Starts as the MAUROGRAD_BACKEND environment variable (e.g. "mlx"), or

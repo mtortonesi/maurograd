@@ -44,11 +44,18 @@ static VALUE sym_col;
 /* ---------- Helper functions ---------- */
 #include <math.h>
 
+/* Whether any of the n floats is NaN or infinite: x * 0 is 0 for finite x
+ * and NaN otherwise, so the sum of those is NaN exactly when one is. No
+ * branch in the loop, and eight partial sums, so that it vectorizes. */
 static inline int any_nonfinite(const float *p, size_t n) {
-    for (size_t i = 0; i < n; i++) {
-        if (!isfinite(p[i])) return 1;
-    }
-    return 0;
+    float acc[8] = {0};
+    size_t i = 0;
+    for (; i + 8 <= n; i += 8)
+        for (int l = 0; l < 8; l++) acc[l] += p[i + l] * 0.0f;
+    for (; i < n; i++) acc[0] += p[i] * 0.0f;
+    float total = 0.0f;
+    for (int l = 0; l < 8; l++) total += acc[l];
+    return total != total;
 }
 
 static inline VALUE sfloat_new_2d(size_t row, size_t col)
@@ -122,35 +129,34 @@ static inline void im2col_f32(const float *x, float *col, int N, int C, int H,
                               int W, int Kh, int Kw, int stride, int pad,
                               int OH, int OW)
 {
-  // 1) im2col: col[row, k] with row = ((n*OH + oy)*OW + ox)
-  // k enumerates (c, ky, kx) in channel-major order:
-  // k = c*(Kh*Kw) + ky*Kw + kx
-  const int K    = C*Kh*Kw;
+  // col[row, k] with row = ((n*OH + oy)*OW + ox) and k = c*(Kh*Kw) + ky*Kw + kx
+  // (channel-major). Every value is written, the padding's as zeros. The
+  // kernel columns inside the input, [kx0, kx1), are found once per output
+  // column, so that the innermost loop is a plain copy.
+  const int K = C*Kh*Kw;
 
-  // Not needed as we overwrite all values
-  // const int rows = N*OH*OW;
-  // memset(col, 0, (size_t)rows * (size_t)K * sizeof(float));
-
-  int row = 0;
+  float *dst = col;
   for (int n = 0; n < N; n++) {
     for (int oy = 0; oy < OH; oy++) {
       const int base_y = oy * stride - pad;
-      for (int ox = 0; ox < OW; ox++, row++) {
+      for (int ox = 0; ox < OW; ox++, dst += K) {
         const int base_x = ox * stride - pad;
+        const int kx0 = base_x < 0 ? -base_x : 0;
+        const int kx1 = base_x + Kw > W ? W - base_x : Kw;
 
-        int k = 0;
+        float *d = dst;
         for (int c = 0; c < C; c++) {
-          const int xc_base = (n * C + c) * H * W;
-          for (int ky = 0; ky < Kh; ky++) {
+          const float *xc = x + (size_t)(n * C + c) * H * W;
+          for (int ky = 0; ky < Kh; ky++, d += Kw) {
             const int iy = base_y + ky;
-            for (int kx = 0; kx < Kw; kx++, k++) {
-              const int ix = base_x + kx;
-              float v = 0.0f;
-              if ((unsigned)iy < (unsigned)H && (unsigned)ix < (unsigned)W) {
-                v = x[xc_base + iy * W + ix];
-              }
-              col[row * K + k] = v;
+            if ((unsigned)iy >= (unsigned)H || kx0 >= kx1) {
+              memset(d, 0, sizeof(float) * (size_t)Kw);
+              continue;
             }
+            const float *src = xc + iy * W + base_x;
+            for (int kx = 0; kx < kx0; kx++) d[kx] = 0.0f;
+            for (int kx = kx0; kx < kx1; kx++) d[kx] = src[kx];
+            for (int kx = kx1; kx < Kw; kx++) d[kx] = 0.0f;
           }
         }
       }
@@ -162,25 +168,30 @@ static inline void col2im_f32(const float *dcol, float *dx, int N, int C, int H,
                               int W, int Kh, int Kw, int stride, int pad,
                               int OH, int OW)
 {
+    // The adjoint of im2col_f32: adds each row's values back into the
+    // receptive field they came from (padding cells dropped), with the same
+    // per-column range of kernel columns inside the input.
     memset(dx, 0, sizeof(float) * (size_t)N * (size_t)C * (size_t)H * (size_t)W);
 
-    int cols = C * Kh * Kw;
-
-    int row = 0;
+    const int K = C * Kh * Kw;
+    const float *src = dcol;
     for (int n = 0; n < N; n++) {
         for (int oy = 0; oy < OH; oy++) {
-            for (int ox = 0; ox < OW; ox++, row++) {
-                int col = 0;
+            const int base_y = oy * stride - pad;
+            for (int ox = 0; ox < OW; ox++, src += K) {
+                const int base_x = ox * stride - pad;
+                const int kx0 = base_x < 0 ? -base_x : 0;
+                const int kx1 = base_x + Kw > W ? W - base_x : Kw;
+                if (kx0 >= kx1) continue;
+
+                const float *s = src;
                 for (int c = 0; c < C; c++) {
-                    for (int ky = 0; ky < Kh; ky++) {
-                        int iy = oy * stride + ky - pad;
-                        for (int kx = 0; kx < Kw; kx++, col++) {
-                            int ix = ox * stride + kx - pad;
-                            if (iy >= 0 && iy < H && ix >= 0 && ix < W) {
-                                size_t idx = ((size_t)((n*C + c)*H + iy))*W + (size_t)ix;
-                                dx[idx] += dcol[(size_t)row * (size_t)cols + (size_t)col];
-                            }
-                        }
+                    float *dc = dx + (size_t)(n * C + c) * H * W;
+                    for (int ky = 0; ky < Kh; ky++, s += Kw) {
+                        const int iy = base_y + ky;
+                        if ((unsigned)iy >= (unsigned)H) continue;
+                        float *d = dc + iy * W + base_x;
+                        for (int kx = kx0; kx < kx1; kx++) d[kx] += s[kx];
                     }
                 }
             }
@@ -455,12 +466,6 @@ static void* conv2d_backward_nogvl(void *ptr)
     // 1) pack dout -> dout2d
     pack_dout2d_nchw(a->dout, a->dout2d, a->N, a->Cout, a->OH, a->OW);
 
-    if (a->dout2d) {
-        // Full-array check; could be restricted to a subset for speed.
-        if (any_nonfinite(a->dout2d, (size_t)a->rows * (size_t)a->Cout)) {
-            a->bad = 1; a->bad_where = 1; return NULL;
-        }
-    }
 
 
     // 2) db
@@ -519,11 +524,6 @@ static void* conv2d_backward_nogvl(void *ptr)
                         0.0f,
                         a->dcol, a->K);
 
-            if (a->want_dx && a->dcol) {
-                if (any_nonfinite(a->dcol, (size_t)a->rows * (size_t)a->K)) {
-                    a->bad = 1; a->bad_where = 3; return NULL;
-                }
-            }
 
             col2im_f32(a->dcol, a->dx,
                        a->N, a->C, a->H, a->W,
@@ -1114,6 +1114,42 @@ static VALUE mg_greater(VALUE self, VALUE va, VALUE vb, VALUE vor_equal)
     return vy;
 }
 
+/* The sum over every axis but the second (the channels) of an [N, C, ...]
+ * array: an SFloat [C], accumulated in double. A bias's gradient, which
+ * Numo computes several times slower (a multi-axis sum of a strided view). */
+static VALUE mg_channel_sum(VALUE self, VALUE vx)
+{
+    check_sfloat_contiguous(vx, "x");
+    narray_t *nx;
+    GetNArray(vx, nx);
+    if (nx->ndim < 2) rb_raise(rb_eArgError, "channel_sum: x must be [N, C, ...]");
+
+    const size_t n = nx->shape[0], c = nx->shape[1];
+    const size_t inner = (n * c) == 0 ? 0 : nx->size / (n * c);
+    size_t shape[1] = { c };
+    VALUE vy = nary_new(cSFloat_, 1, shape);
+    const float *restrict x = (const float*)na_data_for_read(vx);
+    float *restrict y = (float*)na_data_for_write(vy);
+
+    for (size_t j = 0; j < c; j++) {
+        double total = 0.0;
+        for (size_t i = 0; i < n; i++) {
+            const float *restrict row = x + (i * c + j) * inner;
+            /* Eight independent partial sums, so that the loop vectorizes. */
+            float part[8] = {0};
+            size_t k = 0;
+            for (; k + 8 <= inner; k += 8)
+                for (int l = 0; l < 8; l++) part[l] += row[k + l];
+            for (; k < inner; k++) part[0] += row[k];
+            for (int l = 0; l < 8; l++) total += part[l];
+        }
+        y[j] = (float)total;
+    }
+
+    RB_GC_GUARD(vx);
+    return vy;
+}
+
 /* y = max(x, 0), any shape. */
 static VALUE mg_relu_forward(VALUE self, VALUE vx)
 {
@@ -1530,6 +1566,7 @@ void Init_maurograd_ext(void)
     rb_define_singleton_method(mExt, "greater", mg_greater, 3);
     rb_define_singleton_method(mExt, "relu_forward", mg_relu_forward, 1);
     rb_define_singleton_method(mExt, "relu_backward", mg_relu_backward, 2);
+    rb_define_singleton_method(mExt, "channel_sum", mg_channel_sum, 1);
 
     rb_define_singleton_method(mExt, "batchnorm2d_forward", mg_batchnorm2d_forward, 6);
     rb_define_singleton_method(mExt, "batchnorm2d_backward", mg_batchnorm2d_backward, 5);

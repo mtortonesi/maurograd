@@ -108,7 +108,7 @@ module Maurograd
         # @param axes [Array<Integer>] non-negative, sorted
         # @param keepdims [Boolean]
         # @return [Numo::NArray] the sum over the axes, in x's dtype
-        def reduce_sum(x, axes, keepdims) = reduce(:sum, x, axes, keepdims)
+        def reduce_sum(x, axes, keepdims) = channel_sum(x, axes, keepdims) || reduce(:sum, x, axes, keepdims)
 
         # @param x [Numo::NArray]
         # @param axes [Array<Integer>] non-negative, sorted
@@ -191,6 +191,19 @@ module Maurograd
           Maurograd::Ext.conv2d_forward(CPU.contiguous_sfloat(x), CPU.contiguous_sfloat(w), nil, stride, padding, {})
         end
 
+        # conv2d, keeping its im2col (the workspace) for the weight
+        # gradient (see .conv2d_weight_grad_using). nil for other dtypes.
+        #
+        # @return [Array(Numo::SFloat, Hash), nil] [y, side data]
+        def conv2d_saving(x, w, stride, padding)
+          return nil unless x.is_a?(::Numo::SFloat)
+
+          workspace = {}
+          xc = CPU.contiguous_sfloat(x)
+          y = Maurograd::Ext.conv2d_forward(xc, CPU.contiguous_sfloat(w), nil, stride, padding, workspace)
+          [y, {x: x, contiguous_x: xc, kernel: w.shape[2..], stride: stride, padding: padding, workspace: workspace}]
+        end
+
         # @param x [Numo::SFloat] [N, Cin, H, W]
         # @param w [Numo::SFloat] [Cin, Cout, KH, KW]
         # @param stride [Integer]
@@ -203,7 +216,7 @@ module Maurograd
           Maurograd::Ext.conv_transpose2d_forward(CPU.contiguous_sfloat(x), CPU.contiguous_sfloat(w), stride, padding, oh, ow)
         end
 
-        # Recomputes the im2col of x (the eager engine keeps the forward's).
+        # Recomputes the im2col of x (see .conv2d_weight_grad_using).
         #
         # @param x [Numo::SFloat] [N, C, H, W]
         # @param g [Numo::SFloat] [N, Cout, OH, OW]
@@ -213,12 +226,17 @@ module Maurograd
         # @return [Numo::SFloat] [Cout, C, KH, KW]
         def conv2d_weight_grad(x, g, kernel, stride, padding)
           f32!(:conv2d_weight_grad, x)
-          # The C kernel takes the weight for its shape (and for dx, not
-          # wanted here): zeros stand in for it.
-          w = ::Numo::SFloat.zeros(g.shape[1], x.shape[1], *kernel)
-          Maurograd::Ext.conv2d_backward(
-            CPU.contiguous_sfloat(x), w, CPU.contiguous_sfloat(g), stride, padding, false, true, false, {}
-          )[1]
+          weight_grad(CPU.contiguous_sfloat(x), g, kernel, stride, padding, {})
+        end
+
+        # conv2d_weight_grad with the im2col conv2d_saving kept, when x is
+        # that convolution's input (and the window the same); else nil.
+        #
+        # @return [Numo::SFloat, nil]
+        def conv2d_weight_grad_using(saved, x, g, kernel, stride, padding)
+          return nil unless saved[:x].equal?(x) && saved[:kernel] == kernel && saved[:stride] == stride && saved[:padding] == padding
+
+          weight_grad(saved[:contiguous_x], g, kernel, stride, padding, saved[:workspace])
         end
 
         # @param x [Numo::SFloat] [N, C, H, W]
@@ -228,9 +246,22 @@ module Maurograd
         # @return [Numo::SFloat] [N, C, OH, OW]
         def maxpool2d(x, kernel, stride, padding)
           f32!(:maxpool2d, x)
-          CPU.maxpool2d_forward(x, *kernel, stride, padding).first
+          Maurograd::Ext.maxpool2d_forward(CPU.contiguous_sfloat(x), *kernel, stride, padding).first
         end
 
+        # maxpool2d, keeping the argmax of each window for
+        # .maxpool2d_grad_using. nil for other dtypes.
+        #
+        # @return [Array(Numo::SFloat, Hash), nil] [y, side data]
+        def maxpool2d_saving(x, kernel, stride, padding)
+          return nil unless x.is_a?(::Numo::SFloat)
+
+          y, argmax = Maurograd::Ext.maxpool2d_forward(CPU.contiguous_sfloat(x), *kernel, stride, padding)
+          [y, {x: x, kernel: kernel, stride: stride, padding: padding, argmax: argmax}]
+        end
+
+        # Recomputes the argmax of each window (see .maxpool2d_grad_using).
+        #
         # @param g [Numo::SFloat] [N, C, OH, OW]
         # @param x [Numo::SFloat] [N, C, H, W]
         # @param kernel [Array<Integer>] [KH, KW]
@@ -239,7 +270,18 @@ module Maurograd
         # @return [Numo::SFloat] [N, C, H, W]
         def maxpool2d_grad(g, x, kernel, stride, padding)
           f32!(:maxpool2d_grad, x)
-          CPU.maxpool2d_backward(CPU.maxpool2d_forward(x, *kernel, stride, padding).last, g)
+          argmax = Maurograd::Ext.maxpool2d_forward(CPU.contiguous_sfloat(x), *kernel, stride, padding).last
+          Maurograd::Ext.maxpool2d_backward(CPU.contiguous_sfloat(g), argmax, x.shape)
+        end
+
+        # maxpool2d_grad with the argmax maxpool2d_saving kept, when x is that
+        # pooling's input (and the window the same); else nil.
+        #
+        # @return [Numo::SFloat, nil]
+        def maxpool2d_grad_using(saved, g, x, kernel, stride, padding)
+          return nil unless saved[:x].equal?(x) && saved[:kernel] == kernel && saved[:stride] == stride && saved[:padding] == padding
+
+          Maurograd::Ext.maxpool2d_backward(CPU.contiguous_sfloat(g), saved[:argmax], x.shape)
         end
 
         # --- Creation -----------------------------------------------------------
@@ -313,9 +355,23 @@ module Maurograd
         # @return [Numo::SFloat] [N, C, H, W]
         def batchnorm2d(x, gamma, beta, eps)
           f32!(:batchnorm2d, x)
-          CPU.batchnorm2d_forward(x, nil, nil, gamma, beta, eps).first
+          batchnorm(x, gamma, beta, eps).first
         end
 
+        # batchnorm2d, keeping the standardized input and the inverse
+        # standard deviations for .batchnorm2d_grad_using. nil for other
+        # dtypes.
+        #
+        # @return [Array(Numo::SFloat, Hash), nil] [y, side data]
+        def batchnorm2d_saving(x, gamma, beta, eps)
+          return nil unless x.is_a?(::Numo::SFloat)
+
+          y, x_hat, inv_std = batchnorm(x, gamma, beta, eps)
+          [y, {x: x, gamma: gamma, eps: eps, x_hat: x_hat, inv_std: inv_std}]
+        end
+
+        # Recomputes the statistics from x (see .batchnorm2d_grad_using).
+        #
         # @param g [Numo::SFloat] [N, C, H, W]
         # @param x [Numo::SFloat] [N, C, H, W]
         # @param gamma [Numo::SFloat] [C]
@@ -323,8 +379,18 @@ module Maurograd
         # @return [Array<Numo::SFloat>] [dx, dgamma, dbeta]
         def batchnorm2d_grad(g, x, gamma, eps)
           f32!(:batchnorm2d_grad, x)
-          ctx = CPU.batchnorm2d_forward(x, nil, nil, gamma, nil, eps)[1]
-          CPU.batchnorm2d_backward(ctx, g, training: true)
+          _, x_hat, inv_std = batchnorm(x, gamma, nil, eps)
+          Maurograd::Ext.batchnorm2d_backward(CPU.contiguous_sfloat(g), x_hat, inv_std, CPU.contiguous_sfloat(gamma), true)
+        end
+
+        # batchnorm2d_grad with what batchnorm2d_saving kept, for the same x,
+        # gamma and eps; else nil.
+        #
+        # @return [Array<Numo::SFloat>, nil]
+        def batchnorm2d_grad_using(saved, g, x, gamma, eps)
+          return nil unless saved[:x].equal?(x) && saved[:gamma].equal?(gamma) && saved[:eps] == eps
+
+          Maurograd::Ext.batchnorm2d_backward(CPU.contiguous_sfloat(g), saved[:x_hat], saved[:inv_std], CPU.contiguous_sfloat(gamma), true)
         end
 
         # @param x [Numo::SFloat] [N, C, ...]
@@ -335,9 +401,23 @@ module Maurograd
         # @return [Numo::SFloat]
         def group_norm(x, gamma, beta, groups, eps)
           f32!(:group_norm, x)
-          CPU.group_norm_forward(x, gamma, beta, groups, eps).first
+          group_normalize(x, gamma, beta, groups, eps).first
         end
 
+        # group_norm, keeping the standardized input and the inverse
+        # standard deviations for .group_norm_grad_using. nil for other
+        # dtypes.
+        #
+        # @return [Array(Numo::SFloat, Hash), nil] [y, side data]
+        def group_norm_saving(x, gamma, beta, groups, eps)
+          return nil unless x.is_a?(::Numo::SFloat)
+
+          y, x_hat, inv_std = group_normalize(x, gamma, beta, groups, eps)
+          [y, {x: x, gamma: gamma, groups: groups, eps: eps, x_hat: x_hat, inv_std: inv_std}]
+        end
+
+        # Recomputes the statistics from x (see .group_norm_grad_using).
+        #
         # @param g [Numo::SFloat] [N, C, ...]
         # @param x [Numo::SFloat] [N, C, ...]
         # @param gamma [Numo::SFloat] [C]
@@ -346,7 +426,19 @@ module Maurograd
         # @return [Array<Numo::SFloat>] [dx, dgamma, dbeta]
         def group_norm_grad(g, x, gamma, groups, eps)
           f32!(:group_norm_grad, x)
-          CPU.group_norm_backward(CPU.group_norm_forward(x, gamma, nil, groups, eps)[1], g)
+          _, x_hat, inv_std = group_normalize(x, gamma, nil, groups, eps)
+          Maurograd::Ext.group_norm_backward(CPU.contiguous_sfloat(g), x_hat, inv_std, CPU.contiguous_sfloat(gamma), groups)
+        end
+
+        # group_norm_grad with what group_norm_saving kept, for the same x,
+        # gamma, groups and eps; else nil.
+        #
+        # @return [Array<Numo::SFloat>, nil]
+        def group_norm_grad_using(saved, g, x, gamma, groups, eps)
+          same = saved[:x].equal?(x) && saved[:gamma].equal?(gamma) && saved[:groups] == groups && saved[:eps] == eps
+          return nil unless same
+
+          Maurograd::Ext.group_norm_backward(CPU.contiguous_sfloat(g), saved[:x_hat], saved[:inv_std], CPU.contiguous_sfloat(gamma), groups)
         end
 
         # Numo's reductions return a Ruby number when they reduce every
@@ -360,6 +452,58 @@ module Maurograd
           x.class.cast(x.public_send(method, axis: axes, keepdims: keepdims))
         end
         private_class_method :reduce
+
+        # The weight gradient of a convolution of x (contiguous), through
+        # the C kernel, which takes the weight only for its shape (zeros
+        # stand in for it) and reuses an im2col in the workspace if any.
+        #
+        # @private
+        def self.weight_grad(x, g, kernel, stride, padding, workspace)
+          w = ::Numo::SFloat.zeros(g.shape[1], x.shape[1], *kernel)
+          Maurograd::Ext.conv2d_backward(x, w, CPU.contiguous_sfloat(g), stride, padding, false, true, false, workspace)[1]
+        end
+
+        private_class_method :weight_grad
+
+        # [y, x_hat, inv_std] of batch normalization with the batch's
+        # statistics (beta may be nil: no shift).
+        #
+        # @private
+        def self.batchnorm(x, gamma, beta, eps)
+          y, x_hat, _mean, _var, inv_std = Maurograd::Ext.batchnorm2d_forward(
+            CPU.contiguous_sfloat(x), nil, nil, CPU.contiguous_sfloat(gamma), beta && CPU.contiguous_sfloat(beta), eps
+          )
+          [y, x_hat, inv_std]
+        end
+
+        private_class_method :batchnorm
+
+        # [y, x_hat, inv_std] of group normalization (beta may be nil).
+        #
+        # @private
+        def self.group_normalize(x, gamma, beta, groups, eps)
+          Maurograd::Ext.group_norm_forward(
+            CPU.contiguous_sfloat(x), CPU.contiguous_sfloat(gamma), beta && CPU.contiguous_sfloat(beta), groups, eps
+          )
+        end
+
+        private_class_method :group_normalize
+
+        # The C sum over every axis but the channels (a bias's gradient), for
+        # f32 [N, C, ...] arrays (else nil).
+        #
+        # @private
+        def self.channel_sum(x, axes, keepdims)
+          return nil unless x.is_a?(::Numo::SFloat) && x.ndim >= 3 && axes == [0, *2...x.ndim]
+
+          sum = Maurograd::Ext.channel_sum(CPU.contiguous_sfloat(x))
+          return sum unless keepdims
+
+          shape = [1, x.shape[1], *[1] * (x.ndim - 2)]
+          sum.empty? ? ::Numo::SFloat.zeros(*shape) : sum.reshape(*shape) # Numo can't reshape an empty array
+        end
+
+        private_class_method :channel_sum
 
         # The C comparison, for the operands it takes (else nil).
         #

@@ -27,11 +27,15 @@ module Maurograd
       @signatures: Hash[IR::OpDef, untyped]
       @signature_count: Integer
       @kernel_methods: Hash[IR::OpDef, Method | false]
+      @saving_methods: Hash[IR::OpDef, Method | false]
+      @using_methods: Hash[IR::OpDef, Method | false]
+      @saved: untyped
 
       def initialize: (untyped backend, ?registry: IR::Registry) -> void
       def emit: (Symbol | IR::OpDef op, *Tensor operands, **untyped attrs) -> (Tensor | Array[Tensor])
       def constant: (value: Numeric, ?dtype: Symbol) -> Tensor
       def with_registry: [T] (IR::Registry registry) { () -> T } -> T
+      def with_saved: [T] (untyped saved) { () -> T } -> T
       def method_missing: (Symbol name, *untyped operands, **untyped attrs) -> untyped
       def respond_to_missing?: (Symbol name, ?bool include_private) -> bool
 
@@ -40,6 +44,8 @@ module Maurograd
       def check_operand: (IR::OpDef op, untyped tensor) -> void
       def signature: (IR::OpDef op, Array[Tensor] operands, Hash[Symbol, untyped] attrs) -> Signature
       def run_kernel: (IR::OpDef op, Array[Tensor] operands, Signature sig) -> untyped
+      def run_saving_kernel: (IR::OpDef op, Array[Tensor] operands, Signature sig) -> [untyped, untyped]?
+      def kernel_method: (Hash[IR::OpDef, Method | false] cache, IR::OpDef op, String suffix) -> (Method | false)
       def decomposition: (IR::OpDef op, Array[Tensor] operands, Hash[Symbol, untyped] attrs, Array[IR::Type] result_types) -> (Tensor | Array[Tensor])
       def check_result: (IR::OpDef op, untyped array, IR::Type type) -> void
     end

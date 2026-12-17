@@ -1,5 +1,4 @@
 require_relative "../tensor"
-require_relative "../ops/conv2d"
 require_relative "../utils/utils"
 require_relative "module"
 
@@ -13,19 +12,20 @@ module Maurograd
     # -----------------------------
     # - Own trainable parameters (weights and bias)
     # - Initialize parameters with a suitable strategy
-    # - Expose a forward(input) method that applies the corresponding Op
+    # - Expose a forward(input) method that applies the convolution
     #
     # What a Layer does NOT do:
     # -------------------------
     # - It does NOT implement the actual convolution math
     # - It does NOT implement backward logic
     #
-    # Those responsibilities belong to Ops::Conv2D, which builds the computation
-    # graph and handles autograd.
+    # Those belong to the operation, Tensor#conv2d: the IR's conv2d op (plus
+    # the bias), whose backend kernel computes it and whose gradient rule
+    # autograd runs.
     #
     # This separation mirrors PyTorch's design:
     # - nn.Conv2d   -> Layer (parameters + forward interface)
-    # - aten/ops    -> low-level operations used by autograd
+    # - aten ops    -> low-level operations used by autograd
     #
     class Conv2D < Module
       attr_accessor :weights, :bias, :stride, :padding
@@ -104,17 +104,13 @@ module Maurograd
 
       # Forward pass of the Conv2D layer.
       #
-      # This method does NOT implement convolution itself.
-      # Instead, it delegates the computation to Ops::Conv2D,
-      # which:
-      # - builds the computation graph
-      # - caches intermediate values for backward
-      # - handles gradient propagation
+      # The convolution itself is Tensor#conv2d's, which records it for
+      # autograd (on the CPU, keeping the im2col for the weight gradient).
       #
       # @param input [Tensor] [N, C_in, H, W]
       # @return [Tensor] [N, C_out, OH, OW]
       def forward(input)
-        Maurograd::Ops::Conv2D.apply(input, @weights, @bias, @stride, @padding)
+        input.conv2d(@weights, @bias, stride: @stride, padding: @padding)
       end
     end
   end

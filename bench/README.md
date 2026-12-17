@@ -6,7 +6,7 @@ compared directly:
 
 | Script | Implementation |
 |---|---|
-| `bench_maurograd_conv.rb` | Maurograd's own `Ops::Conv2D` (im2col + GEMM via the C extension, OpenBLAS) |
+| `bench_maurograd_conv.rb` | Maurograd's own `Tensor#conv2d` (im2col + GEMM via the C extension, OpenBLAS or Accelerate) |
 | `bench_pytorch_conv.py` | PyTorch's `torch.nn.Conv2d` |
 | `bench_torchrb_conv.rb` | [torch-rb](https://github.com/ankane/torch.rb)'s `Torch::NN::Conv2d` (libtorch bindings) |
 

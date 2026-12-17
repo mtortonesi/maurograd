@@ -63,10 +63,9 @@ describe "Conv2D backward" do
     expect(conv.bias.grad).not.to be_nil
 
     # And at the extension level: false flags yield nil gradients.
-    y, ctx = Maurograd::Backends::CPU.conv2d_forward(x.data, conv.weights.data, nil, 1, 0)
-    dx, dw, db = Maurograd::Backends::CPU.conv2d_backward(
-      ctx, Numo::SFloat.ones(*y.shape), want_dx: false, want_dw: true, want_db: false
-    )
+    w = conv.weights.data
+    y = Maurograd::Ext.conv2d_forward(x.data, w, nil, 1, 0, {})
+    dx, dw, db = Maurograd::Ext.conv2d_backward(x.data, w, Numo::SFloat.ones(*y.shape), 1, 0, false, true, false, {})
     expect(dx).to be_nil
     expect(db).to be_nil
     expect(dw.shape).to be == [2, 1, 3, 3]

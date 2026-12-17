@@ -229,6 +229,8 @@ module Maurograd
       def self.leaky_relu: (emitter b, value x, ?negative_slope: Numeric) -> value
       def self.clamp: (emitter b, value x, ?min: Numeric?, ?max: Numeric?) -> value
       def self.softmax: (emitter b, value x, ?axis: Integer) -> value
+      def self.conv2d: (emitter b, value x, value w, ?value? bias, ?stride: Integer, ?padding: Integer) -> value
+      def self.conv_transpose2d: (emitter b, value x, value w, ?value? bias, ?stride: Integer, ?padding: Integer, ?output_padding: Integer | Array[Integer]) -> value
       def self.linear: (emitter b, value x, value w, ?value? bias) -> value
       def self.flatten: (emitter b, value x) -> value
       def self.swapaxes: (emitter b, value x, ?Integer ax0, ?Integer ax1) -> value
@@ -242,6 +244,7 @@ module Maurograd
       def self.bce_with_logits: (emitter b, value logits, value target, ?reduction: Symbol) -> value
       def self.cross_entropy_with_logits: (emitter b, value logits, value target) -> value
       def self.log1p_exp_neg: (emitter b, value abs) -> value
+      def self.add_channel_bias: (emitter b, value y, value? bias) -> value
       def self.same_shape!: (String loss, String what, value x, value target) -> void
     end
   end

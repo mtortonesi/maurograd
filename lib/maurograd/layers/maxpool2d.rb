@@ -1,9 +1,9 @@
-require_relative "../ops/maxpool2d"
+require_relative "../tensor"
 require_relative "module"
 
 module Maurograd
   module Layers
-    # Max pooling of NCHW tensors (see Ops::MaxPool2D).
+    # Max pooling of NCHW tensors (see Tensor#maxpool2d).
     #
     #   MaxPool2D.new(2)   # [N, C, 28, 28] -> [N, C, 14, 14]
     class MaxPool2D < Module
@@ -19,7 +19,7 @@ module Maurograd
       # @param input [Tensor] [N, C, H, W]
       # @return [Tensor] [N, C, OH, OW]
       def forward(input)
-        Maurograd::Ops::MaxPool2D.apply(input, @kh, @kw, @stride, @padding)
+        input.maxpool2d([@kh, @kw], stride: @stride, padding: @padding)
       end
     end
   end

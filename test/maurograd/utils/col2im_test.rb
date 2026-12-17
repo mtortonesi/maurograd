@@ -9,7 +9,7 @@ describe Maurograd::Utils do
       oh = (h + 2 * padding - fh) / stride + 1
       ow = (w + 2 * padding - fw) / stride + 1
 
-      # pad manually (same as Utils.pad_nchw)
+      # pad manually
       if padding > 0
         xp = Numo::SFloat.zeros(n, c, h + 2 * padding, w + 2 * padding)
         xp[true, true, padding...(padding + h), padding...(padding + w)] = x

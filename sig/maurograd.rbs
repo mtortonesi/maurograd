@@ -141,23 +141,6 @@ module Maurograd
       def logdet: (_NativeArray a) -> _NativeArray
       def one_hot: (_NativeArray | Array[Integer] indices, Integer num_classes) -> _NativeArray
 
-      # Fused NN kernels, on NCHW arrays
-      # @returns [y, ctx]
-      def conv2d_forward: (_NativeArray x, _NativeArray w, _NativeArray? b, Integer stride, Integer padding) -> [_NativeArray, untyped]
-      # @returns [dx, dw, db], nil for each gradient not wanted
-      def conv2d_backward: (untyped ctx, _NativeArray dout, want_dx: bool, want_dw: bool, want_db: bool) -> [_NativeArray?, _NativeArray?, _NativeArray?]
-      def conv_transpose2d_forward: (_NativeArray x, _NativeArray w, _NativeArray? b, Integer stride, Integer padding, Integer output_padding) -> [_NativeArray, untyped]
-      def conv_transpose2d_backward: (untyped ctx, _NativeArray dout, want_dx: bool, want_dw: bool, want_db: bool) -> [_NativeArray?, _NativeArray?, _NativeArray?]
-      def maxpool2d_forward: (_NativeArray x, Integer kh, Integer kw, Integer stride, Integer padding) -> [_NativeArray, untyped]
-      def maxpool2d_backward: (untyped ctx, _NativeArray dout) -> _NativeArray
-      def relu_forward: (_NativeArray x) -> [_NativeArray, untyped]
-      def relu_backward: (untyped ctx, _NativeArray dout) -> _NativeArray
-      # @returns [y, ctx, batch_mean, batch_var]
-      def batchnorm2d_forward: (_NativeArray x, _NativeArray? mean, _NativeArray? var, _NativeArray? gamma, _NativeArray? beta, Numeric eps) -> [_NativeArray, untyped, _NativeArray, _NativeArray]
-      # @returns [dx, dgamma, dbeta]
-      def batchnorm2d_backward: (untyped ctx, _NativeArray dout, training: bool) -> [_NativeArray, _NativeArray?, _NativeArray?]
-      def group_norm_forward: (_NativeArray x, _NativeArray? gamma, _NativeArray? beta, Integer groups, Numeric eps) -> [_NativeArray, untyped]
-      def group_norm_backward: (untyped ctx, _NativeArray dout) -> [_NativeArray, _NativeArray?, _NativeArray?]
     end
 
     def self.register: (Symbol | String name, _Backend backend) -> _Backend
@@ -204,10 +187,14 @@ module Maurograd
         def self.inv: (Numo::NArray a) -> Numo::NArray
         def self.logdet: (Numo::NArray a) -> Numo::NArray
         def self.conv2d: (Numo::NArray x, Numo::NArray w, Integer stride, Integer padding) -> Numo::NArray
+        def self.conv2d_saving: (Numo::NArray x, Numo::NArray w, Integer stride, Integer padding) -> [Numo::NArray, Hash[Symbol, untyped]]?
         def self.conv_transpose2d: (Numo::NArray x, Numo::NArray w, Integer stride, Integer padding, Array[Integer] output_padding) -> Numo::NArray
         def self.conv2d_weight_grad: (Numo::NArray x, Numo::NArray g, Array[Integer] kernel, Integer stride, Integer padding) -> Numo::NArray
+        def self.conv2d_weight_grad_using: (Hash[Symbol, untyped] saved, Numo::NArray x, Numo::NArray g, Array[Integer] kernel, Integer stride, Integer padding) -> Numo::NArray?
         def self.maxpool2d: (Numo::NArray x, Array[Integer] kernel, Integer stride, Integer padding) -> Numo::NArray
+        def self.maxpool2d_saving: (Numo::NArray x, Array[Integer] kernel, Integer stride, Integer padding) -> [Numo::NArray, Hash[Symbol, untyped]]?
         def self.maxpool2d_grad: (Numo::NArray g, Numo::NArray x, Array[Integer] kernel, Integer stride, Integer padding) -> Numo::NArray
+        def self.maxpool2d_grad_using: (Hash[Symbol, untyped] saved, Numo::NArray g, Numo::NArray x, Array[Integer] kernel, Integer stride, Integer padding) -> Numo::NArray?
         def self.constant: (Numeric value, Symbol dtype) -> Numo::NArray
         def self.one_hot: (Numo::NArray indices, Integer num_classes, Symbol dtype) -> Numo::NArray
         def self.cast: (Numo::NArray x, Symbol dtype) -> Numo::NArray
@@ -217,12 +204,20 @@ module Maurograd
         def self.relu: (Numo::NArray x) -> Numo::NArray
         def self.relu_grad: (Numo::NArray g, Numo::NArray x) -> Numo::NArray
         def self.batchnorm2d: (Numo::NArray x, Numo::NArray gamma, Numo::NArray beta, Numeric eps) -> Numo::NArray
+        def self.batchnorm2d_saving: (Numo::NArray x, Numo::NArray gamma, Numo::NArray beta, Numeric eps) -> [Numo::NArray, Hash[Symbol, untyped]]?
         def self.batchnorm2d_grad: (Numo::NArray g, Numo::NArray x, Numo::NArray gamma, Numeric eps) -> Array[Numo::NArray]
+        def self.batchnorm2d_grad_using: (Hash[Symbol, untyped] saved, Numo::NArray g, Numo::NArray x, Numo::NArray gamma, Numeric eps) -> Array[Numo::NArray]?
         def self.group_norm: (Numo::NArray x, Numo::NArray gamma, Numo::NArray beta, Integer groups, Numeric eps) -> Numo::NArray
+        def self.group_norm_saving: (Numo::NArray x, Numo::NArray gamma, Numo::NArray beta, Integer groups, Numeric eps) -> [Numo::NArray, Hash[Symbol, untyped]]?
         def self.group_norm_grad: (Numo::NArray g, Numo::NArray x, Numo::NArray gamma, Integer groups, Numeric eps) -> Array[Numo::NArray]
+        def self.group_norm_grad_using: (Hash[Symbol, untyped] saved, Numo::NArray g, Numo::NArray x, Numo::NArray gamma, Integer groups, Numeric eps) -> Array[Numo::NArray]?
         def self.reduce: (Symbol method, Numo::NArray x, Array[Integer] axes, bool keepdims) -> Numo::NArray
         def self.f32!: (Symbol name, Numo::NArray x) -> void
         def self.compare: (Numo::NArray a, Numo::NArray b, bool or_equal) -> Numo::SFloat?
+        def self.channel_sum: (Numo::NArray x, Array[Integer] axes, bool keepdims) -> Numo::SFloat?
+        def self.weight_grad: (Numo::SFloat x, Numo::NArray g, Array[Integer] kernel, Integer stride, Integer padding, Hash[Symbol, untyped] workspace) -> Numo::SFloat
+        def self.batchnorm: (Numo::NArray x, Numo::NArray gamma, Numo::NArray? beta, Numeric eps) -> [Numo::SFloat, Numo::SFloat, Numo::SFloat]
+        def self.group_normalize: (Numo::NArray x, Numo::NArray gamma, Numo::NArray? beta, Integer groups, Numeric eps) -> [Numo::SFloat, Numo::SFloat, Numo::SFloat]
       end
 
       def self.ir_kernels: () -> singleton(Kernels)
@@ -255,7 +250,7 @@ module Maurograd
       def gradients: (Backends::_NativeArray? grad) -> (Tensor | Array[Tensor])?
     end
 
-    def self.reverse_topological: (Tensor root) -> Array[[Ops::_Op | Node, Tensor]]
+    def self.reverse_topological: (Tensor root) -> Array[[Node, Tensor]]
     def self.backpropagate: (Tensor root) -> void
   end
 
@@ -264,7 +259,7 @@ module Maurograd
   class Tensor
     attr_reader data: Backends::_NativeArray
     attr_accessor grad: Backends::_NativeArray?
-    attr_accessor creator: (Ops::_Op | Autograd::Node)?
+    attr_accessor creator: Autograd::Node?
     attr_reader requires_grad: bool
     attr_reader backend: Backends::_Backend
 
@@ -341,104 +336,28 @@ module Maurograd
     def chunk: (Integer n, ?axis: Integer) -> Array[Tensor]
 
     # Images (NCHW)
-    def conv2d: (tensor_data other) -> Tensor
-    def conv_transpose2d: (Tensor weight, ?Tensor? bias, ?stride: Integer, ?padding: Integer, ?output_padding: Integer) -> Tensor
+    def conv2d: (tensor_data weight, ?tensor_data? bias, ?stride: Integer, ?padding: Integer) -> Tensor
+    def conv_transpose2d: (tensor_data weight, ?tensor_data? bias, ?stride: Integer, ?padding: Integer, ?output_padding: Integer | Array[Integer]) -> Tensor
     def maxpool2d: (Integer | [Integer, Integer] kernel_size, ?stride: Integer?, ?padding: Integer) -> Tensor
     def upsample2d: (?Integer scale) -> Tensor
   end
 
-  # The old-style autograd operations (convolution, pooling,
-  # normalization, dropout), until A2 moves them to the IR. Each op class
-  # has an `apply` class method, which builds the op and runs it, and its
-  # instances follow _Op.
-  module Ops
-    # What every op does once built.
-    interface _Op
-      # The input tensors: the edges Tensor#backward follows.
-      def inputs: () -> Array[Tensor]
-
-      # Computes the output, recording the op as its creator when an input
-      # requires grad.
-      def forward: () -> Tensor
-
-      # Adds dL/d(input) to every input that requires grad.
-      # @parameter grad_output dL/d(output), of the output's shape.
-      def backward: (Backends::_NativeArray grad_output) -> void
-    end
-
-    # What Ops::BatchNorm2D reads and updates: Layers::BatchNorm2D.
-    interface _RunningStats
-      def running_mean: () -> Backends::_NativeArray
-      def running_mean=: (Backends::_NativeArray) -> Backends::_NativeArray
-      def running_var: () -> Backends::_NativeArray
-      def running_var=: (Backends::_NativeArray) -> Backends::_NativeArray
-    end
-
-    def self.backend_of: (*Tensor? tensors) -> Backends::_Backend
-    def self.requires_grad?: (*Tensor? tensors) -> bool
-
-    class Conv2D
-      include _Op
-      attr_reader stride: Integer
-      attr_reader padding: Integer
-      def self.apply: (Tensor input, Tensor weight, ?Tensor? bias, ?Integer stride, ?Integer padding) -> Tensor
-    end
-
-    class ConvTranspose2D
-      include _Op
-      attr_reader stride: Integer
-      attr_reader padding: Integer
-      attr_reader output_padding: Integer
-      def self.apply: (Tensor input, Tensor weight, ?Tensor? bias, ?stride: Integer, ?padding: Integer, ?output_padding: Integer) -> Tensor
-      def self.output_size: (Array[Integer] input_shape, Array[Integer] weight_shape, Integer stride, Integer padding, Integer output_padding) -> [Integer, Integer]
-    end
-
-    class MaxPool2D
-      include _Op
-      attr_reader kernel_h: Integer
-      attr_reader kernel_w: Integer
-      attr_reader stride: Integer
-      attr_reader padding: Integer
-      def self.apply: (Tensor input, Integer kernel_h, Integer kernel_w, ?Integer? stride, ?Integer padding) -> Tensor
-    end
-
-    class BatchNorm2D
-      include _Op
-      def self.apply: (Tensor input, Tensor? gamma, Tensor? beta, stats: _RunningStats, ?training: bool, ?momentum: Numeric, ?eps: Numeric) -> Tensor
-    end
-
-    class GroupNorm
-      include _Op
-      def self.apply: (Tensor input, Tensor? gamma, Tensor? beta, groups: Integer, ?eps: Numeric) -> Tensor
-    end
-
-    class Dropout
-      include _Op
-      def self.apply: (Tensor input, ?p: Numeric, ?training: bool) -> Tensor
-      def self.validate_p!: (Numeric p) -> void
-    end
-  end
-
-  # Loss functions: ops whose output is a scalar.
+  # Loss functions: each .apply returns a scalar Tensor.
   module Losses
     class MSE
-      include Ops::_Op
       def self.apply: (Tensor pred, Tensor target) -> Tensor
     end
 
     class BCE
-      include Ops::_Op
       def self.apply: (Tensor pred, Tensor target, ?eps: Numeric) -> Tensor
     end
 
     class BCEWithLogits
-      include Ops::_Op
       REDUCTIONS: Array[Symbol]
       def self.apply: (Tensor logits, Tensor target, ?reduction: :mean | :sum) -> Tensor
     end
 
     class CrossEntropyWithLogits
-      include Ops::_Op
       def self.apply: (Tensor logits, Tensor target) -> Tensor
     end
   end
@@ -527,7 +446,6 @@ module Maurograd
       def forward: (Tensor input) -> Tensor
     end
 
-    # Its running statistics make it an Ops::_RunningStats.
     class BatchNorm2D < Module
       attr_accessor gamma: Tensor
       attr_accessor beta: Tensor
@@ -537,6 +455,10 @@ module Maurograd
       attr_accessor eps: Numeric
       def initialize: (Integer num_features, ?momentum: Numeric, ?eps: Numeric) -> void
       def forward: (Tensor input) -> Tensor
+
+      private
+
+      def update_running_statistics: (Eager::Emitter b, Tensor input) -> void
     end
 
     class GroupNorm < Module
@@ -666,11 +588,8 @@ module Maurograd
   end
 
   module Utils
-    def self.unbroadcast: (Backends::_NativeArray grad, Array[Integer] shape, ?Backends::_Backend backend) -> Backends::_NativeArray
-    def self.pad_nchw: (Numo::NArray x, Integer padding) -> Numo::NArray
     def self.im2col: (*untyped args) -> Numo::SFloat
     def self.col2im: (*untyped args) -> Numo::SFloat
-    def self.t2d: (Numo::NArray x) -> Numo::NArray
     def self.assert_finite!: (Backends::_NativeArray | Numo::NArray | Tensor na, where: String) -> void
     def self.rand_norm: (*Integer shape, ?mean: Numeric, ?std: Numeric, ?seed: Integer?) -> Numo::SFloat
     def self.clip_grad_norm_: (Array[Tensor] params, Numeric max_norm, ?eps: Numeric) -> Float

@@ -1,11 +1,10 @@
 require_relative "../tensor"
-require_relative "../ops/conv_transpose2d"
 require_relative "../utils/utils"
 require_relative "module"
 
 module Maurograd
   module Layers
-    # A transposed convolution layer (see Ops::ConvTranspose2D): upsamples
+    # A transposed convolution layer (see Tensor#conv_transpose2d): upsamples
     # feature maps by `stride`, the decoder's counterpart of a strided
     # Conv2D.
     #
@@ -47,8 +46,7 @@ module Maurograd
       # @return [Tensor] [N, Cout, OH, OW], OH = (H - 1) stride - 2 padding + Kh + output_padding
       # @raise [ArgumentError] for an input that doesn't match the weights
       def forward(input)
-        Maurograd::Ops::ConvTranspose2D.apply(input, @weights, @bias,
-          stride: @stride, padding: @padding, output_padding: @output_padding)
+        input.conv_transpose2d(@weights, @bias, stride: @stride, padding: @padding, output_padding: @output_padding)
       end
     end
   end

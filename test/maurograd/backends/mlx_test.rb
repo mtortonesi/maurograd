@@ -132,7 +132,7 @@ describe "MLX backend" do
     it "matches CPU on Conv2D (stride #{stride}, padding #{padding})" do
       Maurograd.seed!(3)
       cpu, mlx = on_both(randn(2, 3, 9, 9), randn(4, 3, 3, 3), randn(4)) do |x, w, b|
-        Maurograd::Ops::Conv2D.apply(x, w, b, stride, padding)
+        x.conv2d(w, b, stride: stride, padding: padding)
       end
       expect_match(cpu, mlx)
     end
@@ -141,7 +141,7 @@ describe "MLX backend" do
   [[2, 2, 2, 0], [3, 3, 2, 0], [3, 2, 1, 1]].each do |kh, kw, stride, padding|
     it "matches CPU on MaxPool2D (#{kh}x#{kw}, stride #{stride}, padding #{padding})" do
       Maurograd.seed!(4)
-      cpu, mlx = on_both(randn(2, 3, 8, 7)) { |x| Maurograd::Ops::MaxPool2D.apply(x, kh, kw, stride, padding) }
+      cpu, mlx = on_both(randn(2, 3, 8, 7)) { |x| x.maxpool2d([kh, kw], stride: stride, padding: padding) }
       expect_match(cpu, mlx)
     end
   end
@@ -151,7 +151,7 @@ describe "MLX backend" do
     x = (Numo::SFloat.new(1, 1, 8, 8).rand * 4).floor # values 0..3; N = C = 1 on purpose
     [[2, 2, 2, 0], [3, 3, 1, 1]].each do |kh, kw, stride, padding|
       Maurograd.seed!(14)
-      cpu, mlx = on_both(x) { |t| Maurograd::Ops::MaxPool2D.apply(t, kh, kw, stride, padding) }
+      cpu, mlx = on_both(x) { |t| t.maxpool2d([kh, kw], stride: stride, padding: padding) }
       expect_match(cpu, mlx)
     end
   end

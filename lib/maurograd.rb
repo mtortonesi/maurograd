@@ -43,14 +43,6 @@ module Maurograd
   # Utilities used by multiple ops (broadcast reduction, im2col/col2im, etc.).
   require_relative "maurograd/utils/utils"
 
-  # The remaining old-style autograd ops (A2 step 4 moves them to the IR).
-  require_relative "maurograd/ops/conv2d"
-  require_relative "maurograd/ops/conv_transpose2d"
-  require_relative "maurograd/ops/maxpool2d"
-  require_relative "maurograd/ops/batchnorm2d"
-  require_relative "maurograd/ops/group_norm"
-  require_relative "maurograd/ops/dropout"
-
   # Layers (high-level modules that own parameters).
   require_relative "maurograd/layers/module"
   require_relative "maurograd/layers/conv2d"

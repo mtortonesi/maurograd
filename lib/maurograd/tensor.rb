@@ -3,9 +3,6 @@ require "numo/narray"
 require_relative "backends"
 require_relative "backends/cpu"
 
-require_relative "ops/conv2d"
-require_relative "ops/maxpool2d"
-
 require_relative "autograd"
 
 module Maurograd
@@ -315,28 +312,33 @@ module Maurograd
     # @raise [ArgumentError] for shapes that don't match
     def matmul(other) = eager.matmul(self, operand(other))
 
-    # Transposed convolution with weight [Cin, Cout, Kh, Kw] (see
-    # Ops::ConvTranspose2D).
+    # Transposed convolution with weight [Cin, Cout, Kh, Kw] (PyTorch's
+    # layout), plus a bias per output channel: the gradient of #conv2d with
+    # respect to its input, used for upsampling.
     #
-    # @param weight [Tensor] [Cin, Cout, Kh, Kw], for self [N, Cin, H, W]
-    # @param bias [Tensor, nil] [Cout]
+    # @param weight [Tensor, Array, native array] [Cin, Cout, Kh, Kw], for self [N, Cin, H, W]
+    # @param bias [Tensor, Array, native array, nil] [Cout]
     # @param stride [Integer]
     # @param padding [Integer]
-    # @param output_padding [Integer] in 0...stride
+    # @param output_padding [Integer, Array<Integer>] in 0...stride; or [along H, along W]
     # @return [Tensor] [N, Cout, OH, OW]
     # @raise [ArgumentError] for inconsistent shapes or arguments
     def conv_transpose2d(weight, bias = nil, stride: 1, padding: 0, output_padding: 0)
-      Ops::ConvTranspose2D.apply(self, weight, bias, stride: stride, padding: padding, output_padding: output_padding)
+      IR::Compositions.conv_transpose2d(eager, self, operand(weight), bias && operand(bias),
+        stride: stride, padding: padding, output_padding: output_padding)
     end
 
-    # Convolution with a weight, stride 1, no padding and no bias (see
-    # Ops::Conv2D, or Layers::Conv2D for the general case).
+    # Convolution of an NCHW tensor with a weight, plus a bias per output
+    # channel (Layers::Conv2D owns them).
     #
-    # @param other [Tensor, Array, native array] the weight, [C_out, C_in, KH, KW]
-    # @return [Tensor] [N, C_out, H - KH + 1, W - KW + 1], for self [N, C_in, H, W]
-    def conv2d(other)
-      other = Tensor.new(other, backend: @backend) unless other.is_a?(Tensor)
-      Ops::Conv2D.apply(self, other)
+    # @param weight [Tensor, Array, native array] [C_out, C_in, KH, KW]
+    # @param bias [Tensor, Array, native array, nil] [C_out]
+    # @param stride [Integer]
+    # @param padding [Integer] zeros added on each side of H and W
+    # @return [Tensor] [N, C_out, OH, OW], OH = (H + 2 padding - KH) / stride + 1
+    # @raise [ArgumentError] for inconsistent shapes or arguments
+    def conv2d(weight, bias = nil, stride: 1, padding: 0)
+      IR::Compositions.conv2d(eager, self, operand(weight), bias && operand(bias), stride: stride, padding: padding)
     end
 
     # Sum of all elements (a scalar), or over the given axes:
@@ -536,15 +538,17 @@ module Maurograd
     # @raise [ArgumentError] unless self is 4-dimensional and scale a positive Integer
     def upsample2d(scale = 2) = IR::Compositions.upsample2d(eager, self, scale)
 
-    # Max pooling of an NCHW tensor (Ops::MaxPool2D).
+    # Max pooling of an NCHW tensor. Padding cells count as zeros; on ties
+    # the gradient goes to the window's first maximum.
     #
     # @param kernel_size [Integer, Array<Integer>] K, or [KH, KW]
     # @param stride [Integer, nil] the step between windows; KH if nil
     # @param padding [Integer] zeros added on each side of H and W
     # @return [Tensor] [N, C, OH, OW]
+    # @raise [ArgumentError] for inconsistent shapes or arguments
     def maxpool2d(kernel_size, stride: nil, padding: 0)
       kh, kw = kernel_size.is_a?(Integer) ? [kernel_size, kernel_size] : kernel_size
-      Ops::MaxPool2D.apply(self, kh, kw, stride, padding)
+      eager.maxpool2d(self, kernel: [kh, kw], stride: stride || kh, padding: padding)
     end
 
     # Moves this tensor (data and gradient) to another backend, in place,

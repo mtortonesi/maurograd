@@ -1,6 +1,6 @@
 require "maurograd"
 
-describe Maurograd::Ops::ConvTranspose2D do
+describe "Tensor#conv_transpose2d" do
   def tensor(values, requires_grad: false)
     Maurograd::Tensor.new(Numo::SFloat.cast(values), requires_grad: requires_grad)
   end
@@ -52,7 +52,7 @@ describe Maurograd::Ops::ConvTranspose2D do
     w = Numo::DFloat.new(3, 2, 3, 3).rand_norm
     b = Numo::DFloat[0.5, -1.0]
     [[1, 0, 0], [2, 1, 1], [2, 0, 1], [3, 1, 2]].each do |s, pad, op|
-      y = subject.apply(tensor(x), tensor(w), tensor(b), stride: s, padding: pad, output_padding: op)
+      y = tensor(x).conv_transpose2d(tensor(w), tensor(b), stride: s, padding: pad, output_padding: op)
       expected = reference(x, w, b, s, pad, op)
       expect(y.shape).to be == expected.shape
       expect((Numo::DFloat.cast(y.data) - expected).abs.max).to be < 1e-5
@@ -64,9 +64,9 @@ describe Maurograd::Ops::ConvTranspose2D do
     Maurograd.seed!(2)
     a = Numo::SFloat.new(2, 3, 8, 8).rand_norm
     w = Numo::SFloat.new(4, 3, 4, 4).rand_norm
-    conv = Maurograd::Ops::Conv2D.apply(tensor(a), tensor(w), nil, 2, 1)
+    conv = tensor(a).conv2d(tensor(w), stride: 2, padding: 1)
     b = Numo::SFloat.new(*conv.shape).rand_norm
-    transposed = subject.apply(tensor(b), tensor(w), stride: 2, padding: 1)
+    transposed = tensor(b).conv_transpose2d(tensor(w), stride: 2, padding: 1)
     expect(transposed.shape).to be == a.shape
     lhs = (Numo::DFloat.cast(conv.data) * b).sum
     rhs = (Numo::DFloat.cast(transposed.data) * a).sum
@@ -87,7 +87,7 @@ describe Maurograd::Ops::ConvTranspose2D do
     x = tensor(xd, requires_grad: true)
     w = tensor(wd, requires_grad: true)
     b = tensor(bd, requires_grad: true)
-    subject.apply(x, w, b, stride: s, padding: pad, output_padding: op).backward(Numo::SFloat.cast(upstream))
+    x.conv_transpose2d(w, b, stride: s, padding: pad, output_padding: op).backward(Numo::SFloat.cast(upstream))
 
     expect((Numo::DFloat.cast(x.grad) - numeric_grad(xd) { |v| f.call(v, wd, bd) }).abs.max).to be < 1e-3
     expect((Numo::DFloat.cast(w.grad) - numeric_grad(wd) { |v| f.call(xd, v, bd) }).abs.max).to be < 1e-3
@@ -97,7 +97,7 @@ describe Maurograd::Ops::ConvTranspose2D do
   it "computes only the gradients that are needed" do
     x = tensor(Numo::SFloat.new(1, 2, 3, 3).rand_norm)
     w = tensor(Numo::SFloat.new(2, 1, 2, 2).rand_norm, requires_grad: true)
-    subject.apply(x, w, stride: 2).sum.backward
+    x.conv_transpose2d(w, stride: 2).sum.backward
     expect(w.grad.shape).to be == [2, 1, 2, 2]
     expect(x.grad).to be_nil
   end
@@ -105,10 +105,10 @@ describe Maurograd::Ops::ConvTranspose2D do
   it "checks its arguments" do
     x = tensor(Numo::SFloat.zeros(1, 2, 3, 3))
     w = tensor(Numo::SFloat.zeros(2, 1, 3, 3))
-    expect { subject.apply(x, tensor(Numo::SFloat.zeros(3, 1, 3, 3))) }.to raise_exception(ArgumentError)
-    expect { subject.apply(x, w, stride: 2, output_padding: 2) }.to raise_exception(ArgumentError)
-    expect { subject.apply(x, w, tensor([0.0, 0.0])) }.to raise_exception(ArgumentError)
-    expect { subject.apply(tensor(Numo::SFloat.zeros(1, 2, 1, 1)), w, padding: 2) }.to raise_exception(ArgumentError)
+    expect { x.conv_transpose2d(tensor(Numo::SFloat.zeros(3, 1, 3, 3))) }.to raise_exception(ArgumentError)
+    expect { x.conv_transpose2d(w, stride: 2, output_padding: 2) }.to raise_exception(ArgumentError)
+    expect { x.conv_transpose2d(w, tensor([0.0, 0.0])) }.to raise_exception(ArgumentError)
+    expect { tensor(Numo::SFloat.zeros(1, 2, 1, 1)).conv_transpose2d(w, padding: 2) }.to raise_exception(ArgumentError)
   end
 end
 

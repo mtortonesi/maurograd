@@ -1,8 +1,6 @@
 #!/usr/bin/env ruby
 # bench/bench_maurograd_conv.rb
-require "numo/narray"
-require_relative "../lib/maurograd/tensor"
-require_relative "../lib/maurograd/ops/conv2d"
+require_relative "../lib/maurograd"
 
 include Maurograd
 
@@ -38,7 +36,7 @@ end
 
 # Warmup
 warmup.times do
-  y = Ops::Conv2D.apply(x, wgt, bias, stride, padding)
+  y = x.conv2d(wgt, bias, stride: stride, padding: padding)
   # fake grad: all ones
   dy = Numo::SFloat.ones(*y.shape)
   y.backward(dy)
@@ -54,7 +52,7 @@ iters.times do
   bias.grad = nil if bias.respond_to?(:grad=)
 
   t0 = now
-  y = Ops::Conv2D.apply(x, wgt, bias, stride, padding)
+  y = x.conv2d(wgt, bias, stride: stride, padding: padding)
   t1 = now
 
   dy = Numo::SFloat.ones(*y.shape)

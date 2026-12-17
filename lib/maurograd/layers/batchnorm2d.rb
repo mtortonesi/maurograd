@@ -1,5 +1,4 @@
 require_relative "../tensor"
-require_relative "../ops/batchnorm2d"
 require_relative "module"
 
 module Maurograd
@@ -7,8 +6,10 @@ module Maurograd
     # BatchNorm2D Layer (high-level API), for NCHW tensors.
     #
     # Owns the trainable per-channel scale/shift (gamma/beta) and the
-    # non-trainable running mean/variance used at eval time. Delegates the
-    # actual normalization math to Ops::BatchNorm2D.
+    # non-trainable running mean/variance used at eval time. In training
+    # mode it normalizes with the IR's batchnorm2d op (one kernel), and
+    # updates the running statistics from the batch's (the variance
+    # unbiased); in evaluation mode, IR::Compositions.batchnorm2d_eval.
     #
     # running_mean/running_var are plain native arrays of the layer's
     # backend (Numo::SFloat on the CPU backend), not Tensors: they are
@@ -45,13 +46,25 @@ module Maurograd
       # @param input [Tensor] [N, C, H, W]
       # @return [Tensor] [N, C, H, W]
       def forward(input)
-        Maurograd::Ops::BatchNorm2D.apply(
-          input, @gamma, @beta,
-          stats: self,
-          training: training?,
-          momentum: @momentum,
-          eps: @eps
-        )
+        backend = input.backend
+        b = Eager.emitter(backend)
+        unless training?
+          running = [@running_mean, @running_var].map { |s| Tensor.wrap(s, backend) }
+          return IR::Compositions.batchnorm2d_eval(b, input, @gamma, @beta, *running, eps: @eps)
+        end
+
+        y = b.batchnorm2d(input, @gamma, @beta, eps: @eps)
+        update_running_statistics(b, input)
+        y
+      end
+
+      private
+
+      def update_running_statistics(b, input)
+        mean, var = Maurograd.no_grad { IR::Compositions.batchnorm2d_statistics(b, input) }
+        @running_mean = (@running_mean * (1.0 - @momentum)) + (mean.data * @momentum)
+        @running_var = (@running_var * (1.0 - @momentum)) + (var.data * @momentum)
+        input.backend.eval_async([@running_mean, @running_var])
       end
     end
   end

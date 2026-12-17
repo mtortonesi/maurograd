@@ -1,12 +1,11 @@
-require "maurograd/tensor"
-require "maurograd/ops/maxpool2d"
+require "maurograd"
 
-describe Maurograd::Ops::MaxPool2D do
+describe "Tensor#maxpool2d" do
   it "computes correct forward for a simple 2x2 -> 1x1 pool" do
     x = Maurograd::Tensor.new(Numo::SFloat[[[[1, 2],
       [3, 4]]]], requires_grad: false) # [1,1,2,2]
 
-    y = Maurograd::Ops::MaxPool2D.apply(x, 2, 2, 2, 0)
+    y = x.maxpool2d(2, stride: 2, padding: 0)
     expect(y.shape).to be == [1, 1, 1, 1]
     expect(y.data).to be == Numo::SFloat[[[[4]]]]
   end
@@ -15,7 +14,7 @@ describe Maurograd::Ops::MaxPool2D do
     x = Maurograd::Tensor.new(Numo::SFloat[[[[1, 2],
       [9, 4]]]], requires_grad: true) # max is 9 at [1,0]
 
-    y = Maurograd::Ops::MaxPool2D.apply(x, 2, 2, 2, 0)
+    y = x.maxpool2d(2, stride: 2, padding: 0)
 
     # upstream gradient = 1
     y.backward(Numo::SFloat[[[[1]]]])
@@ -37,7 +36,7 @@ describe Maurograd::Ops::MaxPool2D do
     )
 
     # kernel 2, stride 2 -> output [1,2,1,1] with per-channel maxes: [5] and [7]
-    y = Maurograd::Ops::MaxPool2D.apply(x, 2, 2, 2, 0)
+    y = x.maxpool2d(2, stride: 2, padding: 0)
     expect(y.shape).to be == [1, 2, 1, 1]
     expect(y.data[0, 0, 0, 0]).to be == 5.0
     expect(y.data[0, 1, 0, 0]).to be == 7.0
@@ -53,7 +52,7 @@ describe Maurograd::Ops::MaxPool2D do
       requires_grad: true
     )
 
-    y = Maurograd::Ops::MaxPool2D.apply(x, 2, 2, 2, 1)
+    y = x.maxpool2d(2, stride: 2, padding: 1)
     expect(y.shape).to be == [1, 1, 2, 2]
 
     # Upstream gradient: only top-left output gets gradient 1

@@ -2,12 +2,11 @@ require "ir_kernel_check"
 
 # The extension ops: native kernels (CPU f32) against their decompositions,
 # and every backend's result (native or decomposed) against the eager
-# engine. CPU f64 runs the decompositions, since the C kernels are f32
-# only; MLX has no kernels for these ops, so it runs them too.
+# engine (Tensors and layers). CPU f64 runs the decompositions, since the
+# C kernels are f32 only.
 describe "IR extension ops" do
   include IRKernelCheck
 
-  bn_stats = Struct.new(:running_mean, :running_var)
   # The eager engine's [output] or [dx, dgamma, dbeta] for a normalization.
   norm = lambda do |grad, &f|
     lambda do |_bk, *ts|
@@ -15,16 +14,15 @@ describe "IR extension ops" do
 
       g, x, gamma = ts
       x, gamma = [x, gamma].map { |t| Maurograd::Tensor.new(t.data, requires_grad: true, backend: t.backend) }
-      beta = Maurograd::Tensor.new(gamma.backend.zeros(gamma.shape), requires_grad: true, backend: gamma.backend)
+      beta = Maurograd::Tensor.new(gamma.data * 0, requires_grad: true, backend: gamma.backend)
       f.call(x, gamma, beta).backward(g.data)
       [x.grad, gamma.grad, beta.grad]
     end
   end
   batchnorm = lambda do |x, gamma, beta|
-    stats = bn_stats.new(x.backend.zeros([x.shape[1]]), x.backend.ones([x.shape[1]]))
-    Maurograd::Ops::BatchNorm2D.apply(x, gamma, beta, stats: stats, training: true, eps: 1e-3)
+    Maurograd::Layers::BatchNorm2D.new(x.shape[1], eps: 1e-3).to(x.backend).tap { |bn| bn.gamma, bn.beta = gamma, beta }.call(x)
   end
-  group_norm = ->(x, gamma, beta) { Maurograd::Ops::GroupNorm.apply(x, gamma, beta, groups: 2, eps: 1e-3) }
+  group_norm = ->(x, gamma, beta) { Maurograd::Eager.emitter(x.backend).group_norm(x, gamma, beta, groups: 2, eps: 1e-3) }
   image = [[2, 4, 3, 5], :normal]
   channels = [[4], :normal]
 

@@ -80,6 +80,7 @@ describe Maurograd::Layers::Dropout do
   it "rejects probabilities outside [0, 1]" do
     expect { Maurograd::Layers::Dropout.new(-0.1) }.to raise_exception(ArgumentError)
     expect { Maurograd::Layers::Dropout.new(1.5) }.to raise_exception(ArgumentError)
-    expect { Maurograd::Ops::Dropout.apply(input([2]), p: 2.0) }.to raise_exception(ArgumentError)
+    b = Maurograd::Eager.emitter(:cpu)
+    expect { Maurograd::IR::Compositions.dropout(b, input([2]), p: 2.0) }.to raise_exception(ArgumentError)
   end
 end

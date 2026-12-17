@@ -1,7 +1,6 @@
-require "maurograd/tensor"
-require "maurograd/ops/maxpool2d"
+require "maurograd"
 
-describe Maurograd::Ops::MaxPool2D do
+describe "Tensor#maxpool2d" do
   it "supports padding in forward (zeros are included in border windows)" do
     # Input [1,1,2,2]:
     # 1 2
@@ -23,7 +22,7 @@ describe Maurograd::Ops::MaxPool2D do
     # (0,1): [[0,0],[2,0]] -> max=2
     # (1,0): [[0,3],[0,0]] -> max=3
     # (1,1): [[4,0],[0,0]] -> max=4
-    y = Maurograd::Ops::MaxPool2D.apply(x, 2, 2, 2, 1)
+    y = x.maxpool2d(2, stride: 2, padding: 1)
 
     expect(y.shape).to be == [1, 1, 2, 2]
     expect(y.data).to be == Numo::SFloat[[[[1, 2],

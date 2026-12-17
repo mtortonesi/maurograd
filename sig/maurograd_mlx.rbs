@@ -129,7 +129,17 @@ module Maurograd
         def self.conv_transpose2d: (Maurograd::MLX::Array x, Maurograd::MLX::Array w, Integer stride, Integer padding, ::Array[Integer] output_padding) -> Maurograd::MLX::Array
         def self.conv2d_weight_grad: (Maurograd::MLX::Array x, Maurograd::MLX::Array g, Array[Integer] kernel, Integer stride, Integer padding) -> Maurograd::MLX::Array
         def self.maxpool2d: (Maurograd::MLX::Array x, Array[Integer] kernel, Integer stride, Integer padding) -> Maurograd::MLX::Array
+        def self.maxpool2d_saving: (Maurograd::MLX::Array x, Array[Integer] kernel, Integer stride, Integer padding) -> [Maurograd::MLX::Array, Hash[Symbol, untyped]]
         def self.maxpool2d_grad: (Maurograd::MLX::Array g, Maurograd::MLX::Array x, Array[Integer] kernel, Integer stride, Integer padding) -> Maurograd::MLX::Array
+        def self.maxpool2d_grad_using: (Hash[Symbol, untyped] saved, Maurograd::MLX::Array g, Maurograd::MLX::Array x, Array[Integer] kernel, Integer stride, Integer padding) -> Maurograd::MLX::Array?
+        def self.batchnorm2d: (Maurograd::MLX::Array x, Maurograd::MLX::Array gamma, Maurograd::MLX::Array beta, Numeric eps) -> Maurograd::MLX::Array
+        def self.batchnorm2d_saving: (Maurograd::MLX::Array x, Maurograd::MLX::Array gamma, Maurograd::MLX::Array beta, Numeric eps) -> [Maurograd::MLX::Array, Hash[Symbol, untyped]]
+        def self.batchnorm2d_grad: (Maurograd::MLX::Array g, Maurograd::MLX::Array x, Maurograd::MLX::Array gamma, Numeric eps) -> ::Array[Maurograd::MLX::Array]
+        def self.batchnorm2d_grad_using: (Hash[Symbol, untyped] saved, Maurograd::MLX::Array g, Maurograd::MLX::Array x, Maurograd::MLX::Array gamma, Numeric eps) -> ::Array[Maurograd::MLX::Array]?
+        def self.group_norm: (Maurograd::MLX::Array x, Maurograd::MLX::Array gamma, Maurograd::MLX::Array beta, Integer groups, Numeric eps) -> Maurograd::MLX::Array
+        def self.group_norm_saving: (Maurograd::MLX::Array x, Maurograd::MLX::Array gamma, Maurograd::MLX::Array beta, Integer groups, Numeric eps) -> [Maurograd::MLX::Array, Hash[Symbol, untyped]]
+        def self.group_norm_grad: (Maurograd::MLX::Array g, Maurograd::MLX::Array x, Maurograd::MLX::Array gamma, Integer groups, Numeric eps) -> ::Array[Maurograd::MLX::Array]
+        def self.group_norm_grad_using: (Hash[Symbol, untyped] saved, Maurograd::MLX::Array g, Maurograd::MLX::Array x, Maurograd::MLX::Array gamma, Integer groups, Numeric eps) -> ::Array[Maurograd::MLX::Array]?
         def self.constant: (Numeric value, Symbol dtype) -> Maurograd::MLX::Array
         def self.one_hot: (Maurograd::MLX::Array indices, Integer num_classes, Symbol dtype) -> Maurograd::MLX::Array
         def self.cast: (Maurograd::MLX::Array x, Symbol dtype) -> Maurograd::MLX::Array
@@ -143,6 +153,12 @@ module Maurograd
       def self.ir_kernels: () -> singleton(Kernels)
       def self.ir_dtype: (Maurograd::MLX::Array x) -> Symbol?
 
+      def self.maxpool2d_forward: (Maurograd::MLX::Array x, Integer kh, Integer kw, Integer stride, Integer padding) -> [Maurograd::MLX::Array, Hash[Symbol, untyped]]
+      def self.maxpool2d_backward: (Hash[Symbol, untyped] ctx, Maurograd::MLX::Array dout) -> Maurograd::MLX::Array
+      def self.batchnorm2d_forward: (Maurograd::MLX::Array x, Maurograd::MLX::Array? mean, Maurograd::MLX::Array? var, Maurograd::MLX::Array? gamma, Maurograd::MLX::Array? beta, Numeric eps) -> [Maurograd::MLX::Array, Hash[Symbol, untyped], Maurograd::MLX::Array, Maurograd::MLX::Array]
+      def self.batchnorm2d_backward: (Hash[Symbol, untyped] ctx, Maurograd::MLX::Array dout, training: bool) -> [Maurograd::MLX::Array, Maurograd::MLX::Array, Maurograd::MLX::Array]
+      def self.group_norm_forward: (Maurograd::MLX::Array x, Maurograd::MLX::Array? gamma, Maurograd::MLX::Array? beta, Integer groups, Numeric eps) -> [Maurograd::MLX::Array, Hash[Symbol, untyped]]
+      def self.group_norm_backward: (Hash[Symbol, untyped] ctx, Maurograd::MLX::Array dout) -> [Maurograd::MLX::Array, Maurograd::MLX::Array?, Maurograd::MLX::Array?]
       def self.first_max_mask: (Maurograd::MLX::Array windows, Maurograd::MLX::Array max, Maurograd::MLX::Array offsets, Integer axis) -> Maurograd::MLX::Array
       def self.tiling_pool?: (Integer h, Integer w, Integer kh, Integer kw, Integer stride, Integer padding) -> bool
       def self.conv2d_nchw: (Maurograd::MLX::Array x, Maurograd::MLX::Array w, Integer stride, Integer padding) -> Maurograd::MLX::Array

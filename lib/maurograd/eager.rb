@@ -92,6 +92,9 @@ module Maurograd
         @signatures = {}.compare_by_identity
         @signature_count = 0
         @kernel_methods = {}.compare_by_identity
+        @saving_methods = {}.compare_by_identity
+        @using_methods = {}.compare_by_identity
+        @saved = nil
       end
 
       # Runs one op.
@@ -115,10 +118,14 @@ module Maurograd
         # decomposition: its ops record their own nodes.
         return decomposition(op, operands, sig.attrs, types) if record && !op.vjp_rule && op.decompose_rule
 
-        output = run_kernel(op, operands, sig)
+        output, saved = run_saving_kernel(op, operands, sig) if record
+        output = run_kernel(op, operands, sig) if output.nil?
         return decomposition(op, operands, sig.attrs, types) if output.nil?
 
-        node = Autograd::Node.new(self, op, operands, sig.attrs, types) if record
+        if record
+          node = Autograd::Node.new(self, op, operands, sig.attrs, types)
+          node.saved = saved
+        end
         if types.size == 1
           check_result(op, output, types.first) if Eager.check?
           result = Tensor.wrap(output, @backend, types.first, node)
@@ -152,6 +159,19 @@ module Maurograd
         tensor = emit(:constant, value: value, dtype: dtype)
         @constants[key] = tensor
         Tensor.wrap(tensor.data, @backend, tensor.type)
+      end
+
+      # Runs the block with a node's kernel side data offered to the
+      # kernels that take it (see #run_kernel): for the node's gradient rule.
+      #
+      # @param saved [Object, nil] Autograd::Node#saved
+      # @return [Object] the block's value
+      def with_saved(saved)
+        previous = @saved
+        @saved = saved
+        yield
+      ensure
+        @saved = previous
       end
 
       # Runs the block with op names looked up in another registry (for a
@@ -229,9 +249,17 @@ module Maurograd
 
       # The kernel's result (an Array of them for a multi-result op), or
       # nil if the op must run its decomposition instead.
+      #
+      # Within #with_saved, an op whose kernel table has an `<op>_using`
+      # kernel offers it the side data first: it gives the result, or nil
+      # if the data doesn't apply (another input, other attributes).
       def run_kernel(op, operands, sig)
-        kernel = @kernel_methods[op]
-        kernel = @kernel_methods[op] = @kernels.respond_to?(op.name) && @kernels.method(op.name) if kernel.nil?
+        if @saved && (using = kernel_method(@using_methods, op, "_using"))
+          output = using.call(@saved, *operands.map(&:data), *sig.positional)
+          return output unless output.nil?
+        end
+
+        kernel = kernel_method(@kernel_methods, op, "")
         if kernel
           begin
             arrays = operands.map(&:data)
@@ -243,6 +271,26 @@ module Maurograd
           raise NotImplementedError, "backend #{@backend.backend_name} has no kernel for #{op.name}"
         end
         nil
+      end
+
+      # For a call that records a node: an `<op>_saving` kernel, if the
+      # kernel table has one, gives [result, side data for the node's
+      # gradient rule] (the CPU convolution's im2col, pooling's argmax,
+      # normalization's statistics), or nil where it doesn't apply.
+      def run_saving_kernel(op, operands, sig)
+        saving = kernel_method(@saving_methods, op, "_saving")
+        return nil unless saving # false: the table has none
+
+        saving.call(*operands.map(&:data), *sig.positional)
+      end
+
+      # The kernel table's method named after the op (and suffix), or false.
+      def kernel_method(cache, op, suffix)
+        method = cache[op]
+        return method unless method.nil?
+
+        name = :"#{op.name}#{suffix}"
+        cache[op] = @kernels.respond_to?(name) && @kernels.method(name)
       end
 
       def decomposition(op, operands, attrs, result_types)

@@ -6,12 +6,8 @@ module Maurograd
   # records a Node as the creator of the results. Tensor#backward walks
   # the recorded creators in reverse topological order and asks each for
   # its inputs' gradients: a Node runs its op's gradient (VJP) rule, the
-  # same rule IR.vjp uses, on the eager emitter.
-  #
-  # During the migration to the IR's ops, graphs also hold the old op
-  # objects (Ops::*). Nodes follow their protocol (#inputs, and
-  # #backward(grad), which adds to the inputs' .grad), so one walk
-  # handles both.
+  # same rule IR.vjp uses, on the eager emitter, and adds them to their
+  # .grad.
   module Autograd
     # How one op's results were computed from Tensors, for backward.
     class Node
@@ -32,7 +28,8 @@ module Maurograd
       #   so that a node keeps no more than its inputs alive)
       attr_accessor :outputs
 
-      # @return [Object, nil] a kernel's side data for backward (A2 step 4)
+      # @return [Object, nil] the side data a kernel kept for the gradient
+      #   rule (see Eager::Emitter#with_saved), or nil
       attr_accessor :saved
 
       # @param emitter [Eager::Emitter] runs the gradient rule
@@ -70,7 +67,7 @@ module Maurograd
         raise NotImplementedError, "#{@op.name} has no gradient rule" unless @op.vjp_rule
 
         needed = @inputs.map(&:requires_grad)
-        grads = IR.vjp_with(@emitter, @op, g, @inputs, @outputs || [], @attrs, needed)
+        grads = @emitter.with_saved(@saved) { IR.vjp_with(@emitter, @op, g, @inputs, @outputs || [], @attrs, needed) }
         @inputs.each_with_index do |input, i|
           grad_i = grads[i]
           input.accumulate_grad(grad_i.data) if grad_i && needed[i]
@@ -99,7 +96,7 @@ module Maurograd
     end
 
     class << self
-      # The creators of the graph that ends at root (old ops and Nodes),
+      # The creators (Nodes) of the graph that ends at root,
       # each with one of its results, in reverse topological order: every
       # creator comes after those that use its results. Iterative, so deep
       # graphs don't exhaust the stack.
@@ -123,7 +120,7 @@ module Maurograd
           visited[creator] = true
           stack.push(tensor, true)
           creator.inputs.each do |input|
-            stack.push(input, false) if input.is_a?(Tensor) && input.creator && !visited[input.creator]
+            stack.push(input, false) if input.creator && !visited[input.creator]
           end
         end
         order.reverse!
@@ -140,9 +137,8 @@ module Maurograd
         order = reverse_topological(root)
         Maurograd.no_grad do
           order.each do |creator, tensor|
-            # No gradient reached this result (a rule gave none): old ops
-            # can't take nil; a multi-result Node reads all its results'.
-            creator.backward(tensor.grad) if tensor.grad || creator.is_a?(Node)
+            # (A multi-result node reads all its results' gradients.)
+            creator.backward(tensor.grad)
           end
         end
       end

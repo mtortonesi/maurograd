@@ -1,5 +1,4 @@
 require_relative "../tensor"
-require_relative "../ops/group_norm"
 require_relative "module"
 
 module Maurograd
@@ -19,7 +18,7 @@ module Maurograd
     # LayerNorm over C, H, W); num_groups = C normalizes each channel on its
     # own (InstanceNorm).
     #
-    # The math is Ops::GroupNorm, one backend kernel.
+    # The math is the IR's group_norm op, one backend kernel.
     class GroupNorm < Module
       attr_reader :num_groups, :num_channels, :eps, :gamma, :beta
 
@@ -50,7 +49,10 @@ module Maurograd
           raise ArgumentError, "GroupNorm expects [N, #{@num_channels}, ...], got #{input.shape.inspect}"
         end
 
-        Ops::GroupNorm.apply(input, @gamma, @beta, groups: @num_groups, eps: @eps)
+        backend = input.backend
+        gamma = @gamma || Tensor.wrap(backend.ir_kernels.cast(backend.ones([@num_channels]), input.dtype), backend)
+        beta = @beta || Tensor.wrap(backend.ir_kernels.cast(backend.zeros([@num_channels]), input.dtype), backend)
+        Eager.emitter(backend).group_norm(input, gamma, beta, groups: @num_groups, eps: @eps)
       end
     end
   end

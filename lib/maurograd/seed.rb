@@ -17,7 +17,7 @@ module Maurograd
   # - Weight initialization in any layer constructed without its own
   #   explicit seed: (Layers::Conv2D, Layers::Linear) - they fall back to
   #   Numo::NArray's global RNG, which this reseeds.
-  # - Dropout masks (Ops::Dropout / Layers::Dropout), drawn from each
+  # - Dropout masks (Layers::Dropout, IR::Compositions.dropout), drawn from each
   #   backend's RNG (the same global Numo RNG on the CPU backend).
   # - Ruby's own Kernel#rand, in case other code relies on it.
   #

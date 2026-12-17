@@ -3,7 +3,7 @@
 require "maurograd/tensor"
 require "maurograd/layers/conv2d"
 
-describe Maurograd::Ops::Conv2D do
+describe "Tensor#conv2d with a bias" do
   it "matches numerical gradient for one bias element (tiny conv)" do
     srand 1234
 
@@ -28,7 +28,7 @@ describe Maurograd::Ops::Conv2D do
     bt = Maurograd::Tensor.new(b, requires_grad: true)
 
     # Loss: sum of all outputs => dL/db[co] should be N*OH*OW for that co (since dout is ones)
-    out = Maurograd::Ops::Conv2D.apply(xt, wt, bt, stride, pad)
+    out = xt.conv2d(wt, bt, stride: stride, padding: pad)
     loss = out.sum # assume you have Tensor#sum returning scalar Tensor
     loss.backward
 
@@ -43,19 +43,17 @@ describe Maurograd::Ops::Conv2D do
     b_plus[co] += eps
     b_minus[co] -= eps
 
-    out_plus = Maurograd::Ops::Conv2D.apply(
-      Maurograd::Tensor.new(x, requires_grad: false),
+    out_plus = Maurograd::Tensor.new(x, requires_grad: false).conv2d(
       Maurograd::Tensor.new(ww, requires_grad: false),
       Maurograd::Tensor.new(b_plus, requires_grad: false),
-      stride, pad
+      stride: stride, padding: pad
     )
     loss_plus = out_plus.sum.data.to_f
 
-    out_minus = Maurograd::Ops::Conv2D.apply(
-      Maurograd::Tensor.new(x, requires_grad: false),
+    out_minus = Maurograd::Tensor.new(x, requires_grad: false).conv2d(
       Maurograd::Tensor.new(ww, requires_grad: false),
       Maurograd::Tensor.new(b_minus, requires_grad: false),
-      stride, pad
+      stride: stride, padding: pad
     )
     loss_minus = out_minus.sum.data.to_f
 

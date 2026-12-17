@@ -7,7 +7,6 @@ require "ir_kernel_check"
 describe "IR gradient rules against the eager engine" do
   include IRKernelCheck
 
-  bn_stats = Struct.new(:running_mean, :running_var)
   normal = ->(*shapes) { shapes.map { |s| [s, :normal] } }
 
   # [op, [[shape, kind], ...], attrs, eager f(*tensors)]
@@ -35,7 +34,7 @@ describe "IR gradient rules against the eager engine" do
     [:solve, [[[3, 3], :dominant], [[3, 2], :normal]], {}, ->(a, b) { a.solve(b) }],
     [:solve, [[[3, 3], :dominant], [[3], :normal]], {}, ->(a, b) { a.solve(b) }],
     [:logdet, [[[3, 3], :dominant]], {}, ->(a) { a.logdet }],
-    [:conv2d, normal.call([2, 3, 7, 8], [4, 3, 3, 3]), {stride: 2, padding: 1}, ->(x, w) { Maurograd::Ops::Conv2D.apply(x, w, nil, 2, 1) }],
+    [:conv2d, normal.call([2, 3, 7, 8], [4, 3, 3, 3]), {stride: 2, padding: 1}, ->(x, w) { x.conv2d(w, stride: 2, padding: 1) }],
     [:conv2d, normal.call([2, 3, 6, 6], [4, 3, 3, 3]), {}, ->(x, w) { x.conv2d(w) }],
     [:conv_transpose2d, normal.call([2, 4, 3, 3], [4, 2, 3, 3]), {stride: 2, padding: 1, output_padding: 1},
       ->(x, w) { x.conv_transpose2d(w, stride: 2, padding: 1, output_padding: 1) }],
@@ -43,11 +42,12 @@ describe "IR gradient rules against the eager engine" do
     [:maxpool2d, normal.call([2, 3, 7, 7]), {kernel: [3, 3], stride: 2, padding: 1}, ->(x) { x.maxpool2d(3, stride: 2, padding: 1) }],
     [:batchnorm2d, normal.call([2, 3, 4, 4], [3], [3]), {eps: 1e-3},
       lambda do |x, gamma, beta|
-        stats = bn_stats.new(x.backend.zeros([3]), x.backend.ones([3]))
-        Maurograd::Ops::BatchNorm2D.apply(x, gamma, beta, stats: stats, training: true, eps: 1e-3)
+        bn = Maurograd::Layers::BatchNorm2D.new(3, eps: 1e-3).to(x.backend)
+        bn.gamma, bn.beta = gamma, beta
+        bn.call(x)
       end],
     [:group_norm, normal.call([2, 4, 3, 3], [4], [4]), {groups: 2, eps: 1e-3},
-      ->(x, gamma, beta) { Maurograd::Ops::GroupNorm.apply(x, gamma, beta, groups: 2, eps: 1e-3) }]
+      ->(x, gamma, beta) { Maurograd::Eager.emitter(x.backend).group_norm(x, gamma, beta, groups: 2, eps: 1e-3) }]
   ]
 
   %i[cpu mlx].each do |backend|
