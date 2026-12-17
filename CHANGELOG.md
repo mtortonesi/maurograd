@@ -9,38 +9,163 @@ version.
 
 ## [Unreleased]
 
+The engine was rebuilt on an intermediate representation (`Maurograd::IR`).
+Every operation on Tensors now runs one of the IR's ops through the
+backend's kernel table, and backward runs the same gradient rules that
+differentiate IR functions. The old `Ops` classes and the losses'
+hand-written backward passes are gone. The public API of tensors, layers,
+losses and optimizers is unchanged, apart from the changes listed below
+(mostly stricter dtypes). This is the groundwork for tracing and compiling
+models in later releases.
+
 ### Added
 
+- `Maurograd::IR`, an intermediate representation of tensor programs:
+  - typed SSA values, operations and functions, with an MLIR-flavored
+    printer and a verifier;
+  - an op registry, defined with a small language (`IR.define_op`:
+    operands, normalized attributes, traits, type inference), holding 40
+    core ops and 10 extension ops, each extension op with a decomposition
+    into core ops;
+  - `IR::Builder`, which checks every operation as it builds a function;
+  - `IR::Interpreter`, the reference way to run a function, through the
+    CPU or MLX backend's kernel table, falling back to decompositions;
+  - `IR.decompose`;
+  - `IR.vjp`, which turns a function into one that computes its
+    gradients, and can be applied again for higher derivatives;
+  - `IR::Compositions`, the operations with no op of their own (mean,
+    sigmoid, silu, softplus, clamp, softmax, linear, the losses and
+    others), written once for both eager execution and IR functions.
+- `Maurograd::Eager`, the op emitter that runs the IR's ops on Tensors.
+  Each call is checked as `IR::Builder` checks it, with the checks memoized
+  per call signature, and the emitter records the autograd graph.
+- `Maurograd.grad(outputs, inputs, grad_outputs:, create_graph:,
+  allow_unused:)` returns the gradients of outputs with respect to inputs as
+  Tensors, and leaves every `.grad` alone. With `create_graph: true`, the
+  gradients can be differentiated again, for gradient penalties or
+  Hessian-vector products:
+  - `inputs` may be intermediate tensors;
+  - `grad_outputs` may be Tensors, which are differentiated through too;
+  - an input the outputs don't depend on raises, unless
+    `allow_unused: true`, which gives `nil` for it.
+
+  Every op has second derivatives except max pooling: those raise
+  `NotImplementedError`.
+- `Maurograd.enable_grad { ... }` records the graph again inside
+  `Maurograd.no_grad`, as `torch.enable_grad` does.
+- Dtype methods on `Tensor`: `dtype` (`:f32`, `:f64` or `:i32`), `type`
+  (its `IR::Type`) and `cast(dtype)`, which converts and is differentiable.
+  `Tensor#coerce` makes `2.0 - x` and `0.5 * x` work.
+- `Tensor#conv2d(weight, bias = nil, stride:, padding:)`: a bias and
+  keyword arguments.
+- `Optim::Updates`, the optimizers' update rules as pure functions (`sgd`,
+  `adam`, `adam_scalars`, `ema`). Each takes a parameter, its gradient and
+  its state, and returns the new ones. `SGD`, `Adam` and `EMA` run on
+  them, and given an `IR::Builder` they build the update into an IR
+  function.
+- `ConvTranspose2D`'s `output_padding` can differ along H and W
+  (`[oh, ow]`).
 - YARD tags (`@param`, `@return`, `@raise`) on every public method in `lib/`,
   with the types and shapes of arguments and results; the prose that listed
-  arguments became tags. The ops share one description of the op protocol
-  (on `Maurograd::Ops` and `Ops::Add#forward`/`#backward`), and the MLX
-  backend's methods refer to the CPU backend's, which documents the backend
-  interface. `.yardopts`, and YARD as a development dependency.
-
-- RBS signatures of the public API, in `sig/maurograd.rbs` (shipped in
-  maurograd) and `sig/maurograd_mlx.rbs` (in maurograd-mlx). They declare
-  the contracts the pieces share as interfaces: `Backends::_NativeArray`
-  (what every backend's arrays support), `Backends::_Backend` (the backend
-  interface, which `Backends::CPU` and `Backends::MLX` extend) and
-  `Ops::_Op` (what every op does). Numo publishes no signatures, so the
-  Numo classes they name are declared, without methods.
+  arguments became tags. The MLX backend's methods refer to the CPU
+  backend's, which documents the backend interface. `.yardopts`, and YARD
+  as a development dependency.
+- RBS signatures of the public API, in `sig/maurograd.rbs` and
+  `sig/maurograd_ir.rbs` (shipped in maurograd) and `sig/maurograd_mlx.rbs`
+  (in maurograd-mlx). They declare the contracts the pieces share as
+  interfaces: `Backends::_NativeArray` (what every backend's arrays
+  support) and `Backends::_Backend` (the backend interface, which
+  `Backends::CPU` and `Backends::MLX` extend). Numo publishes no
+  signatures, so the Numo classes they name are declared, without methods.
 - `bake documentation` (every public object documented, no YARD warnings),
   `bake signatures` (`rbs validate`, and a signature for every public
   method) and `bake signatures_test` (the test suite with every call
   checked against its signature, through `rbs/test`). CI runs all three;
   RBS is a development dependency.
+- Benchmarks: `bench/bench_baseline.rb` times per-op overhead and whole
+  training steps on every available backend. `bench/ab.rb` compares two
+  versions (two commits, or a commit and the working tree) in alternating
+  fresh processes, and gives the ratio with a 95% confidence interval.
 
 ### Changed
 
+- Breaking: dtypes are strict. An operation on tensors of different dtypes
+  raises `ArgumentError` (`add: operand dtypes differ: f32[2,3], f64[2,3]`)
+  instead of promoting to the wider one. `Tensor#cast` converts
+  explicitly. Ruby numbers and Arrays take the tensor's dtype, and native
+  arrays keep theirs. In particular:
+  - loss targets must have the prediction's dtype (cross-entropy's class
+    indices may be any integer or float array);
+  - `BatchNorm2D` and `GroupNorm` with float64 inputs and float32
+    parameters raise;
+  - an optimizer given a gradient of another dtype than its parameter
+    raises.
+- Breaking: on the CPU, `conv2d`, `conv_transpose2d` and `maxpool2d` of
+  float64 tensors raise `NotImplementedError`, as their C kernels are
+  float32 only. Before, they computed in float32 and returned float32
+  silently. Cast to `:f32` first.
+- Breaking: the `Ops` module is gone (`Ops::Add` through `Ops::Conv2D`,
+  `Ops::MaxPool2D`, `Ops::BatchNorm2D`, `Ops::GroupNorm`, `Ops::Dropout`
+  and the rest), and so are `Utils.unbroadcast`, `Utils.pad_nchw` and
+  `Utils.t2d`.
+- Breaking: the backends lost the methods only the old ops called:
+  - `conv2d_forward`/`conv2d_backward` and
+    `conv_transpose2d_forward`/`conv_transpose2d_backward`;
+  - `maxpool2d_forward`/`maxpool2d_backward` and
+    `relu_forward`/`relu_backward`;
+  - `batchnorm2d_forward`/`batchnorm2d_backward` and
+    `group_norm_forward`/`group_norm_backward`.
+
+  They gained `ir_kernels` (one method per IR op) and `ir_dtype`.
+- Breaking: losses have no instances. `Losses::MSE.apply(pred, target)`
+  and the other losses' `apply` return a Tensor as before, but `.new`,
+  `#forward` and `#inputs` are gone. Their shape errors are
+  `ArgumentError` (they were `RuntimeError`).
 - Breaking: `Backends::CPU.name` and `Backends::MLX.name` are now
   `backend_name` (`Tensor#device` is unchanged). They overrode Ruby's
   `Module#name`, so `Backends::CPU.name` returned `:cpu` instead of
   `"Maurograd::Backends::CPU"`, which broke tools that rely on it, such as
   RBS's runtime checker.
+- `Optim::Adam` computes its update as PyTorch does, with the bias
+  corrections folded into the step size and epsilon. Results differ from
+  before in the last float32 bits. The moment estimates have the
+  parameter's dtype, and are `nil` until the first step.
+- `x / y` is a real division (it was `x * y**-1`), and differs from
+  before in the last bits.
+- `sum(axis: [])` and `mean(axis: [])` are the identity (they reduced
+  over every axis).
+- `Tensor#backward(gradient)` converts the gradient to the tensor's dtype,
+  and checks its shape.
+- Error messages for mismatched shapes and attributes are the IR's: they
+  name the op and the operand types (`matmul: expects [m, k] and [k, n]
+  matrices, got f32[2,3] and f32[4,5]`).
+- Dropout draws its masks from the backend's `random_bernoulli` kernel,
+  so a seeded run's masks differ from before.
+- The CPU backend's reductions, `maximum`, `minimum` and `logdet` keep
+  float64 inputs float64 (they returned float32).
+- Speed, measured with `bench/ab.rb` against the engine before the
+  rewrite (an M5 MacBook Pro, time per step, lower is better):
+
+  | Workload | CPU | MLX |
+  |---|---|---|
+  | MLP training step | 0.98 | 1.16 |
+  | LeNet training step | 0.86 | 1.12 |
+  | Flow matching on 2D toy data, training step | 0.79 | 1.07 |
+  | The same model, sampling | 0.73 | 0.95 |
+  | DDPM UNet training step | 0.71 | 1.00 |
+
+  On the CPU, new C kernels compute tanh and the logistic function
+  (sigmoid, SiLU) and their gradients, and the convolutions got faster.
+  On MLX, small models are slower: each op costs more Ruby to dispatch,
+  and the optimizers run several ops per parameter. Models need about
+  25 steps to reach full speed, where 6 sufficed before.
 
 ### Fixed
 
+- `CrossEntropyWithLogits` with probability targets whose rows don't sum
+  to 1 now has the right gradient, `(softmax * sum(target) - target) / N`.
+- `2.0 - x` and other arithmetic with a Ruby number first raised; they now
+  work.
 - The `Optim::EMA` example saved the averaged model with a `model.save`
   method that doesn't exist; it now uses `SafeTensors.save(model.state_dict, ...)`.
 

@@ -105,6 +105,8 @@ module Maurograd
         def self.tanh: (Maurograd::MLX::Array x) -> Maurograd::MLX::Array
         def self.logistic: (Maurograd::MLX::Array x) -> Maurograd::MLX::Array
         def self.pow: (Maurograd::MLX::Array x, Numeric exponent) -> Maurograd::MLX::Array
+        def self.tanh_grad: (Maurograd::MLX::Array g, Maurograd::MLX::Array y) -> Maurograd::MLX::Array
+        def self.logistic_grad: (Maurograd::MLX::Array g, Maurograd::MLX::Array y) -> Maurograd::MLX::Array
         def self.add: (Maurograd::MLX::Array a, Maurograd::MLX::Array b) -> Maurograd::MLX::Array
         def self.sub: (Maurograd::MLX::Array a, Maurograd::MLX::Array b) -> Maurograd::MLX::Array
         def self.mul: (Maurograd::MLX::Array a, Maurograd::MLX::Array b) -> Maurograd::MLX::Array

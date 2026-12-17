@@ -1194,6 +1194,76 @@ static VALUE mg_relu_backward(VALUE self, VALUE vdy, VALUE vy)
     return vdx;
 }
 
+/* ---------- Maurograd::Ext.tanh / logistic ---------- */
+
+/* tanh(x) and 1 / (1 + e^-x), elementwise on f32. Numo computes them a
+ * scalar libm call per element, and the logistic function as four array
+ * operations: ~45 us for 16k elements. With Accelerate, vForce's
+ * vectorized functions. For large negative x, e^-x overflows to infinity
+ * and the logistic function gives 0, the right limit. */
+static VALUE mg_activation(VALUE vx, int logistic)
+{
+    check_sfloat_contiguous(vx, "x");
+    narray_t *nx;
+    GetNArray(vx, nx);
+
+    VALUE vy = sfloat_new_like(vx);
+    const float *restrict x = (const float*)na_data_for_read(vx);
+    float *restrict y = (float*)na_data_for_write(vy);
+    const size_t n = nx->size;
+#ifdef MAUROGRAD_USE_ACCELERATE
+    /* vForce takes an int count: go in chunks. */
+    for (size_t start = 0; start < n; start += INT_MAX) {
+        const int len = (int)((n - start) < (size_t)INT_MAX ? (n - start) : (size_t)INT_MAX);
+        if (logistic) {
+            for (int i = 0; i < len; i++) y[start + i] = -x[start + i];
+            vvexpf(y + start, y + start, &len);
+            for (int i = 0; i < len; i++) y[start + i] = 1.0f / (1.0f + y[start + i]);
+        } else {
+            vvtanhf(y + start, x + start, &len);
+        }
+    }
+#else
+    if (logistic) for (size_t i = 0; i < n; i++) y[i] = 1.0f / (1.0f + expf(-x[i]));
+    else for (size_t i = 0; i < n; i++) y[i] = tanhf(x[i]);
+#endif
+
+    RB_GC_GUARD(vx);
+    return vy;
+}
+
+static VALUE mg_tanh(VALUE self, VALUE vx) { return mg_activation(vx, 0); }
+static VALUE mg_logistic(VALUE self, VALUE vx) { return mg_activation(vx, 1); }
+
+/* ---------- Maurograd::Ext.tanh_grad / logistic_grad ---------- */
+
+/* The gradients of tanh and of the logistic function from their result
+ * y, for the output gradient g, in one pass: g * (1 - y^2) and
+ * g * y * (1 - y). */
+static VALUE activation_grad(VALUE vg, VALUE vy, int logistic)
+{
+    check_sfloat_contiguous(vg, "g");
+    check_sfloat_contiguous(vy, "y");
+    narray_t *ng, *ny;
+    GetNArray(vg, ng);
+    GetNArray(vy, ny);
+    if (ng->size != ny->size) rb_raise(rb_eArgError, "g/y size mismatch");
+
+    VALUE vdx = sfloat_new_like(vy);
+    const float *restrict g = (const float*)na_data_for_read(vg);
+    const float *restrict y = (const float*)na_data_for_read(vy);
+    float *restrict dx = (float*)na_data_for_write(vdx);
+    if (logistic) for (size_t i = 0; i < ny->size; i++) dx[i] = g[i] * (y[i] * (1.0f - y[i]));
+    else for (size_t i = 0; i < ny->size; i++) dx[i] = g[i] * (1.0f - y[i] * y[i]);
+
+    RB_GC_GUARD(vg);
+    RB_GC_GUARD(vy);
+    return vdx;
+}
+
+static VALUE mg_tanh_grad(VALUE self, VALUE vg, VALUE vy) { return activation_grad(vg, vy, 0); }
+static VALUE mg_logistic_grad(VALUE self, VALUE vg, VALUE vy) { return activation_grad(vg, vy, 1); }
+
 /* ---------- Maurograd::Ext.batchnorm2d_forward / batchnorm2d_backward ---------- */
 
 /* Optional per-channel [C] SFloat (nil allowed); returns NULL for nil. */
@@ -1566,6 +1636,10 @@ void Init_maurograd_ext(void)
     rb_define_singleton_method(mExt, "greater", mg_greater, 3);
     rb_define_singleton_method(mExt, "relu_forward", mg_relu_forward, 1);
     rb_define_singleton_method(mExt, "relu_backward", mg_relu_backward, 2);
+    rb_define_singleton_method(mExt, "tanh", mg_tanh, 1);
+    rb_define_singleton_method(mExt, "logistic", mg_logistic, 1);
+    rb_define_singleton_method(mExt, "tanh_grad", mg_tanh_grad, 2);
+    rb_define_singleton_method(mExt, "logistic_grad", mg_logistic_grad, 2);
     rb_define_singleton_method(mExt, "channel_sum", mg_channel_sum, 1);
 
     rb_define_singleton_method(mExt, "batchnorm2d_forward", mg_batchnorm2d_forward, 6);

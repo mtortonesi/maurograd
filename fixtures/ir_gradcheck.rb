@@ -66,7 +66,9 @@ module IRGradCheck
       [:conv_transpose2d, normal.call([1, 3, 3, 4], [3, 2, 3, 3]), {stride: 2, padding: 1, output_padding: [1, 0]}, :f32],
       [:conv2d_weight_grad, normal.call([1, 2, 5, 5], [1, 3, 3, 3]), {kernel: [3, 3]}, :f32],
       [:maxpool2d, normal.call([1, 2, 4, 4]), {kernel: [2, 2], stride: 2}, :f32],
-      [:maxpool2d, normal.call([1, 2, 5, 5]), {kernel: [3, 3], stride: 2, padding: 1}, :f32]
+      [:maxpool2d, normal.call([1, 2, 5, 5]), {kernel: [3, 3], stride: 2, padding: 1}, :f32],
+      [:tanh_grad, normal.call([3, 4], [3, 4]), {}],
+      [:logistic_grad, normal.call([3, 4], [3, 4]), {}]
     ])
     cases
   end

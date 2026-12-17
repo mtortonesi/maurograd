@@ -29,6 +29,40 @@ module Maurograd
       vjp { |b, gg, _g, x| [b.relu_grad(gg, x), nil] }
     end
 
+    # tanh's gradient, from its result y: g * (1 - y^2). One op instead
+    # of the rule's three, as tanh is common in eager graphs.
+    define_op :tanh_grad do
+      operands :g, :y
+      traits :elementwise, :extension
+      dtypes :float
+      infer do |g, y|
+        raise ArgumentError, "g should have y's type #{y}, got #{g}" unless g == y
+
+        y
+      end
+      decompose { |b, g, y| b.mul(g, b.sub(IR.scalar(b, 1, y), b.mul(y, y))) }
+      vjp do |b, gg, g, y|
+        [-> { b.tanh_grad(gg, y) }, -> { b.mul(b.mul(gg, g), b.mul(y, IR.scalar(b, -2, y))) }]
+      end
+    end
+
+    # The logistic function's gradient, from its result y: g * y * (1 - y).
+    # One op instead of the rule's three (sigmoid, silu).
+    define_op :logistic_grad do
+      operands :g, :y
+      traits :elementwise, :extension
+      dtypes :float
+      infer do |g, y|
+        raise ArgumentError, "g should have y's type #{y}, got #{g}" unless g == y
+
+        y
+      end
+      decompose { |b, g, y| b.mul(g, b.mul(y, b.sub(IR.scalar(b, 1, y), y))) }
+      vjp do |b, gg, g, y|
+        [-> { b.logistic_grad(gg, y) }, -> { b.mul(b.mul(gg, g), b.sub(IR.scalar(b, 1, y), b.mul(y, IR.scalar(b, 2, y)))) }]
+      end
+    end
+
     # log(sum(exp(x))) over axes, computed as m + log(sum(exp(x - m))) with
     # m the maximum, so that it does not overflow.
     define_op :logsumexp do

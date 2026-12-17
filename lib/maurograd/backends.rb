@@ -3,23 +3,27 @@ require_relative "grad_mode"
 module Maurograd
   # Compute backends: where tensor data lives and which code runs the math.
   #
-  # Maurograd's autograd (Tensor, Ops, the backward graph walk) is the same
+  # Maurograd's engine (Tensor, the eager emitter, autograd) is the same
   # for every backend. What a backend provides is the array type stored in
-  # Tensor#data / Tensor#grad (its "native" arrays) and the operations the
-  # Ops need on them. Backends::CPU is the reference implementation (Numo +
+  # Tensor#data / Tensor#grad (its "native" arrays) and the code that
+  # computes on them. Backends::CPU is the reference implementation (Numo +
   # the C extension); see it for the full interface, documented method by
   # method.
   #
-  # The contract has two parts:
+  # The contract has three parts:
   #
-  # 1. Native arrays support Ruby arithmetic directly: + - * / ** and unary
+  # 1. A kernel table (`ir_kernels`): one method per IR op, which the eager
+  #    emitter and IR::Interpreter call (see IR::Interpreter), and
+  #    `ir_dtype`, the IR dtype of a native array. An op without a kernel
+  #    runs as its decomposition.
+  #
+  # 2. Native arrays support Ruby arithmetic directly: + - * / ** and unary
   #    minus, between two arrays (with NumPy-style broadcasting) and between
-  #    an array and a Numeric on either side. Op formulas use these
-  #    operators as-is, so they read like the math.
+  #    an array and a Numeric on either side.
   #
-  # 2. Everything else (creation, reductions, reshaping, math functions,
-  #    the fused NN kernels, conversion to/from host memory) is a method on
-  #    the backend object: `tensor.backend.sum(x, axis: 1)`.
+  # 3. Array utilities (creation, reductions, reshaping, math functions,
+  #    conversion to/from host memory) are methods on the backend object:
+  #    `tensor.backend.sum(x, axis: 1)`.
   #
   # Usage:
   #

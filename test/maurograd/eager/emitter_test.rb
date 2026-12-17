@@ -41,6 +41,8 @@ describe Maurograd::Eager do
     [:cast, normal.call([2, 3]), {dtype: :i32}],
     [:relu, normal.call([3, 4]), {}],
     [:relu_grad, normal.call([3, 4], [3, 4]), {}],
+    [:tanh_grad, normal.call([3, 4], [3, 4]), {}],
+    [:logistic_grad, normal.call([3, 4], [3, 4]), {}],
     [:logsumexp, normal.call([2, 3, 4]), {axes: 1}],
     [:log_softmax, normal.call([3, 4]), {}],
     [:batchnorm2d, normal.call([2, 3, 2, 3], [3], [3]), {eps: 1e-3}],

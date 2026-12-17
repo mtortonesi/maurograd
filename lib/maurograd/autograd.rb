@@ -94,6 +94,7 @@ module Maurograd
         @emitter.with_saved(@saved) { IR.vjp_with(@emitter, @op, g, @inputs, @outputs || [], @attrs, needed) }
       end
 
+      # @return [String] the op's name, as #<Maurograd::Autograd::Node add>
       def inspect = "#<#{self.class.name} #{@op.name}>"
 
       private

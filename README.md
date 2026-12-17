@@ -122,6 +122,23 @@ mean, log_var = encoder.call(x).chunk(2, axis: 1)
 z = mean + (log_var * 0.5).exp * Maurograd.randn_like(mean)
 ```
 
+Tensors have a dtype (`:f32`, `:f64` or `:i32`; `tensor.dtype`), and
+operations never convert it on their own: an operation on an f32 and an f64
+tensor raises, and `tensor.cast(:f64)` converts explicitly. Ruby numbers and
+Arrays take the tensor's dtype, so `x * 2.0` and `2.0 - x` stay f32.
+
+`loss.backward` adds gradients to each parameter's `.grad`.
+`Maurograd.grad` instead returns them as Tensors, and with
+`create_graph: true` they can be differentiated again, as a gradient
+penalty or a Hessian-vector product needs:
+
+```ruby
+x = Maurograd::Tensor.new(Numo::SFloat[1, 2, 3], requires_grad: true)
+y = (x**3).sum
+dx = Maurograd.grad(y, x, create_graph: true) # 3x^2, as a Tensor
+Maurograd.grad(dx.sum, x)                     # 6x
+```
+
 (An MLP classifier for the two moons dataset also exists, but it's built on
 the scalar-valued engine, so it now lives in
 [maurograd_scalar](https://github.com/mtortonesi/maurograd_scalar) instead.)
@@ -129,8 +146,12 @@ the scalar-valued engine, so it now lives in
 
 ## Backends
 
-The autograd engine is the same everywhere, but tensor storage and the math
-run on a pluggable *backend* (`lib/maurograd/backends/`):
+Every operation on tensors is one of the ops of Maurograd's intermediate
+representation (`Maurograd::IR`): the same ops, gradient rules and
+compositions serve eager execution and IR functions, which
+`IR::Interpreter` runs and `IR.vjp` differentiates. The engine is the same
+everywhere, but tensor storage and the math run on a pluggable *backend*
+(`lib/maurograd/backends/`), through a table of kernels, one per op:
 
 - `:cpu` (default): Numo arrays, plus the C kernels in `ext/maurograd_ext`.
   The C extension links Accelerate on macOS and OpenBLAS elsewhere; set

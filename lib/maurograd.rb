@@ -14,6 +14,9 @@ Maurograd::Bootstrap.limit_blas_threads!
 require "numo/narray"
 require "numo/linalg"
 
+# Tensors with reverse-mode automatic differentiation, neural network layers,
+# losses and optimizers, on pluggable backends (Backends), built on an
+# intermediate representation of tensor programs (IR).
 module Maurograd
   # Version first (so clients can check Maurograd::VERSION early).
   require_relative "maurograd/version"

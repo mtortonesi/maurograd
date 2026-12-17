@@ -15,7 +15,8 @@ module Maurograd
   # an operation, before it is used. Types are concrete: a dtype and a shape
   # of Integers. Every object is immutable.
   #
-  # Nothing in the eager engine uses the IR yet.
+  # The eager engine (Eager::Emitter) runs the same ops on Tensors, and
+  # backward runs the same gradient rules IR.vjp uses.
   module IR
     # Base class of the IR's errors.
     class Error < StandardError; end

@@ -38,16 +38,23 @@ module Maurograd
         # @return [Numo::NArray] the square root
         def sqrt(x) = ::Numo::NMath.sqrt(x)
 
+        # f32 in C (vectorized with Accelerate), other dtypes with Numo.
+        #
         # @param x [Numo::NArray]
         # @return [Numo::NArray] the hyperbolic tangent
-        def tanh(x) = ::Numo::NMath.tanh(x)
+        def tanh(x) = x.is_a?(::Numo::SFloat) ? Maurograd::Ext.tanh(CPU.contiguous_sfloat(x)) : ::Numo::NMath.tanh(x)
 
         # 1 / (1 + e^-x); for large negative x, e^-x overflows to infinity
-        # and the result is 0, the right limit.
+        # and the result is 0, the right limit. f32 in C (vectorized with
+        # Accelerate), other dtypes with Numo.
         #
         # @param x [Numo::NArray]
         # @return [Numo::NArray]
-        def logistic(x) = 1.0 / (::Numo::NMath.exp(-x) + 1.0)
+        def logistic(x)
+          return Maurograd::Ext.logistic(CPU.contiguous_sfloat(x)) if x.is_a?(::Numo::SFloat)
+
+          1.0 / (::Numo::NMath.exp(-x) + 1.0)
+        end
 
         # @param x [Numo::NArray]
         # @param exponent [Numeric]
@@ -95,7 +102,7 @@ module Maurograd
         # @return [Numo::NArray] 1 where a > b, 0 elsewhere, in a's dtype
         def greater(a, b) = compare(a, b, false) || a.class.cast(a.gt(b))
 
-        # (see .greater)
+        # Like greater, with a C kernel for the same operands.
         #
         # @param a [Numo::NArray]
         # @param b [Numo::NArray]
@@ -346,6 +353,24 @@ module Maurograd
           f32!(:relu_grad, x)
           f32!(:relu_grad, g)
           Maurograd::Ext.relu_backward(CPU.contiguous_sfloat(g), CPU.contiguous_sfloat(x))
+        end
+
+        # @param g [Numo::NArray]
+        # @param y [Numo::NArray] tanh's result, of g's type
+        # @return [Numo::NArray] g * (1 - y^2)
+        def tanh_grad(g, y)
+          return Maurograd::Ext.tanh_grad(CPU.contiguous_sfloat(g), CPU.contiguous_sfloat(y)) if y.is_a?(::Numo::SFloat)
+
+          g * (1.0 - (y * y))
+        end
+
+        # @param g [Numo::NArray]
+        # @param y [Numo::NArray] the logistic function's result, of g's type
+        # @return [Numo::NArray] g * y * (1 - y)
+        def logistic_grad(g, y)
+          return Maurograd::Ext.logistic_grad(CPU.contiguous_sfloat(g), CPU.contiguous_sfloat(y)) if y.is_a?(::Numo::SFloat)
+
+          g * (y * (1.0 - y))
         end
 
         # @param x [Numo::SFloat] [N, C, H, W]

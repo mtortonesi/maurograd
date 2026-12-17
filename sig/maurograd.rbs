@@ -94,9 +94,8 @@ module Maurograd
     # with the semantics of each method in its YARD comments; the other
     # backends must match it.
     #
-    # The fused NN kernels return their result with an opaque `ctx`, which
-    # the matching *_backward takes back: what each backend saves for the
-    # backward pass is its own business.
+    # The ops themselves run through the backend's kernel table
+    # (ir_kernels, ir_dtype), declared on each backend.
     interface _Backend
       def backend_name: () -> Symbol
 
@@ -209,6 +208,8 @@ module Maurograd
         def self.random_bernoulli: (Array[Integer] shape, Numeric p, Symbol dtype) -> Numo::NArray
         def self.relu: (Numo::NArray x) -> Numo::NArray
         def self.relu_grad: (Numo::NArray g, Numo::NArray x) -> Numo::NArray
+        def self.tanh_grad: (Numo::NArray g, Numo::NArray y) -> Numo::NArray
+        def self.logistic_grad: (Numo::NArray g, Numo::NArray y) -> Numo::NArray
         def self.batchnorm2d: (Numo::NArray x, Numo::NArray gamma, Numo::NArray beta, Numeric eps) -> Numo::NArray
         def self.batchnorm2d_saving: (Numo::NArray x, Numo::NArray gamma, Numo::NArray beta, Numeric eps) -> [Numo::NArray, Hash[Symbol, untyped]]?
         def self.batchnorm2d_grad: (Numo::NArray g, Numo::NArray x, Numo::NArray gamma, Numeric eps) -> Array[Numo::NArray]

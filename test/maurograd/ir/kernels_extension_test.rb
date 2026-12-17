@@ -35,6 +35,8 @@ describe "IR extension ops" do
         x.relu.backward(g.data)
         [x.grad]
       end],
+    [:tanh_grad, [[[3, 4], :normal], [[3, 4], :normal]], {}, ->(_bk, g, y) { [g * (1.0 - (y * y))] }],
+    [:logistic_grad, [[[3, 4], :normal], [[3, 4], :normal]], {}, ->(_bk, g, y) { [g * y * (1.0 - y)] }],
     [:logsumexp, [[[2, 3, 4], :normal]], {}, ->(_bk, x) { [x.logsumexp] }],
     [:logsumexp, [[[2, 3, 4], :normal]], {axes: [0, 2], keepdims: true}, ->(_bk, x) { [x.logsumexp(axis: [0, 2], keepdims: true)] }],
     [:logsumexp, [[[2, 3, 4], :normal]], {axes: -1}, ->(_bk, x) { [x.logsumexp(axis: -1)] }],

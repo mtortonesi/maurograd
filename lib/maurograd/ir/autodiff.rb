@@ -85,24 +85,50 @@ module Maurograd
       def vjp_with(b, op, g, operands, results, attrs, needed = nil)
         args = [g, *operands]
         args.concat(results) if op.vjp_uses == :output
-        grads = b.with_registry(op.registry || b.registry) do
-          given = op.vjp_rule.call(b, *args, **attrs)
-          next given unless given.is_a?(Array) && given.size == operands.size
-
-          given.each_with_index.map do |grad, i|
-            next if needed && !needed[i]
-
-            grad.is_a?(Proc) ? grad.call : grad
-          end
+        registry = op.registry
+        grads = if registry.nil? || registry.equal?(b.registry)
+          run_vjp_rule(b, op, args, attrs, operands.size, needed)
+        else
+          b.with_registry(registry) { run_vjp_rule(b, op, args, attrs, operands.size, needed) }
         end
-        valid = grads.is_a?(Array) && grads.size == operands.size &&
-          grads.zip(operands).all? { |grad, operand| grad.nil? || (grad.respond_to?(:type) && grad.type == operand.type) }
-        unless valid
+        unless valid_gradients?(grads, operands)
           raise Error, "the gradient rule of #{op.name} gives #{Array(grads).map { |v| v.respond_to?(:type) ? v.type : v.inspect }.join(", ")}, " \
             "for operands #{operands.map(&:type).join(", ")}"
         end
 
         grads
+      end
+
+      # The rule's gradients, with those given as Procs computed if needed.
+      #
+      # @private
+      def run_vjp_rule(b, op, args, attrs, count, needed)
+        given = attrs.empty? ? op.vjp_rule.call(b, *args) : op.vjp_rule.call(b, *args, **attrs)
+        return given unless given.is_a?(Array) && given.size == count
+
+        Array.new(count) do |i|
+          grad = given[i]
+          next if needed && !needed[i]
+
+          grad.is_a?(Proc) ? grad.call : grad
+        end
+      end
+
+      # Whether grads has one gradient (or nil) of its operand's type per
+      # operand.
+      #
+      # @private
+      def valid_gradients?(grads, operands)
+        return false unless grads.is_a?(Array) && grads.size == operands.size
+
+        i = 0
+        while i < grads.size
+          grad = grads[i]
+          return false if !grad.nil? && !(grad.respond_to?(:type) && grad.type == operands[i].type)
+
+          i += 1
+        end
+        true
       end
 
       # g summed over the axes along which a value of `shape` was broadcast

@@ -567,6 +567,12 @@ module Maurograd
         # (see CPU::Kernels.pow)
         def pow(x, exponent) = x**exponent
 
+        # (see CPU::Kernels.tanh_grad)
+        def tanh_grad(g, y) = g * (1.0 - (y * y))
+
+        # (see CPU::Kernels.logistic_grad)
+        def logistic_grad(g, y) = g * (y * (1.0 - y))
+
         # --- Binary (broadcasting) ----------------------------------------------
 
         # (see CPU::Kernels.add)

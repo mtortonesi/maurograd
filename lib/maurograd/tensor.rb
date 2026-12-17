@@ -12,12 +12,14 @@ module Maurograd
   # - `data`: the actual numeric values, as a native array of its backend
   #   (a Numo::NArray on the default CPU backend)
   # - `grad`: the accumulated gradient dL/d(data) (same array type, lazily allocated)
-  # - `creator`: the Op (operation) that created this tensor in the computation graph
+  # - `creator`: the Autograd::Node that recorded the operation which computed
+  #   this tensor (nil for a leaf, or outside the graph)
   # - `backend`: where `data` lives and which code runs the math (see
   #   Maurograd::Backends)
   #
   # This mirrors the design of modern autograd frameworks:
-  # - Operations (Ops) build a directed acyclic graph (DAG) of tensors.
+  # - Operations (run by the eager emitter, Eager::Emitter) build a directed
+  #   acyclic graph (DAG) of tensors.
   # - Calling backward() on a final tensor (usually the loss) propagates gradients
   #   through the graph in reverse topological order.
   #
@@ -235,7 +237,7 @@ module Maurograd
     end
 
     # Accumulates gradient into this tensor.
-    # This is called by Ops during the backward pass.
+    # This is called by the graph's nodes during the backward pass.
     #
     # @param gradient [native array, Numo::NArray, Tensor] of this tensor's shape
     # @return [void]

@@ -43,6 +43,17 @@ describe "Tensor elementwise functions" do
     end
   end
 
+  it "computes sigmoid and tanh of a large float32 array, a non-contiguous view, as in float64" do
+    xd = Numo::DFloat.new(37, 41).rand_norm * 4
+    view = Numo::SFloat.cast(xd).transpose
+    nm = Numo::NMath
+    {sigmoid: 1.0 / (nm.exp(-xd.transpose) + 1.0), tanh: nm.tanh(xd.transpose)}.each do |name, want|
+      got = Maurograd::Tensor.new(view).public_send(name).data
+      expect(got.class).to be == Numo::SFloat
+      expect((Numo::DFloat.cast(got) - want).abs.max).to be < 1e-6
+    end
+  end
+
   it "stays finite for large inputs in sigmoid, tanh, silu, softplus and log_sigmoid" do
     x = Maurograd::Tensor.new(Numo::SFloat[-200, -50, 0, 50, 200], requires_grad: true)
     %i[sigmoid tanh silu softplus log_sigmoid].each do |name|

@@ -7,7 +7,7 @@ describe "IR extension ops" do
 
   it "are the extension ops of the design, each with a decomposition" do
     extension = ir.registry.select { |op| op.trait?(:extension) }
-    expect(extension.map(&:name)).to be == %i[relu relu_grad logsumexp log_softmax batchnorm2d batchnorm2d_grad group_norm group_norm_grad]
+    expect(extension.map(&:name)).to be == %i[relu relu_grad tanh_grad logistic_grad logsumexp log_softmax batchnorm2d batchnorm2d_grad group_norm group_norm_grad]
     expect(extension.all?(&:decompose_rule)).to be == true
     expect(ir.registry.count { |op| !op.trait?(:extension) }).to be == 40
   end
@@ -16,6 +16,8 @@ describe "IR extension ops" do
     expect(infer(:relu, [ir.f32(2, 3)])).to be == [ir.f32(2, 3)]
     expect(infer(:relu_grad, [ir.f32(2, 3), ir.f32(2, 3)])).to be == [ir.f32(2, 3)]
     expect_rejected("relu_grad: g should have x's type f32[2,3], got f32[3]", :relu_grad, [ir.f32(3), ir.f32(2, 3)])
+    expect(infer(:tanh_grad, [ir.f64(2, 3), ir.f64(2, 3)])).to be == [ir.f64(2, 3)]
+    expect_rejected("logistic_grad: g should have y's type f32[2,3], got f64[2,3]", :logistic_grad, [ir.f64(2, 3), ir.f32(2, 3)])
     expect(infer(:logsumexp, [ir.f32(2, 3, 4)])).to be == [ir.f32]
     expect(infer(:logsumexp, [ir.f32(2, 3, 4)], axes: [0, 2], keepdims: true)).to be == [ir.f32(1, 3, 1)]
     expect(infer(:log_softmax, [ir.f64(2, 3)])).to be == [ir.f64(2, 3)]
