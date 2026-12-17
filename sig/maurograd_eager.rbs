@@ -26,6 +26,7 @@ module Maurograd
       @constants: Hash[[Numeric, Symbol], Tensor]
       @signatures: Hash[IR::OpDef, untyped]
       @signature_count: Integer
+      @kernel_methods: Hash[IR::OpDef, Method | false]
 
       def initialize: (untyped backend, ?registry: IR::Registry) -> void
       def emit: (Symbol | IR::OpDef op, *Tensor operands, **untyped attrs) -> (Tensor | Array[Tensor])
@@ -38,7 +39,7 @@ module Maurograd
 
       def check_operand: (IR::OpDef op, untyped tensor) -> void
       def signature: (IR::OpDef op, Array[Tensor] operands, Hash[Symbol, untyped] attrs) -> Signature
-      def run_kernel: (IR::OpDef op, Array[Tensor] operands, Signature sig) -> Array[untyped]?
+      def run_kernel: (IR::OpDef op, Array[Tensor] operands, Signature sig) -> untyped
       def decomposition: (IR::OpDef op, Array[Tensor] operands, Hash[Symbol, untyped] attrs, Array[IR::Type] result_types) -> (Tensor | Array[Tensor])
       def check_result: (IR::OpDef op, untyped array, IR::Type type) -> void
     end

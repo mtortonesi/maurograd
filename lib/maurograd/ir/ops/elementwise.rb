@@ -39,26 +39,27 @@ module Maurograd
     end
 
     # Binary arithmetic: operands share a dtype and broadcast (Type.broadcast).
-    # Each gradient is summed back to its operand's shape (IR.sum_to).
+    # Each gradient is summed back to its operand's shape (IR.sum_to), and
+    # computed only if needed (constants, x * 0.5, need none).
     define_op :add do
       operands :lhs, :rhs
       traits :elementwise, :broadcasting, :commutative
       infer { |lhs, rhs| Type.broadcast(lhs, rhs) }
-      vjp { |b, g, lhs, rhs| [IR.sum_to(b, g, lhs.shape), IR.sum_to(b, g, rhs.shape)] }
+      vjp { |b, g, lhs, rhs| [-> { IR.sum_to(b, g, lhs.shape) }, -> { IR.sum_to(b, g, rhs.shape) }] }
     end
 
     define_op :sub do
       operands :lhs, :rhs
       traits :elementwise, :broadcasting
       infer { |lhs, rhs| Type.broadcast(lhs, rhs) }
-      vjp { |b, g, lhs, rhs| [IR.sum_to(b, g, lhs.shape), IR.sum_to(b, b.neg(g), rhs.shape)] }
+      vjp { |b, g, lhs, rhs| [-> { IR.sum_to(b, g, lhs.shape) }, -> { IR.sum_to(b, b.neg(g), rhs.shape) }] }
     end
 
     define_op :mul do
       operands :lhs, :rhs
       traits :elementwise, :broadcasting, :commutative
       infer { |lhs, rhs| Type.broadcast(lhs, rhs) }
-      vjp { |b, g, lhs, rhs| [IR.sum_to(b, b.mul(g, rhs), lhs.shape), IR.sum_to(b, b.mul(g, lhs), rhs.shape)] }
+      vjp { |b, g, lhs, rhs| [-> { IR.sum_to(b, b.mul(g, rhs), lhs.shape) }, -> { IR.sum_to(b, b.mul(g, lhs), rhs.shape) }] }
     end
 
     # d(l/r)/dr = -(l/r)/r: the result y saves a product.
@@ -68,8 +69,9 @@ module Maurograd
       dtypes :float
       infer { |lhs, rhs| Type.broadcast(lhs, rhs) }
       vjp(uses: :output) do |b, g, lhs, rhs, y|
-        g_lhs = b.div(g, rhs)
-        [IR.sum_to(b, g_lhs, lhs.shape), IR.sum_to(b, b.neg(b.mul(g_lhs, y)), rhs.shape)]
+        g_lhs = nil
+        g_over_rhs = -> { g_lhs ||= b.div(g, rhs) }
+        [-> { IR.sum_to(b, g_over_rhs.call, lhs.shape) }, -> { IR.sum_to(b, b.neg(b.mul(g_over_rhs.call, y)), rhs.shape) }]
       end
     end
 
@@ -81,9 +83,10 @@ module Maurograd
         traits :elementwise, :broadcasting, :commutative
         infer { |lhs, rhs| Type.broadcast(lhs, rhs) }
         vjp do |b, g, lhs, rhs|
-          lhs_wins = (larger == :lhs) ? b.greater(lhs, rhs) : b.greater(rhs, lhs)
-          rhs_wins = b.sub(IR.scalar(b, 1, lhs_wins), lhs_wins)
-          [IR.sum_to(b, b.mul(g, lhs_wins), lhs.shape), IR.sum_to(b, b.mul(g, rhs_wins), rhs.shape)]
+          mask = nil
+          lhs_wins = -> { mask ||= (larger == :lhs) ? b.greater(lhs, rhs) : b.greater(rhs, lhs) }
+          [-> { IR.sum_to(b, b.mul(g, lhs_wins.call), lhs.shape) },
+            -> { IR.sum_to(b, b.mul(g, b.sub(IR.scalar(b, 1, lhs_wins.call), lhs_wins.call)), rhs.shape) }]
         end
       end
     end

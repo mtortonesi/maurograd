@@ -29,10 +29,17 @@ module Maurograd
         function.params.each { |param| values[param.id] = b.param(param.type) }
         cotangents = function.returns.map { |value| b.param(value.type) }
 
+        # The values that depend on a (floating-point) parameter through
+        # differentiable ops: only they need gradients.
+        active = {}
+        function.params.each { |param| active[param.id] = true if param.type.float? }
         replay = function.body.map do |operation|
           result = b.emit(operation.op, *operation.operands.map { |v| values.fetch(v.id) }, **operation.attrs)
           results = result.is_a?(Array) ? result : [result]
           operation.results.zip(results).each { |old, new| values[old.id] = new }
+          if operation.op.differentiable? && operation.operands.any? { |v| active[v.id] }
+            operation.results.each { |v| active[v.id] = true }
+          end
           [operation, results]
         end
 
@@ -49,7 +56,8 @@ module Maurograd
 
           gs = results.map { |r| grads[r.id] || zeros(b, r.type) }
           operands = operation.operands.map { |v| values.fetch(v.id) }
-          vjp_with(b, op, (gs.size == 1) ? gs.first : gs, operands, results, operation.attrs).zip(operands) do |grad, operand|
+          needed = operation.operands.map { |v| active.key?(v.id) }
+          vjp_with(b, op, (gs.size == 1) ? gs.first : gs, operands, results, operation.attrs, needed).zip(operands) do |grad, operand|
             accumulate.call(operand, grad) if grad
           end
         end
@@ -58,24 +66,37 @@ module Maurograd
         b.finish(:"#{function.name}_vjp", params.map { |param| grads[param.id] || zeros(b, param.type) })
       end
 
-      # Runs an op's VJP rule on a builder (with the op's registry for op
-      # names), and checks what it gives.
+      # Runs an op's VJP rule on an op emitter (with the op's registry for
+      # op names), and checks what it gives. A rule may give a gradient as
+      # a Proc that computes it (see OpDef::DSL#vjp): it is called only if
+      # the operand needs its gradient.
       #
-      # @param b [Builder]
+      # @param b [Builder, Eager::Emitter] an op emitter
       # @param op [OpDef] with a VJP rule
-      # @param g [Value, Array<Value>] the results' gradients
-      # @param operands [Array<Value>]
-      # @param results [Array<Value>]
+      # @param g [Value, Tensor, Array<Value, Tensor>] the results' gradients
+      # @param operands [Array<Value, Tensor>]
+      # @param results [Array<Value, Tensor>] (needed for vjp uses: :output)
       # @param attrs [Hash{Symbol => Object}]
-      # @return [Array<Value, nil>] one gradient (or nil) per operand
+      # @param needed [Array<Boolean>, nil] which operands need a gradient
+      #   (nil: all); the others get nil
+      # @return [Array<Value, Tensor, nil>] one gradient (or nil) per operand
       # @raise [Error] for the wrong number or types of gradients
       # @private
-      def vjp_with(b, op, g, operands, results, attrs)
+      def vjp_with(b, op, g, operands, results, attrs, needed = nil)
         args = [g, *operands]
         args.concat(results) if op.vjp_uses == :output
-        grads = b.with_registry(op.registry || b.registry) { op.vjp_rule.call(b, *args, **attrs) }
+        grads = b.with_registry(op.registry || b.registry) do
+          given = op.vjp_rule.call(b, *args, **attrs)
+          next given unless given.is_a?(Array) && given.size == operands.size
+
+          given.each_with_index.map do |grad, i|
+            next if needed && !needed[i]
+
+            grad.is_a?(Proc) ? grad.call : grad
+          end
+        end
         valid = grads.is_a?(Array) && grads.size == operands.size &&
-          grads.zip(operands).all? { |grad, operand| grad.nil? || (grad.is_a?(Value) && grad.type == operand.type) }
+          grads.zip(operands).all? { |grad, operand| grad.nil? || (grad.respond_to?(:type) && grad.type == operand.type) }
         unless valid
           raise Error, "the gradient rule of #{op.name} gives #{Array(grads).map { |v| v.respond_to?(:type) ? v.type : v.inspect }.join(", ")}, " \
             "for operands #{operands.map(&:type).join(", ")}"

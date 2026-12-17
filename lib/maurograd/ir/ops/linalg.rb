@@ -14,7 +14,7 @@ module Maurograd
 
         Type.new(shape: [a.shape[0], b.shape[1]], dtype: dtype)
       end
-      vjp { |b, g, x, y| [b.matmul(g, IR.t(b, y)), b.matmul(IR.t(b, x), g)] }
+      vjp { |b, g, x, y| [-> { b.matmul(g, IR.t(b, y)) }, -> { b.matmul(IR.t(b, x), g) }] }
     end
 
     # x with a x = b, for a square, invertible a [n, n] and b [n] or [n, k].

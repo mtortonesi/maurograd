@@ -38,7 +38,7 @@ module Maurograd
     def self.decompose_with: (emitter builder, OpDef op, Array[value] operands, Hash[Symbol, attribute] attrs) -> (value | Array[value])
     def self.scalar: (emitter b, Numeric value, value like) -> value
     def self.vjp: (Function function) -> Function
-    def self.vjp_with: (emitter b, OpDef op, value | Array[value] g, Array[value] operands, Array[value] results, Hash[Symbol, attribute] attrs) -> Array[value?]
+    def self.vjp_with: (emitter b, OpDef op, value | Array[value] g, Array[value] operands, Array[value] results, Hash[Symbol, attribute] attrs, ?Array[bool]? needed) -> Array[value?]
     def self.sum_to: (emitter b, value g, Array[Integer] shape) -> value
     def self.sign: (emitter b, value x) -> value
     def self.zeros: (emitter b, Type type) -> value

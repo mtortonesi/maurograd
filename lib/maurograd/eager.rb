@@ -22,7 +22,10 @@ module Maurograd
   # environment; the test suite turns it on) every kernel result is also
   # compared with the inferred type, as the IR interpreter does.
   #
-  # Forward only for now: results are recorded for autograd from A2 step 2.
+  # When an operand requires grad and recording is on (outside
+  # Maurograd.no_grad), a differentiable op records an Autograd::Node as
+  # its results' creator, for Tensor#backward; an op with no gradient rule
+  # of its own runs its decomposition then, whose ops record their nodes.
   module Eager
     # The most scalar constants kept per emitter (see Emitter#constant).
     CONSTANT_CACHE_SIZE = 1024
@@ -83,6 +86,7 @@ module Maurograd
         @constants = {}
         @signatures = {}.compare_by_identity
         @signature_count = 0
+        @kernel_methods = {}.compare_by_identity
       end
 
       # Runs one op.
@@ -97,19 +101,32 @@ module Maurograd
       #   nor its decomposition
       def emit(op, *operands, **attrs)
         op = registry.fetch(op) if op.is_a?(Symbol)
-        operands.each { |t| check_operand(op, t) }
+        operands.each { |t| check_operand(op, t) unless t.is_a?(Tensor) && t.backend.equal?(@backend) }
         sig = signature(op, operands, attrs)
-        attrs = sig.attrs
-        result_types = sig.result_types
+        types = sig.result_types
 
-        arrays = run_kernel(op, operands, sig)
-        return decomposition(op, operands, attrs, result_types) unless arrays
+        record = recording?(op, operands)
+        # Without a rule of its own, the op is differentiated through its
+        # decomposition: its ops record their own nodes.
+        return decomposition(op, operands, sig.attrs, types) if record && !op.vjp_rule && op.decompose_rule
 
-        results = arrays.zip(result_types).map do |array, type|
-          check_result(op, array, type) if Eager.check?
-          Tensor.wrap(array, @backend, type)
+        output = run_kernel(op, operands, sig)
+        return decomposition(op, operands, sig.attrs, types) if output.nil?
+
+        node = Autograd::Node.new(self, op, operands, sig.attrs, types) if record
+        if types.size == 1
+          check_result(op, output, types.first) if Eager.check?
+          result = Tensor.wrap(output, @backend, types.first, node)
+          node.outputs = [result] if node&.keeps_outputs?
+          return result
         end
-        (results.size == 1) ? results.first : results
+
+        results = output.each_with_index.map do |array, i|
+          check_result(op, array, types[i]) if Eager.check?
+          Tensor.wrap(array, @backend, types[i], node)
+        end
+        node.outputs = results if node
+        results
       end
 
       # A scalar constant, as the constant op makes it, but kept: the same
@@ -145,7 +162,9 @@ module Maurograd
         @registry = saved
       end
 
-      # Ops by name: e.add(x, y), e.reduce_sum(x, axes: 1).
+      # Ops by name: e.add(x, y), e.reduce_sum(x, axes: 1). The ops of
+      # IR.registry have methods of their own (defined below); others, of
+      # ops defined later or of another registry, go through method_missing.
       def method_missing(name, *operands, **attrs)
         return super unless registry.key?(name)
 
@@ -157,7 +176,22 @@ module Maurograd
       # @return [Boolean]
       def respond_to_missing?(name, include_private = false) = registry.key?(name) || super
 
+      IR.registry.each do |op|
+        name = op.name
+        next if method_defined?(name)
+
+        define_method(name) do |*operands, **attrs|
+          emit(@registry.equal?(IR.registry) ? op : @registry.fetch(name), *operands, **attrs)
+        end
+      end
+
       private
+
+      # Whether a call records a node: a differentiable op, an operand
+      # that requires grad, recording on.
+      def recording?(op, operands)
+        operands.any?(&:requires_grad) && op.differentiable? && Maurograd.grad_enabled?
+      end
 
       def check_operand(op, tensor)
         raise ArgumentError, "#{op.name}: operands must be Tensors, got #{tensor.inspect}" unless tensor.is_a?(Tensor)
@@ -188,15 +222,15 @@ module Maurograd
         end
       end
 
-      # The kernel's results (an Array, one per result), or nil if the op
-      # must run its decomposition instead.
+      # The kernel's result (an Array of them for a multi-result op), or
+      # nil if the op must run its decomposition instead.
       def run_kernel(op, operands, sig)
-        if @kernels.respond_to?(op.name)
+        kernel = @kernel_methods[op]
+        kernel = @kernel_methods[op] = @kernels.respond_to?(op.name) && @kernels.method(op.name) if kernel.nil?
+        if kernel
           begin
             arrays = operands.map(&:data)
-            positional = sig.positional
-            output = op.variadic? ? @kernels.public_send(op.name, arrays, *positional) : @kernels.public_send(op.name, *arrays, *positional)
-            return (sig.result_types.size == 1) ? [output] : output
+            return op.variadic? ? kernel.call(arrays, *sig.positional) : kernel.call(*arrays, *sig.positional)
           rescue NotImplementedError
             raise unless op.decompose_rule
           end

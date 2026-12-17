@@ -33,7 +33,10 @@ module Maurograd
       # with size 1, so that it broadcasts against x.
       #
       # @private
-      def keep_reduced(b, v, x, axes) = b.reshape(v, shape: x.type.reduce(axes, keepdims: true).shape)
+      def keep_reduced(b, v, x, axes)
+        shape = x.shape.each_with_index.map { |d, i| axes.include?(i) ? 1 : d }
+        (v.shape == shape) ? v : b.reshape(v, shape: shape)
+      end
     end
   end
 end

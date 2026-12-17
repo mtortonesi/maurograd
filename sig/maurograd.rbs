@@ -230,24 +230,52 @@ module Maurograd
     end
   end
 
+  # Reverse-mode differentiation of eager computations: the nodes the
+  # eager emitter records, and the backward walk.
+  module Autograd
+    class Node
+      attr_reader op: IR::OpDef
+      attr_reader inputs: Array[Tensor]
+      attr_reader attrs: Hash[Symbol, untyped]
+      attr_reader types: Array[IR::Type]
+      attr_accessor outputs: Array[Tensor]?
+      attr_accessor saved: untyped
+
+      @emitter: Eager::Emitter
+
+      def initialize: (Eager::Emitter emitter, IR::OpDef op, Array[Tensor] inputs, Hash[Symbol, untyped] attrs, Array[IR::Type] types) -> void
+      def keeps_outputs?: () -> bool
+      def backward: (Backends::_NativeArray? grad) -> void
+      def inspect: () -> String
+
+      private
+
+      def gradients: (Backends::_NativeArray? grad) -> (Tensor | Array[Tensor])?
+    end
+
+    def self.reverse_topological: (Tensor root) -> Array[[Ops::_Op | Node, Tensor]]
+    def self.backpropagate: (Tensor root) -> void
+  end
+
   # The node of the autograd graph: data on a backend, its gradient, and
   # the op that computed it.
   class Tensor
     attr_reader data: Backends::_NativeArray
     attr_accessor grad: Backends::_NativeArray?
-    attr_accessor creator: Ops::_Op?
+    attr_accessor creator: (Ops::_Op | Autograd::Node)?
     attr_reader requires_grad: bool
     attr_reader backend: Backends::_Backend
 
     def initialize: (tensor_data data, ?requires_grad: bool, ?backend: backend_spec?) -> void
     def self.to_native: (tensor_data x, Backends::_Backend backend) -> Backends::_NativeArray
-    def self.wrap: (Backends::_NativeArray data, Backends::_Backend | Module backend, ?IR::Type? type) -> Tensor
+    def self.wrap: (Backends::_NativeArray data, Backends::_Backend | Module backend, ?IR::Type? type, ?Autograd::Node? creator) -> Tensor
     def data=: (Backends::_NativeArray value) -> Backends::_NativeArray
     def dtype: () -> Symbol?
     def type: () -> IR::Type
     def coerce: (Numeric other) -> [Tensor, Tensor]
 
-    private def init_wrapped: (Backends::_NativeArray data, Backends::_Backend | Module backend, IR::Type? type) -> void
+    private def init_wrapped: (Backends::_NativeArray data, Backends::_Backend | Module backend, IR::Type? type, Autograd::Node? creator) -> void
+    private def initial_gradient: ((Backends::_NativeArray | Numo::NArray | Tensor)? gradient) -> Backends::_NativeArray
 
     def device: () -> Symbol
     def to_numo: () -> Numo::NArray

@@ -339,7 +339,14 @@ module Maurograd
           @infer_rule = rule
         end
 
-        # The gradient rule (vector-Jacobian product), for A1's step 6.
+        # The gradient rule (vector-Jacobian product): takes an op emitter,
+        # the results' gradient (an Array of them for a multi-result op),
+        # the operands (and the results, with uses: :output), positionally,
+        # and the attributes as keywords; returns one gradient per operand,
+        # each nil (none), a value of the operand's type, or a Proc giving
+        # that value, which is called only if the operand needs a gradient
+        # (for gradients that cost as much as the op itself: matmul's,
+        # conv2d's).
         #
         # @param uses [Symbol, nil] :output if the rule needs the op's result
         # @return [void]

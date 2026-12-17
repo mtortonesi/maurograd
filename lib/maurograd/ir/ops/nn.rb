@@ -21,8 +21,8 @@ module Maurograd
       end
       # dx is the transposed convolution of g with w, dw the weight gradient.
       vjp do |b, g, x, w, stride:, padding:|
-        [IR.conv2d_input_grad(b, g, w, x.shape, stride, padding),
-          b.conv2d_weight_grad(x, g, kernel: w.shape[2..], stride: stride, padding: padding)]
+        [-> { IR.conv2d_input_grad(b, g, w, x.shape, stride, padding) },
+          -> { b.conv2d_weight_grad(x, g, kernel: w.shape[2..], stride: stride, padding: padding) }]
       end
     end
 
@@ -56,8 +56,8 @@ module Maurograd
       # The roles of conv2d's: dx is the convolution of g with w, and dw the
       # weight gradient of a convolution from g to x.
       vjp do |b, g, x, w, stride:, padding:, **|
-        [b.conv2d(g, w, stride: stride, padding: padding),
-          b.conv2d_weight_grad(g, x, kernel: w.shape[2..], stride: stride, padding: padding)]
+        [-> { b.conv2d(g, w, stride: stride, padding: padding) },
+          -> { b.conv2d_weight_grad(g, x, kernel: w.shape[2..], stride: stride, padding: padding) }]
       end
     end
 
@@ -83,7 +83,7 @@ module Maurograd
       # x gets the input gradient of a convolution with weight dw, and g
       # the convolution of x with dw.
       vjp do |b, dw, x, g, stride:, padding:, **|
-        [IR.conv2d_input_grad(b, g, dw, x.shape, stride, padding), b.conv2d(x, dw, stride: stride, padding: padding)]
+        [-> { IR.conv2d_input_grad(b, g, dw, x.shape, stride, padding) }, -> { b.conv2d(x, dw, stride: stride, padding: padding) }]
       end
     end
 

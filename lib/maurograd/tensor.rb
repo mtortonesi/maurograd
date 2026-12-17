@@ -21,6 +21,8 @@ require_relative "ops/slice"
 require_relative "ops/concat"
 require_relative "ops/log_softmax"
 
+require_relative "autograd"
+
 module Maurograd
   # Tensor is the core data structure of Maurograd.
   #
@@ -97,11 +99,13 @@ module Maurograd
     # @param data [native array] of backend
     # @param backend [Module]
     # @param type [IR::Type, nil] the array's type, if known
-    # @return [Tensor] a leaf, not requiring grad
+    # @param creator [Autograd::Node, nil] what computed it: then the
+    #   tensor requires grad; a leaf not requiring grad if nil
+    # @return [Tensor]
     # @private
-    def self.wrap(data, backend, type = nil)
+    def self.wrap(data, backend, type = nil, creator = nil)
       tensor = allocate
-      tensor.__send__(:init_wrapped, data, backend, type)
+      tensor.__send__(:init_wrapped, data, backend, type, creator)
       tensor
     end
 
@@ -222,64 +226,26 @@ module Maurograd
     # - deep recursion / stack overflows
     #
     # The robust solution is:
-    # 1) Build a topological ordering of tensors reachable from `self`.
-    # 2) Traverse that ordering in reverse to propagate gradients exactly once per node.
+    # 1) Build a topological ordering of the creators (ops) reachable from `self`.
+    # 2) Traverse that ordering in reverse to propagate gradients exactly once
+    #    per creator (see Autograd.backpropagate).
+    #
+    # Gradient recording is off meanwhile: the gradient rules' own ops build
+    # no graph.
     #
     # @param gradient [native array, Numo::NArray, Tensor, nil] the initial
-    #   gradient dL/d(self). If nil, this tensor must be a scalar (a loss),
-    #   and the gradient is 1.
+    #   gradient dL/d(self), of this tensor's shape (converted to its
+    #   dtype). If nil, this tensor must be a scalar (a loss), and the
+    #   gradient is 1.
     # @return [void]
     # @raise [RuntimeError] if the gradient is omitted for a non-scalar tensor
+    # @raise [ArgumentError] for a gradient of another shape
     def backward(gradient = nil)
       # If this tensor does not require gradients, we stop immediately.
       return unless @requires_grad
 
-      # 1) Initialize the starting gradient.
-      #
-      # For a scalar loss L, dL/dL = 1, so backward() can be called without arguments.
-      # For non-scalars, the caller must explicitly provide a gradient of matching shape.
-      if gradient.nil?
-        raise "Gradient can be omitted only for scalar tensors" if size > 1
-        gradient = @backend.ones(shape)
-      end
-
-      # 2) Accumulate gradient into this tensor.
-      accumulate_grad(gradient)
-
-      # 3) Build a topological ordering of the computation graph.
-      #
-      # We collect tensors that:
-      # - are Tensors
-      # - have a creator Op (i.e., are not leaf tensors)
-      #
-      # `visited` prevents revisiting shared nodes in DAGs.
-      topo = []
-      visited = Set.new
-
-      build_topo = lambda do |t|
-        # Only traverse tensors that were created by an Op.
-        return unless t.is_a?(Tensor) && t.creator
-        return if visited.include?(t)
-
-        visited.add(t)
-
-        # Recursively visit the inputs of the creator Op.
-        # This walks the graph upstream.
-        t.creator.inputs.each { |inp| build_topo.call(inp) }
-
-        # Post-order push: parents first, then the node.
-        topo << t
-      end
-
-      build_topo.call(self)
-
-      # 4) Traverse in reverse topological order to run backward passes.
-      #
-      # Each tensor calls backward on its creator Op exactly once,
-      # using the gradient accumulated in tensor.grad.
-      topo.reverse_each do |t|
-        t.creator&.backward(t.grad)
-      end
+      accumulate_grad(initial_gradient(gradient))
+      Autograd.backpropagate(self)
     end
 
     # Accumulates gradient into this tensor.
@@ -701,13 +667,28 @@ module Maurograd
     private
 
     # Sets up a Tensor made by Tensor.wrap.
-    def init_wrapped(data, backend, type)
+    def init_wrapped(data, backend, type, creator)
       @backend = backend
       @data = data
       @type = type
-      @requires_grad = false
-      @creator = nil
+      @requires_grad = !creator.nil?
+      @creator = creator
       @grad = nil
+    end
+
+    # The gradient backward starts from, as a native array of this
+    # tensor's shape and dtype (host data and other dtypes are converted).
+    def initial_gradient(gradient)
+      if gradient.nil?
+        raise "Gradient can be omitted only for scalar tensors" if size > 1
+
+        gradient = @backend.ones(shape)
+      else
+        gradient = Tensor.to_native(gradient, @backend)
+        raise ArgumentError, "the gradient has shape #{gradient.shape.inspect}, the tensor #{shape.inspect}" unless gradient.shape == shape
+      end
+      dtype = self.dtype
+      (dtype && @backend.ir_dtype(gradient) != dtype) ? @backend.ir_kernels.cast(gradient, dtype) : gradient
     end
   end
 end
