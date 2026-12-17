@@ -1,4 +1,5 @@
 require_relative "optimizer"
+require_relative "updates"
 
 module Maurograd
   module Optim
@@ -46,9 +47,10 @@ module Maurograd
         @momentum = momentum
         @weight_decay = weight_decay
 
-        # Velocity buffers, aligned with @params (set on the first step that
-        # touches each parameter). Arrays are never modified in place, so
-        # the first velocity can simply be the gradient array itself.
+        # Velocity buffers (native arrays), aligned with @params (set on the
+        # first step that touches each parameter). Arrays are never
+        # modified in place, so the first velocity can simply be the
+        # gradient array itself.
         @velocities = Array.new(params.size)
       end
 
@@ -61,16 +63,13 @@ module Maurograd
       #
       # @return [void]
       def step
-        each_updatable_param do |p, grad, i|
-          g = grad
-          g += @weight_decay * p.data if @weight_decay > 0
-
-          if @momentum > 0
-            @velocities[i] = @velocities[i] ? (@momentum * @velocities[i]) + g : g
-            g = @velocities[i]
-          end
-
-          p.data -= @lr * g
+        each_update(lr: @lr, momentum: @momentum, weight_decay: @weight_decay) do |p, grad, i, emitter, scalars|
+          bk = p.backend
+          param, velocity = Updates.sgd(
+            emitter, operand(p.data, bk, p.type), operand(grad, bk), operand(@velocities[i], bk, p.type), **scalars
+          )
+          p.data = param.data
+          @velocities[i] = velocity&.data
         end
 
         eval_params!

@@ -1,4 +1,5 @@
 require_relative "optimizer"
+require_relative "updates"
 
 module Maurograd
   module Optim
@@ -25,6 +26,9 @@ module Maurograd
     # where t is the step count (starting at 1). Then:
     #
     #   param = param - lr * m_hat / (sqrt(v_hat) + eps)
+    #
+    # (computed as PyTorch does, with the bias corrections folded into the
+    # step size and eps: see Updates.adam)
     #
     # A useful consequence: on the very first step m_hat = g and
     # v_hat = g^2, so every weight moves by almost exactly lr (in the
@@ -64,7 +68,8 @@ module Maurograd
         # Step counter, shared by all parameters (used for bias correction).
         @t = 0
 
-        # Moment estimates, aligned with @params (allocated lazily).
+        # Moment estimates (native arrays), aligned with @params: nil, for
+        # zeros, until a step updates the parameter.
         @m = Array.new(params.size)
         @v = Array.new(params.size)
       end
@@ -75,23 +80,16 @@ module Maurograd
       # @return [void]
       def step
         @t += 1
-        bias_correction1 = 1.0 - (@beta1**@t)
-        bias_correction2 = 1.0 - (@beta2**@t)
+        hypers = Updates.adam_scalars(lr: @lr, beta1: @beta1, beta2: @beta2, eps: @eps, t: @t)
+          .merge(beta1: @beta1, beta2: @beta2, weight_decay: @weight_decay)
 
-        each_updatable_param do |p, grad, i|
-          g = grad
-          g += @weight_decay * p.data if @weight_decay > 0
-
-          @m[i] ||= p.backend.zeros(p.shape)
-          @v[i] ||= p.backend.zeros(p.shape)
-
-          @m[i] = (@beta1 * @m[i]) + ((1.0 - @beta1) * g)
-          @v[i] = (@beta2 * @v[i]) + ((1.0 - @beta2) * (g**2))
-
-          m_hat = @m[i] / bias_correction1
-          v_hat = @v[i] / bias_correction2
-
-          p.data -= @lr * m_hat / (p.backend.sqrt(v_hat) + @eps)
+        each_update(hypers) do |p, grad, i, emitter, scalars|
+          bk = p.backend
+          type = p.type
+          param, @m[i], @v[i] = Updates.adam(
+            emitter, operand(p.data, bk, type), operand(grad, bk), operand(@m[i], bk, type), operand(@v[i], bk, type), **scalars
+          ).map(&:data)
+          p.data = param
         end
 
         eval_params!

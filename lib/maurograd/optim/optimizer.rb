@@ -11,6 +11,9 @@ module Maurograd
     # estimates, ...) keep it in plain arrays aligned with @params: state for
     # @params[i] lives at index i. That keeps Tensor itself free of any
     # optimizer-specific fields.
+    #
+    # The update math itself is in Updates, pure functions that subclasses
+    # run on the eager emitter of each parameter's backend.
     class Optimizer
       # @return [Array<Tensor>] the parameters to optimize
       attr_reader :params
@@ -49,6 +52,38 @@ module Maurograd
       # chained onto the next one. A no-op on the CPU backend.
       def eval_params!
         @params.group_by(&:backend).each { |backend, ps| backend.eval(ps.map(&:data)) }
+      end
+
+      # Runs the block for each parameter to update (see
+      # #each_updatable_param), with its backend's emitter and the step's
+      # hyperparameters as scalar Tensors of its dtype, made once per
+      # backend and dtype rather than once per parameter. Zeros stay
+      # numbers (0.0), for which the update functions skip their term.
+      #
+      # @param hypers [Hash{Symbol => Numeric}]
+      # @yieldparam param [Tensor]
+      # @yieldparam grad [native array]
+      # @yieldparam index [Integer]
+      # @yieldparam emitter [Eager::Emitter]
+      # @yieldparam scalars [Hash{Symbol => Tensor, Float}]
+      def each_update(hypers)
+        made = {}.compare_by_identity
+        each_updatable_param do |p, grad, i|
+          bk = p.backend
+          dtype = p.type.dtype
+          emitter = Eager.emitter(bk)
+          scalars = ((made[bk] ||= {})[dtype] ||= hypers.transform_values do |x|
+            x.zero? ? 0.0 : emitter.constant(value: x.to_f, dtype: dtype)
+          end)
+          yield p, grad, i, emitter, scalars
+        end
+      end
+
+      # A native array (parameter data, gradient or state) as a Tensor for
+      # an update function, of the given type (nil: computed from the
+      # array, which checks its dtype); nil for nil.
+      def operand(array, backend, type = nil)
+        array && Tensor.wrap(array, backend, type)
       end
 
       # Yields [param, grad, index] for each parameter that should be updated:

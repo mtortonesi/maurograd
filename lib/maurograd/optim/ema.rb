@@ -1,3 +1,5 @@
+require_relative "updates"
+
 module Maurograd
   module Optim
     # An exponential moving average of parameters (Polyak averaging):
@@ -50,7 +52,13 @@ module Maurograd
       # @return [EMA] self
       def update
         d = current_decay
-        @averages = @params.zip(@averages).map { |p, avg| (avg * d) + (p.data * (1.0 - d)) }
+        decays = {}.compare_by_identity
+        @averages = @params.zip(@averages).map do |p, avg|
+          bk = p.backend
+          emitter = Eager.emitter(bk)
+          decay = ((decays[bk] ||= {})[p.type.dtype] ||= emitter.constant(value: d.to_f, dtype: p.type.dtype))
+          Updates.ema(emitter, Tensor.wrap(avg, bk), Tensor.wrap(p.data, bk, p.type), decay: decay).data
+        end
         @updates += 1
         # On a lazy backend each update would otherwise chain onto the
         # previous one.

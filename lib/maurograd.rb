@@ -66,6 +66,7 @@ module Maurograd
   require_relative "maurograd/losses/cross_entropy_with_logits"
 
   # Optimizers
+  require_relative "maurograd/optim/updates"
   require_relative "maurograd/optim/optimizer"
   require_relative "maurograd/optim/sgd"
   require_relative "maurograd/optim/adam"
