@@ -190,9 +190,20 @@ module Maurograd
       raise ArgumentError, "the trace takes #{@arg_count} arguments, got #{args.size}" unless args.size == @arg_count
 
       values = @inputs.map { |input| bind(input, args) }
-      results = IR::Interpreter.run(@function, values, backend: @target)
+      @inputs.each_with_index do |input, i|
+        problem = IR::Interpreter.mismatch(@target, input.type, values[i])
+        raise ArgumentError, "#{describe(input)} #{problem}" if problem
+      end
+      results = executor.run(values)
       @updates.each { |update| write(update, update.index && results[update.index]) }
       rebuild(@structure, results)
+    end
+
+    # The plan #call runs the function with, made on the first call.
+    #
+    # @return [IR::Executor]
+    def executor
+      @executor ||= IR::Executor.new(@function, backend: @target)
     end
 
     # The function, in the IR's text form.
@@ -398,6 +409,16 @@ module Maurograd
       when :buffer then input.source[0].instance_variable_get(input.source[1])
       when :tensor then state_array(input.source, input.source.data, "data")
       else input.source
+      end
+    end
+
+    def describe(input)
+      case input.kind
+      when :argument then "argument #{input.source}"
+      when :data, :tensor then "a traced tensor's data"
+      when :grad then "a traced tensor's gradient"
+      when :buffer then "buffer #{input.source[1]} of #{input.source[0].class}"
+      else "a constant"
       end
     end
 

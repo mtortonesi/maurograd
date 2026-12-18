@@ -105,6 +105,7 @@ module Maurograd
     def constant: (Numeric value, Symbol dtype) -> Trace::Array
     def lift_array: (untyped x) -> Trace::Array
     def lift_tensor: (Tensor tensor) -> Tensor
+    def executor: () -> IR::Executor
 
     class Array
       include Backends::_NativeArray

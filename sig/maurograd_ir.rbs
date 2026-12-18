@@ -143,6 +143,40 @@ module Maurograd
       def self.decomposition: (Operation operation, Module backend, Module kernels) -> Function
     end
 
+    class Executor
+      SIDE_DATA: Hash[Symbol, Symbol]
+      LITERALS: Array[Module]
+
+      attr_reader function: Function
+      attr_reader backend: Module
+      attr_reader source: String
+      attr_reader paired: Integer
+
+      @kernels: untyped
+      @check: bool
+      @constants: Array[untyped]
+      @types: Array[Type]
+
+      def initialize: (Function function, ?backend: backend_spec | Module, ?check: bool) -> void
+      def call: (*untyped args) -> Array[untyped]
+      def run: (Array[untyped] args) -> Array[untyped]
+      def inspect: () -> String
+
+      private
+
+      def execute: (Array[untyped] args) -> Array[untyped]
+      def plan: () -> String
+      def statement: (Operation operation, Integer index, Hash[Integer, Integer] saving, Hash[Integer, Integer] using, Hash[Integer, Integer] last_use, Hash[Integer, bool] returned) -> String
+      def used?: (Value result, Hash[Integer, Integer] last_use, Hash[Integer, bool] returned) -> bool
+      def last_uses: (Array[Operation] body) -> Hash[Integer, Integer]
+      def pair_side_data: (Array[Operation] body) -> [Hash[Integer, Integer], Hash[Integer, Integer]]
+      def pairs?: (Operation forward, Operation gradient) -> bool
+      def literal: (untyped value) -> String
+      def type_slot: (Type type) -> Integer
+      def check_args: (Array[untyped] args) -> void
+      def chk: (untyped array, Integer type_index, Integer index) -> void
+    end
+
     class OpDef
       TRAITS: Array[Symbol]
       DTYPE_CONSTRAINTS: Array[Symbol]
