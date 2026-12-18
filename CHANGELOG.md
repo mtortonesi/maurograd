@@ -18,8 +18,42 @@ losses and optimizers is unchanged, apart from the changes listed below
 (mostly stricter dtypes). This is the groundwork for tracing and compiling
 models in later releases.
 
+Maurograd no longer depends on Numo. The CPU backend has its own arrays,
+`Maurograd::CPU::Array`, and kernels, in the `maurograd_cpu` C extension,
+which calls BLAS and LAPACK directly; `Tensor#data` and `#grad` are CPU
+arrays. A new backend, `:ruby`, runs every op in plain Ruby, as the
+reference the other backends are tested against. Maurograd runs on
+TruffleRuby, on the CPU and Ruby backends (and on MLX).
+
 ### Added
 
+- `Maurograd::CPU::Array`, the CPU backend's N-dimensional arrays of
+  float32, float64 or int32 values, in the new `maurograd_cpu` C
+  extension. Arrays are immutable views (shape, strides, offset) of shared
+  storage: reshape, transpose, broadcasting and slicing don't copy. They
+  have arithmetic operators that broadcast, `shape`, `dtype`, `to_a`,
+  `item`, `[]` and `==`, and `to_numo` when the program has loaded Numo.
+  `Maurograd::CPU.array(values, dtype)` builds one from Ruby Arrays.
+- The Ruby backend, `Maurograd.backend = :ruby` (or
+  `MAUROGRAD_BACKEND=ruby`): arrays and kernels in plain Ruby, with no
+  native code of its own. It is the semantic reference for the other
+  backends, each kernel a few readable loops, and is loaded on first use.
+  float32 values compute in double precision and are rounded to float32
+  when they leave the backend (`to_host`, `item`, `state_dict`), so its
+  results differ from the CPU backend's in the last float32 bits. On
+  CRuby it is 100 to 1000 times slower than the CPU backend: it is for
+  checking, not for training.
+- TruffleRuby support: `gem install maurograd` builds and runs on
+  TruffleRuby (tested with 40.1), on the CPU, Ruby and MLX backends. The Ruby backend gains
+  most: an MLP training step takes 1.8 ms on TruffleRuby, 34 ms on CRuby.
+  `bake test_truffleruby` builds the extensions for TruffleRuby and runs
+  the tests that don't need Numo there (304 of 2310), with the CPU and
+  Ruby backends as the default.
+- A Philox4x32-10 random number generator, `Maurograd::CPU::Generator`
+  (`Maurograd::CPU.generator`), which `Maurograd.seed!` seeds. The CPU and
+  Ruby backends draw from it by the same rules, so a seed gives the same
+  values on both, bit for bit.
+- `Tensor#to_host`: the values as a CPU array, on any backend.
 - `Maurograd::IR`, an intermediate representation of tensor programs:
   - typed SSA values, operations and functions, with an MLIR-flavored
     printer and a verifier;
@@ -89,6 +123,30 @@ models in later releases.
 
 ### Changed
 
+- Breaking: `Tensor#data` and `#grad` on the CPU backend are
+  `Maurograd::CPU::Array`s, not Numo arrays. Code that called Numo methods
+  on them can convert with `to_numo` (after `require "numo/narray"`) or
+  use Tensor operations. `Tensor.new` still takes Numo arrays when Numo is
+  loaded.
+- Breaking: `Module#state_dict`, `SafeTensors.load` and the MNIST dataset
+  return CPU arrays (the MNIST labels as int32), and `Utils.im2col`,
+  `Utils.col2im` and `Datasets::Batching.batches` take them.
+  `SafeTensors.save` stores F32, F64 and I32 tensors; `load` reads the
+  other integer dtypes as I32.
+- Breaking: random numbers come from the Philox generator, so the same
+  seed gives different values than before, and `Maurograd.seed!` no
+  longer seeds Numo's generator.
+- Breaking: `Maurograd::Ext` and its extension, `maurograd_ext`, are gone;
+  the CPU backend's kernels are the functions of `Maurograd::CPU`.
+- `Tensor#data=` and `#grad=` take host data (CPU arrays, Ruby Arrays or
+  Numo arrays) and convert it to the tensor's backend.
+- On the CPU, float64 convolutions, transposed convolutions, max pooling
+  and normalizations have kernels of their own (in 0.3.0 they computed in
+  float32 and returned float32).
+- The convolution kernels propagate NaN and infinite values; in 0.3.0
+  the backward pass of `conv2d` and the forward pass of `conv_transpose2d`
+  raised on them.
+- The MLX backend converts to and from host data without Numo.
 - Breaking: dtypes are strict. An operation on tensors of different dtypes
   raises `ArgumentError` (`add: operand dtypes differ: f32[2,3], f64[2,3]`)
   instead of promoting to the wider one. `Tensor#cast` converts
@@ -100,10 +158,6 @@ models in later releases.
     parameters raise;
   - an optimizer given a gradient of another dtype than its parameter
     raises.
-- Breaking: on the CPU, `conv2d`, `conv_transpose2d` and `maxpool2d` of
-  float64 tensors raise `NotImplementedError`, as their C kernels are
-  float32 only. Before, they computed in float32 and returned float32
-  silently. Cast to `:f32` first.
 - Breaking: the `Ops` module is gone (`Ops::Add` through `Ops::Conv2D`,
   `Ops::MaxPool2D`, `Ops::BatchNorm2D`, `Ops::GroupNorm`, `Ops::Dropout`
   and the rest), and so are `Utils.unbroadcast`, `Utils.pad_nchw` and
@@ -148,17 +202,24 @@ models in later releases.
 
   | Workload | CPU | MLX |
   |---|---|---|
-  | MLP training step | 0.98 | 1.16 |
-  | LeNet training step | 0.86 | 1.12 |
-  | Flow matching on 2D toy data, training step | 0.79 | 1.07 |
-  | The same model, sampling | 0.73 | 0.95 |
-  | DDPM UNet training step | 0.71 | 1.00 |
+  | MLP training step | 0.36 | 1.20 |
+  | LeNet training step | 0.73 | 1.12 |
+  | Flow matching on 2D toy data, training step | 0.56 | 1.04 |
+  | The same model, sampling | 0.37 | 0.97 |
+  | DDPM UNet training step | 0.63 | 0.99 |
 
-  On the CPU, new C kernels compute tanh and the logistic function
-  (sigmoid, SiLU) and their gradients, and the convolutions got faster.
-  On MLX, small models are slower: each op costs more Ruby to dispatch,
-  and the optimizers run several ops per parameter. Models need about
-  25 steps to reach full speed, where 6 sufficed before.
+  On the CPU, the new array type costs less per operation than Numo's,
+  new C kernels compute tanh and the logistic function (sigmoid, SiLU)
+  and their gradients, and the convolutions got faster. On MLX, small
+  models are slower: each op costs more Ruby to dispatch, and the
+  optimizers run several ops per parameter. Models need about 25 steps to
+  reach full speed, where 6 sufficed before.
+
+### Removed
+
+- numo-narray-alt and numo-linalg-alt are no longer dependencies of the
+  `maurograd` gem (only development dependencies, for the tests). On
+  Linux, installing Maurograd needs OpenBLAS but no longer LAPACKE.
 
 ### Fixed
 

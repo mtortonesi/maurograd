@@ -131,7 +131,7 @@ module Maurograd
     # tensors stay where they are: move them with Tensor#to or
     # Layers::Module#to.
     #
-    # @param name_or_backend [Symbol, String, Module] e.g. :cpu or :mlx
+    # @param name_or_backend [Symbol, String, Module] e.g. :cpu, :ruby or :mlx
     # @raise [ArgumentError] for an unknown backend
     # @raise [LoadError] if an optional backend can't be loaded
     def backend=(name_or_backend)

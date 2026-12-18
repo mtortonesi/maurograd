@@ -33,6 +33,7 @@ jobs:
       - uses: actions/checkout@v7
 
       # macOS needs nothing extra: the extension links Apple's Accelerate.
+      # LAPACKE is for numo-linalg-alt, which the tests compare against.
       - name: Install OpenBLAS and LAPACKE (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -93,6 +94,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # The gem needs only OpenBLAS; LAPACKE is for the bundle's
+      # numo-linalg-alt (a development dependency).
       - name: Install OpenBLAS and LAPACKE (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -116,12 +119,13 @@ jobs:
 
       - name: Install maurograd and run the smoke test outside the checkout
         run: |
-          # Into an empty gem directory, with the dependencies from
-          # rubygems.org, as a user would get them (numo-linalg-alt takes a
-          # few minutes to build).
+          # Into an empty gem directory, as a user would get it (it has no
+          # gem dependencies: the smoke test checks Numo isn't loaded).
           export GEM_HOME="$RUNNER_TEMP/gems" GEM_PATH="$RUNNER_TEMP/gems"
           gem install --no-document pkg/maurograd-[0-9]*.gem
-          cd "$RUNNER_TEMP" && ruby "$GITHUB_WORKSPACE/script/smoke_installed_gem.rb" cpu
+          cd "$RUNNER_TEMP"
+          ruby "$GITHUB_WORKSPACE/script/smoke_installed_gem.rb" cpu
+          ruby "$GITHUB_WORKSPACE/script/smoke_installed_gem.rb" ruby
 
   # The same for maurograd-mlx, which needs mlx-c from Homebrew.
   package-mlx:
@@ -160,3 +164,35 @@ jobs:
           gem install --no-document pkg/maurograd-[0-9]*.gem
           gem install --no-document pkg/maurograd-mlx-*.gem
           cd "$RUNNER_TEMP" && ruby "$GITHUB_WORKSPACE/script/smoke_installed_gem.rb" mlx
+
+  # The tests that don't need Numo (which doesn't build there) on
+  # TruffleRuby, with the CPU and the Ruby backend as the default:
+  # bake test_truffleruby, run from CRuby, builds the extensions with
+  # TruffleRuby under tmp/truffleruby/ and runs sus with it.
+  truffleruby:
+    runs-on: macos-latest
+    env:
+      BUNDLE_WITHOUT: bench:examples
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # TruffleRuby first, without a bundle: only sus, outside Bundler.
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: truffleruby
+
+      - name: Install sus into TruffleRuby
+        run: |
+          gem install --no-document sus -v "~> 0.35.0"
+          echo "TRUFFLERUBY=$(ruby -e 'print RbConfig.ruby')" >> "$GITHUB_ENV"
+
+      # Then CRuby, which runs bake, and is first on the PATH from here on.
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "4.0"
+          bundler-cache: true
+          cache-version: 3
+
+      - name: Run the tests on TruffleRuby
+        run: bundle exec bake test_truffleruby

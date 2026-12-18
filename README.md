@@ -8,13 +8,19 @@ It started as an exercise to develop a clone of Andrej Karpathy's
 became something more ambitious. I wanted to add support for Convolutional
 Neural Networks (CNNs) and to have a reasonably CPU-competent framework. So,
 after many experiments (and the corresponding performance evaluations) I ended
-up with a relatively clean mostly-Ruby codebase that leverages
-[numo-narray-alt](https://github.com/yoshoku/numo-narray-alt) as a tensor
-framwork and implements 2D convolution in C using the im2col + GEMM + col2im
-approach. For simplicity, GEMM is performed with
+up with a relatively clean mostly-Ruby codebase: tensors, automatic
+differentiation, layers and optimizers are Ruby, and the number crunching
+runs in a small C extension with its own N-dimensional arrays, which
+implements 2D convolution using the im2col + GEMM + col2im approach. For
+simplicity, GEMM is performed with
 [OpenBLAS](https://github.com/OpenMathLib/OpenBLAS) (or Apple's Accelerate
 framework on macOS). (In general, I hate the
 idea of developing C extensions for Ruby, but they are perfect for this task.)
+Earlier versions stored tensors in
+[numo-narray-alt](https://github.com/yoshoku/numo-narray-alt) arrays;
+Maurograd no longer needs it. Every operation can also run in plain Ruby,
+on the `:ruby` backend, and Maurograd runs on
+[TruffleRuby](https://github.com/oracle/truffleruby) as well as on CRuby.
 
 The original scalar-valued micrograd clone this project started as now lives
 on its own, unchanged, in
@@ -29,21 +35,20 @@ in the way.
 gem install maurograd
 ```
 
-Maurograd compiles a C extension on install, so it needs a C compiler and a
-BLAS library:
+Maurograd has no gem dependencies, but it compiles a C extension on
+install, so it needs a C compiler and BLAS and LAPACK:
 
 - **macOS**: the Xcode command line tools (`xcode-select --install`). The
   extension uses Apple's Accelerate framework, so nothing else is needed.
-- **Linux**: a compiler, the OpenBLAS headers and LAPACKE (the C
-  interface to LAPACK, which numo-linalg-alt needs for `Maurograd.solve`
-  and `Tensor#logdet`), e.g. on Debian/Ubuntu
-  `sudo apt-get install build-essential libopenblas-dev liblapacke-dev`.
-  Debian's and Ubuntu's OpenBLAS doesn't include LAPACKE: without
-  liblapacke-dev, numo-linalg-alt tries to download and build its own
-  OpenBLAS.
+- **Linux**: a compiler and OpenBLAS (which includes LAPACK), e.g. on
+  Debian/Ubuntu `sudo apt-get install build-essential libopenblas-dev`.
 
-There is no pure-Ruby fallback: if the extension can't be built, Maurograd
-can't be loaded.
+The extension is required: if it can't be built, Maurograd can't be loaded
+(the `:ruby` backend still uses its arrays to exchange data with your
+program).
+
+On [TruffleRuby](https://github.com/oracle/truffleruby), `gem install
+maurograd` works the same way: the extension builds there unchanged.
 
 For the Apple Silicon GPU backend, install mlx-c first, then the separate
 `maurograd-mlx` gem:
@@ -55,7 +60,19 @@ gem install maurograd-mlx
 
 To work on Maurograd itself: `bundle install`, then `./bin/build_ext` to
 build the extensions (the MLX one is skipped without mlx-c) and
-`bundle exec bake ci` to build and run the tests.
+`bundle exec bake ci` to build and run the tests. The tests check results
+against [Numo](https://github.com/yoshoku/numo-narray-alt), a development
+dependency (on Linux, numo-linalg-alt needs LAPACKE too: add
+`liblapacke-dev`). `MAUROGRAD_BACKEND=ruby bundle exec sus` runs them with
+the Ruby backend as the default.
+
+Numo doesn't build on TruffleRuby, so there the tests that need it are
+skipped. With TruffleRuby installed and sus installed into it
+(`gem install sus`, with TruffleRuby's `gem`),
+`bundle exec bake test_truffleruby ruby=/path/to/truffleruby/bin/ruby`
+(or `TRUFFLERUBY=...`) builds the extensions for TruffleRuby, under
+`tmp/truffleruby/`, and runs the other tests there, with the CPU and the
+Ruby backend as the default.
 
 The API is documented with YARD (`bundle exec yard doc`, then open
 `doc/index.html`), and typed by the RBS signatures in `sig/`, which ship
@@ -133,7 +150,7 @@ Arrays take the tensor's dtype, so `x * 2.0` and `2.0 - x` stay f32.
 penalty or a Hessian-vector product needs:
 
 ```ruby
-x = Maurograd::Tensor.new(Numo::SFloat[1, 2, 3], requires_grad: true)
+x = Maurograd::Tensor.new([1.0, 2.0, 3.0], requires_grad: true)
 y = (x**3).sum
 dx = Maurograd.grad(y, x, create_graph: true) # 3x^2, as a Tensor
 Maurograd.grad(dx.sum, x)                     # 6x
@@ -153,9 +170,17 @@ compositions serve eager execution and IR functions, which
 everywhere, but tensor storage and the math run on a pluggable *backend*
 (`lib/maurograd/backends/`), through a table of kernels, one per op:
 
-- `:cpu` (default): Numo arrays, plus the C kernels in `ext/maurograd_ext`.
-  The C extension links Accelerate on macOS and OpenBLAS elsewhere; set
-  `MAUROGRAD_BLAS=openblas` (or `accelerate`) when building to choose.
+- `:cpu` (default): `Maurograd::CPU::Array`s and the kernels of the C
+  extension in `ext/maurograd_cpu`. The extension links Accelerate on
+  macOS and OpenBLAS elsewhere; set `MAUROGRAD_BLAS=openblas` (or
+  `accelerate`) when building to choose.
+- `:ruby`: every kernel in plain Ruby (`lib/maurograd/backends/ruby.rb`),
+  the reference the other backends are tested against, and the place to
+  read what an op computes. It gives the CPU backend's results, except in
+  the last float32 bits (it computes float32 in double precision), and
+  the same random numbers for the same seed. It is far too slow on CRuby for real
+  training (an MLP step takes 34 ms, against 0.2 ms on `:cpu`), but on
+  TruffleRuby, which compiles it, the same step takes 1.8 ms.
 - `:mlx`: [MLX](https://github.com/ml-explore/mlx) arrays, running on the
   Apple Silicon GPU, through bindings for
   [mlx-c](https://github.com/ml-explore/mlx-c) in `ext/maurograd_mlx`. It
@@ -164,15 +189,18 @@ everywhere, but tensor storage and the math run on a pluggable *backend*
 
 Pick one for a whole script with `MAUROGRAD_BACKEND=mlx`, or in code with
 `Maurograd.backend = :mlx` (before building the model) or `model.to(:mlx)`.
-`tensor.item` and `tensor.to_numo` read values back on any backend.
+`tensor.item` and `tensor.to_host` read values back on any backend:
+`to_host` gives a `Maurograd::CPU::Array`, which has `to_a`, and
+`to_numo` too, if your program loads Numo (`require "numo/narray"`).
+`tensor.data` and `tensor.grad` are the backend's own arrays.
 
 Two runtime defaults worth knowing about:
 
 - BLAS/OpenMP thread pools default to a single thread
   (`OPENBLAS_NUM_THREADS`/`OMP_NUM_THREADS`, unless you set them):
-  numo-linalg-alt's bundled OpenBLAS keeps busy-waiting threads that slow
-  training down, badly so on Linux, where the extension's own OpenBLAS adds
-  a second pool.
+  OpenBLAS keeps busy-waiting threads that slow training down at the
+  matrix sizes Maurograd works with, badly so when a program also loads
+  Numo, whose numo-linalg-alt brings a second OpenBLAS pool.
 - The MLX backend runs float32 matrix products at full precision
   (`MLX_ENABLE_TF32=0`, unless you set it), like the CPU backend.
 

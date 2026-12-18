@@ -38,7 +38,7 @@ module Maurograd
   # (float32), or a Numo array when the program has loaded Numo.
   type host_data = CPU::Array | Numeric | Array[untyped] | Numo::NArray
 
-  # A backend, or its name (:cpu, :mlx).
+  # A backend, or its name (:cpu, :ruby, :mlx).
   type backend_spec = Symbol | String | Backends::_Backend
 
   # An axis, several axes, or nil for all of them.
