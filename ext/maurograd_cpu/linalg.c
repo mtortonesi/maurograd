@@ -78,7 +78,7 @@ static VALUE cpu_matmul(VALUE mod, VALUE va, VALUE vb, VALUE vta, VALUE vtb)
     int ta = RTEST(vta), tb = RTEST(vtb);
     ssize_t m = ta ? a->shape[1] : a->shape[0], k = ta ? a->shape[0] : a->shape[1];
     ssize_t kb = tb ? b->shape[1] : b->shape[0], n = tb ? b->shape[0] : b->shape[1];
-    if (k != kb) rb_raise(rb_eArgError, "matmul: inner dimensions differ (%zd and %zd)", k, kb);
+    if (k != kb) rb_raise(rb_eArgError, "matmul: inner dimensions differ (%ld and %ld)", (long)k, (long)kb);
 
     ssize_t shape[2] = { m, n };
     VALUE vc = mg_new_zeroed(a->dtype, 2, shape);
@@ -147,7 +147,7 @@ static void square_check(const char *name, const mg_array *a)
 {
     matrix_check(name, a);
     float_check(name, a);
-    if (a->shape[0] != a->shape[1]) rb_raise(rb_eArgError, "%s needs a square matrix, got %zdx%zd", name, a->shape[0], a->shape[1]);
+    if (a->shape[0] != a->shape[1]) rb_raise(rb_eArgError, "%s needs a square matrix, got %ldx%ld", name, (long)a->shape[0], (long)a->shape[1]);
 }
 
 /* CPU.solve(a, b): x with a x = b, for b [n] or [n, k]. Raises
@@ -158,7 +158,7 @@ static VALUE cpu_solve(VALUE mod, VALUE va, VALUE vb)
     square_check("solve", a);
     if (b->dtype != a->dtype) rb_raise(rb_eArgError, "solve: dtypes differ");
     if ((b->ndim != 1 && b->ndim != 2) || b->shape[0] != a->shape[0])
-        rb_raise(rb_eArgError, "solve: b must be [n] or [n, k] with n = %zd", a->shape[0]);
+        rb_raise(rb_eArgError, "solve: b must be [n] or [n, k] with n = %ld", (long)a->shape[0]);
     lapack_int_t n = (lapack_int_t)a->shape[0], nrhs = (lapack_int_t)(b->ndim == 2 ? b->shape[1] : 1), info = 0;
     size_t isz = mg_itemsize(a->dtype);
     void *lu_data = ruby_xmalloc2((size_t)n * n + 1, isz);

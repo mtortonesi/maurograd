@@ -103,7 +103,7 @@ static void call_without_gvl(conv_fn fn, conv_args *a)
 static void conv_setup(conv_args *a, mg_array *x, mg_array *w, int stride, int pad)
 {
     memset(a, 0, sizeof(*a));
-    if (w->shape[1] != x->shape[1]) rb_raise(rb_eArgError, "conv2d: x has %zd channels, w expects %zd", x->shape[1], w->shape[1]);
+    if (w->shape[1] != x->shape[1]) rb_raise(rb_eArgError, "conv2d: x has %ld channels, w expects %ld", (long)x->shape[1], (long)w->shape[1]);
     a->N = to_int(x->shape[0], "N");
     a->C = to_int(x->shape[1], "C");
     a->H = to_int(x->shape[2], "H");
@@ -200,7 +200,7 @@ static VALUE cpu_conv_transpose2d(VALUE mod, VALUE vx, VALUE vw, VALUE vstride, 
 {
     mg_array *x = float_operand(&vx, "x", 4, 4), *w = float_operand(&vw, "w", 4, 4);
     same_dtype(x, w, "conv_transpose2d");
-    if (w->shape[0] != x->shape[1]) rb_raise(rb_eArgError, "conv_transpose2d: x has %zd channels, w expects %zd", x->shape[1], w->shape[0]);
+    if (w->shape[0] != x->shape[1]) rb_raise(rb_eArgError, "conv_transpose2d: x has %ld channels, w expects %ld", (long)x->shape[1], (long)w->shape[0]);
     int oph, opw;
     pair(voutpad, "output_padding", &oph, &opw);
     const int stride = NUM2INT(vstride), pad = NUM2INT(vpad);
@@ -353,14 +353,14 @@ static mg_array *channel_vector(VALUE *v, const char *name, const mg_array *x, s
 {
     mg_array *a = float_operand(v, name, 1, 1);
     same_dtype(x, a, name);
-    if (a->shape[0] != n) rb_raise(rb_eArgError, "%s must have %zd elements, got %zd", name, n, a->shape[0]);
+    if (a->shape[0] != n) rb_raise(rb_eArgError, "%s must have %ld elements, got %ld", name, (long)n, (long)a->shape[0]);
     return a;
 }
 
 static int groups_arg(VALUE vgroups, const mg_array *x)
 {
     int G = NUM2INT(vgroups);
-    if (G <= 0 || x->shape[1] % G != 0) rb_raise(rb_eArgError, "C (%zd) must be a multiple of the number of groups (%d)", x->shape[1], G);
+    if (G <= 0 || x->shape[1] % G != 0) rb_raise(rb_eArgError, "C (%ld) must be a multiple of the number of groups (%d)", (long)x->shape[1], G);
     return G;
 }
 

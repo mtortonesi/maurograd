@@ -178,7 +178,7 @@ describe "Maurograd.grad" do
       expect { Maurograd.grad(c.sum, x) }.to raise_exception(ArgumentError, message: be == "output 0 does not require grad")
       expect { Maurograd.grad(y, x) }.to raise_exception(RuntimeError, message: be(:include?, "only for scalar"))
       expect { Maurograd.grad([y], x, grad_outputs: [nil, nil]) }.to raise_exception(ArgumentError, message: be == "2 grad_outputs for 1 outputs")
-      expect { Maurograd.grad(y, x, grad_outputs: Maurograd::Tensor.new(Numo::SFloat[1, 1])) }
+      expect { Maurograd.grad(y, x, grad_outputs: Maurograd::Tensor.new(Numo::SFloat[1, 1], backend: :cpu)) }
         .to raise_exception(ArgumentError, message: be(:start_with?, "the gradient is a f32[2] on cpu, the output a f64[2]"))
       expect { Maurograd.grad(y, [x, 1.0]) }.to raise_exception(ArgumentError, message: be(:start_with?, "inputs must be Tensors"))
     end

@@ -16,7 +16,7 @@ describe Maurograd::IR::Interpreter do
 
   it "runs on the default backend" do
     f = ir::Builder.function(:f, x: ir.f64(2)) { |b, x| b.neg(x) }
-    expect(ir::Interpreter.run(f, [cpu(Numo::DFloat[1, -2])]).map { |a| numo(a) }).to be == [Numo::DFloat[-1, 2]]
+    expect(ir::Interpreter.run(f, [native(Numo::DFloat[1, -2])]).map { |a| numo(a) }).to be == [Numo::DFloat[-1, 2]]
   end
 
   it "passes attributes in declaration order, however the operation lists them" do

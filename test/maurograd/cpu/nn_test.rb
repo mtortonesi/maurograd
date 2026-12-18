@@ -6,7 +6,7 @@ require "maurograd"
 # <x, A' y>), the normalizations' by finite differences in f64.
 module CPUNNCheck
   TOL = {f32: 3e-5, f64: 1e-12}.freeze
-  NUMO = {f32: Numo::SFloat, f64: Numo::DFloat}.freeze
+  NUMO = %i[f32 f64].to_h { |dtype| [dtype, NumoInterop.numo_class(dtype)] }.freeze
 end
 
 describe "Maurograd::CPU neural-network kernels" do

@@ -43,7 +43,14 @@ describe "Module#state_dict and #load_state_dict" do
 
     expect(fresh.parameters.map(&:object_id)).to be == weights.map(&:object_id)
     trained.state_dict.each { |name, value| expect(fresh.state_dict[name]).to be == value }
-    expect(fresh.eval.call(input).data).to be == trained.eval.call(input).data
+    got, want = [fresh, trained].map { |m| numo(m.eval.call(input)) }
+    # The Ruby backend keeps float32 values in double precision between
+    # ops, and the state dict rounds them: equal to float32 precision.
+    if Maurograd.backend.backend_name == :ruby
+      expect((got - want).abs.max).to be <= 1e-6 * want.abs.max
+    else
+      expect(got).to be == want
+    end
   end
 
   it "checks keys and shapes before changing anything" do

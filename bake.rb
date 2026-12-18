@@ -78,6 +78,48 @@ def signatures_test
   system(env, "bundle", "exec", "ruby", "-r", "./script/rbs_test_setup", "-S", "sus", exception: true, chdir: ROOT)
 end
 
+# Run the test suite on TruffleRuby, once with each of the CPU and Ruby
+# backends as the default. Builds the extensions for TruffleRuby under
+# tmp/truffleruby/ (the CRuby builds in ext/ are left alone; MLX only where
+# mlx-c is installed). Numo doesn't build on TruffleRuby, so the tests that
+# use it skip; those that compare the backends with each other run.
+#
+# TruffleRuby needs the sus gem (`gem install sus` with it).
+#
+# @parameter ruby [String] TruffleRuby's ruby executable (default: $TRUFFLERUBY, else `truffleruby`).
+def test_truffleruby(ruby: ENV.fetch("TRUFFLERUBY", "truffleruby"))
+  require "open3"
+  require "fileutils"
+
+  # Without this bundle's environment (CRuby's gems and Gemfile).
+  clean = defined?(Bundler) ? Bundler.unbundled_env : ENV.to_h
+  run = ->(*command, env: {}, **options) { system(clean.merge(env), *command, unsetenv_others: true, **options) }
+
+  engine = begin
+    Open3.capture2(clean, ruby, "-e", "print RUBY_ENGINE", unsetenv_others: true).first
+  rescue SystemCallError
+    nil
+  end
+  raise "#{ruby} is not TruffleRuby (give its ruby executable: bake test_truffleruby ruby=PATH)" unless engine == "truffleruby"
+  raise "TruffleRuby needs the sus gem: #{File.join(File.dirname(ruby), "gem")} install sus" unless run.call(ruby, "-e", "gem 'sus'", err: File::NULL)
+
+  load_path = %w[maurograd_cpu maurograd_mlx].filter_map do |name|
+    dir = File.join(ROOT, "tmp", "truffleruby", name)
+    FileUtils.mkdir_p(dir)
+    built = run.call(ruby, File.join(ROOT, "ext", name, "extconf.rb"), chdir: dir, out: File::NULL) && run.call("make", chdir: dir, out: File::NULL)
+    raise "building #{name} for TruffleRuby failed (see #{dir}/mkmf.log)" if !built && name == "maurograd_cpu"
+
+    puts "[test_truffleruby] #{name}: not built (optional; needs mlx-c)" unless built
+    dir if built
+  end
+
+  %w[cpu ruby].each do |backend|
+    puts "[test_truffleruby] default backend :#{backend}"
+    env = {"MAUROGRAD_BACKEND" => backend, "RUBYLIB" => load_path.join(File::PATH_SEPARATOR)}
+    run.call(ruby, "-e", "load Gem.bin_path('sus', 'sus')", env: env, chdir: ROOT, exception: true)
+  end
+end
+
 private
 
 def gem_version

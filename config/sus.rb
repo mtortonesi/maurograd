@@ -6,8 +6,15 @@ $LOAD_PATH.unshift(::File.join(base_directory, "lib"))
 require "maurograd"
 
 # The tests check results against Numo (a development dependency only).
-require "numo/narray"
-require "numo/linalg"
+# On TruffleRuby, where Numo doesn't build, the tests that use it skip and
+# the rest run (see fixtures/numo_interop.rb); elsewhere it is required, so
+# that a missing Numo can't pass as skipped tests.
+begin
+  require "numo/narray"
+  require "numo/linalg"
+rescue LoadError
+  raise unless RUBY_ENGINE == "truffleruby"
+end
 
 # Check every eager kernel result against its inferred type (see
 # Maurograd::Eager.check?).

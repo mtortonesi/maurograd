@@ -70,8 +70,8 @@ describe "BatchNorm2D C kernels" do
     x = Numo::DFloat.new(2, 2, 4, 4).rand_norm
     dout = Numo::DFloat.new(2, 2, 4, 4).rand_norm
     bn = Maurograd::Layers::BatchNorm2D.new(2, eps: eps)
-    bn.running_mean = cpu(Numo::SFloat[0.2, -0.4])
-    bn.running_var = cpu(Numo::SFloat[1.5, 0.3])
+    bn.running_mean = native(Numo::SFloat[0.2, -0.4])
+    bn.running_var = native(Numo::SFloat[1.5, 0.3])
     bn.gamma.data = Numo::SFloat[2.0, 0.7]
     bn.eval
 

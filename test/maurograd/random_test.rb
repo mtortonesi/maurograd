@@ -4,7 +4,7 @@ describe "Maurograd.randn and Maurograd.rand" do
   it "draws tensors of the requested shape on the default backend" do
     x = Maurograd.randn(3, 4)
     expect(x.shape).to be == [3, 4]
-    expect(x.data).to be_a(Maurograd::CPU::Array)
+    expect(Maurograd::Backends.fetch(Maurograd.backend).native?(x.data)).to be == true
     expect(x.requires_grad).to be == false
     expect(Maurograd.rand([2, 5]).shape).to be == [2, 5]
     expect(Maurograd.randn(4, requires_grad: true).requires_grad).to be == true

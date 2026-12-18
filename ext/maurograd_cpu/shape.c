@@ -19,7 +19,7 @@ static VALUE cpu_reshape(VALUE mod, VALUE vx, VALUE vshape)
     int ndim = mg_parse_shape(vshape, shape);
     size_t size = 1;
     for (int i = 0; i < ndim; i++) size *= (size_t)shape[i];
-    if (size != x->size) rb_raise(rb_eArgError, "reshape: %zu elements can't take shape %" PRIsVALUE, x->size, rb_inspect(vshape));
+    if (size != x->size) rb_raise(rb_eArgError, "reshape: %lu elements can't take shape %" PRIsVALUE, (unsigned long)x->size, rb_inspect(vshape));
     VALUE vc = mg_contiguous_copy(vx);
     mg_contiguous_strides(ndim, shape, strides);
     VALUE vy = mg_view(vc, ndim, shape, strides, mg_get(vc)->offset);
@@ -57,7 +57,7 @@ static VALUE cpu_broadcast_to(VALUE mod, VALUE vx, VALUE vshape)
         if (j < 0) { strides[i] = 0; continue; }
         if (x->shape[j] == shape[i]) strides[i] = x->strides[j];
         else if (x->shape[j] == 1) strides[i] = 0;
-        else rb_raise(rb_eArgError, "broadcast_to: can't broadcast axis %d of size %zd to %zd", j, x->shape[j], shape[i]);
+        else rb_raise(rb_eArgError, "broadcast_to: can't broadcast axis %d of size %ld to %ld", j, (long)x->shape[j], (long)shape[i]);
     }
     return mg_view(vx, ndim, shape, strides, x->offset);
 }
@@ -69,7 +69,7 @@ static VALUE cpu_slice(VALUE mod, VALUE vx, VALUE vaxis, VALUE vstart, VALUE vst
     mg_array *x = mg_get(vx);
     long axis = axis_arg(x, vaxis), start = NUM2LONG(vstart), stop = NUM2LONG(vstop);
     if (start < 0 || stop < start || stop > x->shape[axis])
-        rb_raise(rb_eArgError, "slice: %ld...%ld is out of range for axis %ld of size %zd", start, stop, axis, x->shape[axis]);
+        rb_raise(rb_eArgError, "slice: %ld...%ld is out of range for axis %ld of size %ld", start, stop, axis, (long)x->shape[axis]);
     ssize_t shape[MG_MAXDIM];
     for (int i = 0; i < x->ndim; i++) shape[i] = x->shape[i];
     shape[axis] = stop - start;
@@ -166,7 +166,7 @@ static VALUE cpu_take(VALUE mod, VALUE vx, VALUE vidx)
     for (ssize_t k = 0; k < idx->shape[0]; k++, ip += istep, dst += row) {
         long i = index_at(idx, ip);
         if (i < 0) i += x->shape[0];
-        if (i < 0 || i >= x->shape[0]) rb_raise(rb_eIndexError, "take: index %ld out of range for %zd rows", index_at(idx, ip), x->shape[0]);
+        if (i < 0 || i >= x->shape[0]) rb_raise(rb_eIndexError, "take: index %ld out of range for %ld rows", index_at(idx, ip), (long)x->shape[0]);
         memcpy(dst, src + (size_t)i * row, row);
     }
     RB_GC_GUARD(vc);

@@ -48,7 +48,7 @@ static mg_storage *storage_new(size_t nbytes)
     /* 64-byte alignment, for vector loads and BLAS. */
     if (posix_memalign(&data, 64, nbytes ? nbytes : 64) != 0) {
         ruby_xfree(s);
-        rb_raise(rb_eNoMemError, "failed to allocate %zu bytes", nbytes);
+        rb_raise(rb_eNoMemError, "failed to allocate %lu bytes", (unsigned long)nbytes);
     }
     s->refcount = 1;
     s->nbytes = nbytes;
@@ -128,7 +128,7 @@ static mg_array *array_struct(mg_dtype dtype, int ndim, const ssize_t *shape)
     for (int i = 0; i < ndim; i++) {
         if (shape[i] < 0) {
             ruby_xfree(a);
-            rb_raise(rb_eArgError, "negative dimension %zd", shape[i]);
+            rb_raise(rb_eArgError, "negative dimension %ld", (long)shape[i]);
         }
         a->shape[i] = shape[i];
     }
@@ -261,7 +261,7 @@ static void fill_nested(VALUE obj, int dim, int ndim, const ssize_t *shape, mg_d
         return;
     }
     if (!RB_TYPE_P(obj, T_ARRAY) || RARRAY_LEN(obj) != shape[dim])
-        rb_raise(rb_eArgError, "ragged nested Array: expected %zd elements at depth %d", shape[dim], dim);
+        rb_raise(rb_eArgError, "ragged nested Array: expected %ld elements at depth %d", (long)shape[dim], dim);
     for (long i = 0; i < shape[dim]; i++) fill_nested(rb_ary_entry(obj, i), dim + 1, ndim, shape, dtype, p);
 }
 
@@ -314,7 +314,7 @@ static VALUE cpu_from_binary(VALUE mod, VALUE str, VALUE vdtype, VALUE vshape)
     mg_array *a = mg_get(v);
     size_t nbytes = a->size * mg_itemsize(dtype);
     if ((size_t)RSTRING_LEN(str) != nbytes)
-        rb_raise(rb_eArgError, "from_binary: %zu bytes expected for this shape and dtype, got %ld", nbytes, RSTRING_LEN(str));
+        rb_raise(rb_eArgError, "from_binary: %lu bytes expected for this shape and dtype, got %ld", (unsigned long)nbytes, (long)RSTRING_LEN(str));
     memcpy(a->storage->data, RSTRING_PTR(str), nbytes);
     RB_GC_GUARD(str);
     return v;
@@ -378,7 +378,7 @@ static VALUE array_aref(int argc, VALUE *argv, VALUE self)
     for (int i = 0; i < argc; i++) {
         long k = NUM2LONG(argv[i]);
         if (k < 0) k += a->shape[i];
-        if (k < 0 || k >= a->shape[i]) rb_raise(rb_eIndexError, "index %ld out of range for axis %d of size %zd", NUM2LONG(argv[i]), i, a->shape[i]);
+        if (k < 0 || k >= a->shape[i]) rb_raise(rb_eIndexError, "index %ld out of range for axis %d of size %ld", NUM2LONG(argv[i]), i, (long)a->shape[i]);
         off += k * a->strides[i];
     }
     return load(a->dtype, (char *)mg_data(a) + off * (ssize_t)mg_itemsize(a->dtype));
@@ -388,7 +388,7 @@ static VALUE array_aref(int argc, VALUE *argv, VALUE self)
 static VALUE array_item(VALUE self)
 {
     mg_array *a = mg_get(self);
-    if (a->size != 1) rb_raise(rb_eArgError, "item needs an array of one element, got %zu", a->size);
+    if (a->size != 1) rb_raise(rb_eArgError, "item needs an array of one element, got %lu", (unsigned long)a->size);
     return load(a->dtype, mg_data(a));
 }
 

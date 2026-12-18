@@ -1,6 +1,5 @@
 # test/maurograd/utils/im2col_test.rb
 
-require "numo/narray"
 require_relative "../../../lib/maurograd/utils/utils"
 
 describe Maurograd::Utils do

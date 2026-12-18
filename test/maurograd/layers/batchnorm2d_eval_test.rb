@@ -4,8 +4,8 @@ require "maurograd/layers/batchnorm2d"
 describe "BatchNorm2D eval mode" do
   it "normalizes using the running statistics, not the batch statistics" do
     bn = Maurograd::Layers::BatchNorm2D.new(2)
-    bn.running_mean = cpu(Numo::SFloat[1.0, -2.0])
-    bn.running_var = cpu(Numo::SFloat[4.0, 9.0])
+    bn.running_mean = native(Numo::SFloat[1.0, -2.0])
+    bn.running_var = native(Numo::SFloat[4.0, 9.0])
     bn.eval
 
     input = Maurograd::Tensor.new(Numo::SFloat.new(1, 2, 2, 2).rand, requires_grad: false)
@@ -24,8 +24,8 @@ describe "BatchNorm2D eval mode" do
 
   it "does not update the running statistics" do
     bn = Maurograd::Layers::BatchNorm2D.new(2)
-    bn.running_mean = cpu(Numo::SFloat[1.0, -2.0])
-    bn.running_var = cpu(Numo::SFloat[4.0, 9.0])
+    bn.running_mean = native(Numo::SFloat[1.0, -2.0])
+    bn.running_var = native(Numo::SFloat[4.0, 9.0])
     bn.eval
 
     before_mean = bn.running_mean.dup
@@ -43,8 +43,8 @@ describe "BatchNorm2D eval mode" do
     tolerance = 1e-3
 
     bn = Maurograd::Layers::BatchNorm2D.new(2)
-    bn.running_mean = cpu(Numo::SFloat[1.0, -2.0])
-    bn.running_var = cpu(Numo::SFloat[4.0, 9.0])
+    bn.running_mean = native(Numo::SFloat[1.0, -2.0])
+    bn.running_var = native(Numo::SFloat[4.0, 9.0])
     bn.eval
 
     input = Maurograd::Tensor.new(Numo::SFloat.new(1, 2, 2, 2).rand, requires_grad: true)

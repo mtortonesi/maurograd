@@ -48,7 +48,7 @@ describe "Eager autograd" do
   end
 
   with "recording" do
-    let(:e) { Maurograd::Eager.emitter(:cpu) }
+    let(:e) { Maurograd::Eager.emitter(Maurograd.backend) }
     let(:x) { Maurograd::Tensor.new([[1.0, -2.0], [3.0, 0.5]], requires_grad: true) }
     let(:c) { Maurograd::Tensor.new([[2.0, 1.0], [0.5, -1.0]]) }
 
@@ -92,7 +92,7 @@ describe "Eager autograd" do
   end
 
   with "backward" do
-    let(:e) { Maurograd::Eager.emitter(:cpu) }
+    let(:e) { Maurograd::Eager.emitter(Maurograd.backend) }
 
     it "matches finite differences through nodes and old ops mixed" do
       gradcheck([[2, 3], [3, 4], [4]]) do |a, w, bias|
@@ -162,7 +162,7 @@ describe "Eager autograd" do
       x = Maurograd::Tensor.new(Numo::SFloat[1, 2], requires_grad: true)
       y = e.exp(x)
       e.reduce_sum(y).backward
-      expect(y.grad).to be_a(Maurograd::CPU::Array)
+      expect(Maurograd::Backends.fetch(Maurograd.backend).native?(y.grad)).to be == true
       expect(Maurograd.grad_enabled?).to be == true
     end
 

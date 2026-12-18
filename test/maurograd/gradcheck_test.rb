@@ -6,7 +6,7 @@ require "gradcheck"
 describe "Gradient checks" do
   include GradCheck
 
-  f32 = {dtype: Numo::SFloat}.freeze
+  f32 = {dtype: NumoInterop.numo_class(:f32)}.freeze
 
   with "arithmetic" do
     [
@@ -200,8 +200,8 @@ describe "Gradient checks" do
         bn = Maurograd::Layers::BatchNorm2D.new(2).eval
         bn.gamma = gamma
         bn.beta = beta
-        bn.running_mean = cpu(Numo::SFloat[0.1, -0.2])
-        bn.running_var = cpu(Numo::SFloat[0.5, 2.0])
+        bn.running_mean = native(Numo::SFloat[0.1, -0.2])
+        bn.running_var = native(Numo::SFloat[0.5, 2.0])
         bn.call(x)
       end
     end

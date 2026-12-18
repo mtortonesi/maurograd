@@ -57,7 +57,7 @@ describe Maurograd::Optim::Updates do
     p, g, m, v = [[0.5, -1.0], [0.2, 0.3], [0.01, -0.02], [0.001, 0.004]].map { |a| Numo::DFloat.cast(a) }
     lr, beta1, beta2, eps, t = 0.01, 0.9, 0.999, 1e-8, 3
     scalars = u.adam_scalars(lr: lr, beta1: beta1, beta2: beta2, eps: eps, t: t)
-    e = Maurograd::Eager.emitter(:cpu)
+    e = Maurograd::Eager.emitter(Maurograd.backend)
     out = u.adam(e, *[p, g, m, v].map { |a| Maurograd::Tensor.new(a) }, **scalars, beta1: beta1, beta2: beta2).map { |t| numo(t.data) }
 
     m2 = (m * beta1) + (g * (1 - beta1))

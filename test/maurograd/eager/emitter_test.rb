@@ -77,7 +77,7 @@ describe Maurograd::Eager do
   end
 
   it "runs the compositions on Tensors" do
-    e = Maurograd::Eager.emitter(:cpu)
+    e = Maurograd::Eager.emitter(Maurograd.backend)
     x = Maurograd::Tensor.new(ir_input([5, 4], :normal, :f32, 1))
     t = Maurograd::Tensor.new(ir_input([5], [:indices, 4], :f32, 2))
     want = Maurograd::Losses::CrossEntropyWithLogits.apply(x, t).data
@@ -87,7 +87,7 @@ describe Maurograd::Eager do
   end
 
   with "checks" do
-    let(:e) { Maurograd::Eager.emitter(:cpu) }
+    let(:e) { Maurograd::Eager.emitter(Maurograd.backend) }
     let(:x) { Maurograd::Tensor.new(Numo::SFloat[1, 2]) }
 
     it "rejects what the IR builder rejects, with its messages" do
@@ -101,7 +101,7 @@ describe Maurograd::Eager do
     it "rejects tensors of another backend" do
       skip_unless_backend(:mlx)
       y = Maurograd::Tensor.new(Numo::SFloat[1, 2], backend: :mlx)
-      expect { e.add(x, y) }.to raise_exception(ArgumentError, message: be(:start_with?, "tensors on different backends (cpu and mlx)"))
+      expect { e.add(x, y) }.to raise_exception(ArgumentError, message: be(:start_with?, "tensors on different backends (#{Maurograd.backend.backend_name} and mlx)"))
     end
 
     it "takes its ops from the registry of with_registry, and only within it" do
@@ -143,7 +143,7 @@ describe Maurograd::Eager do
   end
 
   with "constants" do
-    let(:e) { Maurograd::Eager.emitter(:cpu) }
+    let(:e) { Maurograd::Eager.emitter(Maurograd.backend) }
 
     it "makes each (value, dtype) once, in a new Tensor each time" do
       a = e.constant(value: 0.5, dtype: :f32)
@@ -176,7 +176,7 @@ describe Maurograd::Tensor do
   it "lets numbers come first in arithmetic" do
     expect(numo((2.0 - x).data)).to be == Numo::SFloat[[1, 0], [-1, -2]]
     expect(numo((0.5 * x).data)).to be == Numo::SFloat[[0.5, 1], [1.5, 2]]
-    expect((2.0 - x).data).to be_a(Maurograd::CPU::Array)
+    expect(Maurograd::Backends.fetch(Maurograd.backend).native?((2.0 - x).data)).to be == true
     expect { x.coerce("2") }.to raise_exception(TypeError, message: be == "String can't be coerced into Maurograd::Tensor")
   end
 end

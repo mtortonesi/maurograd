@@ -1,6 +1,5 @@
 require "tmpdir"
 require "fileutils"
-require "numo/narray"
 
 require "maurograd/datasets/mnist"
 

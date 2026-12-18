@@ -12,32 +12,35 @@ CrossBackend = Sus::Shared("matches the CPU backend") do |backend, tolerance_sca
   define_method(:tolerance_scale) { tolerance_scale }
   define_method(:lenet_batch) { lenet_batch }
 
-  # Largest absolute difference relative to the reference's magnitude.
+  # Largest absolute difference relative to the reference's magnitude,
+  # between host arrays (CPU arrays: the tests need no Numo, so they run
+  # on TruffleRuby too).
   def rel_err(got, want)
-    got = Numo::DFloat.cast(got)
-    want = Numo::DFloat.cast(want)
     expect(got.shape).to be == want.shape
-    ((got - want).abs.max / [want.abs.max, 1e-6].max).to_f
+    g, w = [got, want].map { |a| Maurograd::CPU.cast(a, :f64).to_binary.unpack("E*") }
+    return 0.0 if w.empty?
+
+    g.zip(w).map { |a, b| (a - b).abs }.max / [w.map(&:abs).max, 1e-6].max
   end
 
   # Runs `block` once per backend on tensors built from the same host
   # arrays. The block gets the input tensors and returns the output tensor;
   # we backprop a fixed random upstream gradient and collect, per backend,
-  # [output, *input gradients] as Numo arrays.
+  # [output, *input gradients] as host arrays.
   def on_both(*inputs, seed: 5)
     [:cpu, backend].map do |b|
       ts = inputs.map { |x| Maurograd::Tensor.new(x, requires_grad: true, backend: b) }
       out = yield(*ts)
       Maurograd.seed!(seed) # same upstream gradient for both backends
-      dy = (out.size > 1) ? Numo::SFloat.new(*out.shape).rand_norm : nil
+      dy = (out.size > 1) ? randn(*out.shape) : nil
       out.backward(dy)
-      [out.to_numo, *ts.map { |t| grad_of(t) }]
+      [out.to_host, *ts.map { |t| grad_of(t) }]
     end
   end
 
-  # Gradient of a tensor as a Numo array.
+  # Gradient of a tensor as a host array.
   def grad_of(t)
-    t.backend.to_numo(t.grad)
+    t.backend.to_host(t.grad)
   end
 
   # Each of other's arrays within tol (times the backend's tolerance
@@ -46,9 +49,13 @@ CrossBackend = Sus::Shared("matches the CPU backend") do |backend, tolerance_sca
     cpu.zip(other).each { |c, m| expect(rel_err(m, c)).to be < tol * tolerance_scale }
   end
 
-  def randn(*shape)
-    Numo::SFloat.new(*shape).rand_norm
-  end
+  # Host arrays (f32): normal or uniform on [0, 1) from Maurograd's
+  # generator, or given values.
+  def randn(*shape) = Maurograd.randn(*shape, backend: :cpu).data
+
+  def uniform(*shape) = Maurograd.rand(*shape, backend: :cpu).data
+
+  def host_array(values, shape, dtype = :f32) = Maurograd::CPU.reshape(Maurograd::CPU.array(values, dtype), shape)
 
   it "refuses to mix CPU tensors with its own in one op" do
     a = Maurograd::Tensor.new([1.0], backend: :cpu)
@@ -65,7 +72,7 @@ CrossBackend = Sus::Shared("matches the CPU backend") do |backend, tolerance_sca
   [[[2, 3], [3]], [[2, 3], [2, 1]], [[2, 1, 4], [3, 1]], [[2, 3], []]].each do |sa, sb|
     it "matches CPU on + - * / of #{sa} and #{sb}" do
       Maurograd.seed!(40)
-      b = Numo::SFloat.new(*sb).rand + 0.5 # away from 0, for the division
+      b = uniform(*sb) + 0.5 # away from 0, for the division
       cpu, other = on_both(randn(*sa), b) { |x, y| ((x + y) * (x - y)) + (x / y) - y }
       expect_match(cpu, other)
     end
@@ -73,7 +80,7 @@ CrossBackend = Sus::Shared("matches the CPU backend") do |backend, tolerance_sca
 
   it "matches CPU on negation and powers" do
     Maurograd.seed!(41)
-    cpu, other = on_both(Numo::SFloat.new(3, 4).rand + 0.5) do |x|
+    cpu, other = on_both(uniform(3, 4) + 0.5) do |x|
       -x + (x**3) + (x**0.5) + (x**-1.5)
     end
     expect_match(cpu, other)
@@ -117,7 +124,8 @@ CrossBackend = Sus::Shared("matches the CPU backend") do |backend, tolerance_sca
 
   it "matches CPU on MaxPool2D ties: the gradient goes to the first maximum" do
     # Constant regions (as in MNIST backgrounds) make many windows tie.
-    x = (Numo::SFloat.new(1, 1, 8, 8).rand * 4).floor # values 0..3; N = C = 1 on purpose
+    rng = Random.new(14)
+    x = host_array(Array.new(64) { rng.rand(4).to_f }, [1, 1, 8, 8]) # values 0..3; N = C = 1 on purpose
     [[2, 2, 2, 0], [3, 3, 1, 1]].each do |kh, kw, stride, padding|
       Maurograd.seed!(14)
       cpu, other = on_both(x) { |t| t.maxpool2d([kh, kw], stride: stride, padding: padding) }
@@ -179,15 +187,15 @@ CrossBackend = Sus::Shared("matches the CPU backend") do |backend, tolerance_sca
       # projects out the mean and x_hat directions, leaving only rounding
       # noise to compare.
       Maurograd.seed!(16)
-      y.backward(Numo::SFloat.new(*x.shape).rand_norm)
-      train = [y.to_numo, grad_of(xt), grad_of(bn.gamma), grad_of(bn.beta),
-        bn.gamma.backend.to_numo(bn.running_mean), bn.gamma.backend.to_numo(bn.running_var)]
+      y.backward(randn(*x.shape))
+      train = [y.to_host, grad_of(xt), grad_of(bn.gamma), grad_of(bn.beta),
+        bn.gamma.backend.to_host(bn.running_mean), bn.gamma.backend.to_host(bn.running_var)]
 
       bn.eval
       xe = Maurograd::Tensor.new(x, requires_grad: true, backend: bk)
       ye = bn.forward(xe)
-      ye.backward(Numo::SFloat.ones(*x.shape))
-      train + [ye.to_numo, grad_of(xe)]
+      ye.backward(Maurograd::CPU.zeros(x.shape, :f32) + 1.0)
+      train + [ye.to_host, grad_of(xe)]
     end
 
     expect_match(*results)
@@ -196,40 +204,41 @@ CrossBackend = Sus::Shared("matches the CPU backend") do |backend, tolerance_sca
   it "matches CPU on the losses" do
     Maurograd.seed!(7)
     logits = randn(6, 4)
-    labels = Numo::Int32[0, 3, 1, 2, 3, 0]
-    soft = Numo::SFloat.new(6, 4).rand.then { |p| p / p.sum(axis: 1, keepdims: true) }
-    probs = Numo::SFloat.new(6, 4).rand * 0.9 + 0.05
-    targets = Numo::SFloat.new(6, 4).rand
+    labels = host_array([0, 3, 1, 2, 3, 0], [6], :i32)
+    soft = uniform(6, 4).then { |p| p / Maurograd::CPU.reduce_sum(p, [1], true) }
+    probs = uniform(6, 4) * 0.9 + 0.05
+    targets = uniform(6, 4)
+    hard = host_array(targets.to_a.flatten.map { |v| v.round.to_f }, [6, 4])
 
     {
       "cross-entropy (indices)" => ->(b) { [Maurograd::Tensor.new(logits, requires_grad: true, backend: b), Maurograd::Tensor.new(labels, backend: b), Maurograd::Losses::CrossEntropyWithLogits] },
       "cross-entropy (soft)" => ->(b) { [Maurograd::Tensor.new(logits, requires_grad: true, backend: b), Maurograd::Tensor.new(soft, backend: b), Maurograd::Losses::CrossEntropyWithLogits] },
       "MSE" => ->(b) { [Maurograd::Tensor.new(probs, requires_grad: true, backend: b), Maurograd::Tensor.new(targets, backend: b), Maurograd::Losses::MSE] },
-      "BCE" => ->(b) { [Maurograd::Tensor.new(probs, requires_grad: true, backend: b), Maurograd::Tensor.new(targets.round, backend: b), Maurograd::Losses::BCE] }
+      "BCE" => ->(b) { [Maurograd::Tensor.new(probs, requires_grad: true, backend: b), Maurograd::Tensor.new(hard, backend: b), Maurograd::Losses::BCE] }
     }.each_value do |make|
       cpu, other = [:cpu, backend].map do |b|
         pred, target, loss_class = make.call(b)
         loss = loss_class.apply(pred, target)
         loss.backward
-        [Numo::SFloat[loss.item], grad_of(pred)]
+        [host_array([loss.item], [1]), grad_of(pred)]
       end
       expect_match(cpu, other)
     end
   end
 
   it "rejects out-of-range class indices" do
-    logits = Maurograd::Tensor.new(Numo::SFloat.zeros(2, 3), backend: backend)
-    labels = Maurograd::Tensor.new(Numo::Int32[0, 3], backend: backend)
+    logits = Maurograd::Tensor.new(Maurograd::CPU.zeros([2, 3], :f32), backend: backend)
+    labels = Maurograd::Tensor.new(host_array([0, 3], [2], :i32), backend: backend)
     expect { Maurograd::Losses::CrossEntropyWithLogits.apply(logits, labels) }.to raise_exception(ArgumentError)
   end
 
   it "runs a tensor's operations on its new backend after Tensor#to" do
-    x = Maurograd::Tensor.new(Numo::SFloat[1, 2])
+    x = Maurograd::Tensor.new([1.0, 2.0], backend: :cpu)
     expect((x + x).backend).to be(:equal?, Maurograd::Backends::CPU)
     x.to(backend)
     y = x + x
     expect(y.backend).to be(:equal?, Maurograd::Backends.fetch(backend))
-    expect(numo(y.to_numo)).to be == Numo::SFloat[2, 4]
+    expect(y.to_host.to_a).to be == [2.0, 4.0]
   end
 
   it "moves a custom Module, nested BatchNorm2D statistics included, with Module#to" do
@@ -251,9 +260,9 @@ CrossBackend = Sus::Shared("matches the CPU backend") do |backend, tolerance_sca
       block = block_class.new.to(b)
       block.call(Maurograd::Tensor.new(x, backend: b)) # updates the running statistics
       bn = block.instance_variable_get(:@bn)
-      expect(bn.running_mean.class).to be == Maurograd::Backends.fetch(b).from(Numo::SFloat[0]).class
+      expect(bn.running_mean.class).to be == Maurograd::Backends.fetch(b).from(host_array([0.0], [1])).class
       out = block.eval.call(Maurograd::Tensor.new(x, backend: b))
-      [out.to_numo, bn.gamma.backend.to_numo(bn.running_var)]
+      [out.to_host, bn.gamma.backend.to_host(bn.running_var)]
     end
 
     expect_match(*results)
@@ -264,7 +273,7 @@ CrossBackend = Sus::Shared("matches the CPU backend") do |backend, tolerance_sca
     x = randn(4, 2, 5, 5)
     build = lambda do |seed|
       Maurograd.seed!(seed)
-      Maurograd::Layers::Sequential.new(Maurograd::Layers::Conv2D.new(2, 3, 3), Maurograd::Layers::BatchNorm2D.new(3))
+      Maurograd::Layers::Sequential.new(Maurograd::Layers::Conv2D.new(2, 3, 3), Maurograd::Layers::BatchNorm2D.new(3)).to(:cpu)
     end
 
     on_other = build.call(23).to(backend)
@@ -275,8 +284,8 @@ CrossBackend = Sus::Shared("matches the CPU backend") do |backend, tolerance_sca
     expect(on_cpu.layers[1].running_mean.class).to be == Maurograd::CPU::Array
 
     back = build.call(25).to(backend).load_state_dict(on_cpu.state_dict)
-    expect_match([on_cpu.eval.call(Maurograd::Tensor.new(x)).to_numo],
-      [back.eval.call(Maurograd::Tensor.new(x, backend: backend)).to_numo])
+    expect_match([on_cpu.eval.call(Maurograd::Tensor.new(x, backend: :cpu)).to_host],
+      [back.eval.call(Maurograd::Tensor.new(x, backend: backend)).to_host])
   end
 
   it "matches CPU for slice, chunk and concat" do
@@ -305,7 +314,7 @@ CrossBackend = Sus::Shared("matches the CPU backend") do |backend, tolerance_sca
 
   it "matches CPU for BCEWithLogits" do
     Maurograd.seed!(29)
-    cpu, other = on_both(randn(4, 6) * 3.0, Numo::SFloat.new(4, 6).rand) do |z, y|
+    cpu, other = on_both(randn(4, 6) * 3.0, uniform(4, 6)) do |z, y|
       Maurograd::Losses::BCEWithLogits.apply(z, y)
     end
     expect_match(cpu, other, tol: 1e-5)
@@ -313,7 +322,7 @@ CrossBackend = Sus::Shared("matches the CPU backend") do |backend, tolerance_sca
 
   it "matches CPU for solve and logdet" do
     Maurograd.seed!(30)
-    a = randn(5, 5) + Numo::SFloat.eye(5) * 5
+    a = randn(5, 5) + host_array(Array.new(25) { |k| (k % 6).zero? ? 5.0 : 0.0 }, [5, 5])
     cpu, other = on_both(a, randn(5, 3), randn(5)) do |m, b, v|
       m.solve(b).sum(axis: 1) + m.solve(v) + m.logdet
     end
@@ -341,8 +350,9 @@ CrossBackend = Sus::Shared("matches the CPU backend") do |backend, tolerance_sca
 
   it "trains LeNet identically to CPU for a few steps (SGD with momentum, then Adam)" do
     Maurograd.seed!(9)
-    x = Numo::SFloat.new(lenet_batch, 1, 28, 28).rand
-    y = Numo::Int32.new(lenet_batch).rand(10)
+    x = uniform(lenet_batch, 1, 28, 28)
+    rng = Random.new(9)
+    y = host_array(Array.new(lenet_batch) { rng.rand(10) }, [lenet_batch], :i32)
 
     build = lambda do
       Maurograd.seed!(10) # same weights on both backends (initialized on the host)
@@ -371,7 +381,7 @@ CrossBackend = Sus::Shared("matches the CPU backend") do |backend, tolerance_sca
       # and both backends only compute rounding noise (~1e-7). Adam divides
       # each gradient by its own running RMS, turning that noise into
       # full-size steps of random sign - expected, not a backend mismatch.
-      model.parameters.map(&:to_numo).reject.with_index { |_, i| i == 1 }
+      model.parameters.map(&:to_host).reject.with_index { |_, i| i == 1 }
     end
 
     expect_match(*params, tol: 1e-3)

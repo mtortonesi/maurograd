@@ -5,7 +5,7 @@ require "maurograd"
 # (transposed, offset, broadcast), with NumPy-style broadcasting.
 # Numo classes and comparison tolerances per dtype.
 module CPUArrayCheck
-  DTYPES = {f32: Numo::SFloat, f64: Numo::DFloat, i32: Numo::Int32}.freeze
+  DTYPES = %i[f32 f64 i32].to_h { |dtype| [dtype, NumoInterop.numo_class(dtype)] }.freeze
   TOL = {f32: 2e-6, f64: 1e-14, i32: 0}.freeze
 end
 
@@ -40,7 +40,7 @@ describe Maurograd::CPU do
   def expect_close(got, want, tol)
     expect(got).to be_a(Maurograd::CPU::Array)
     expect(got.shape).to be == want.shape
-    expect(got.dtype).to be == CPUArrayCheck::DTYPES.key(want.class)
+    expect(got.dtype).to be == numo_dtype(want)
     g = got.to_numo
     if tol.zero?
       expect(g).to be == want

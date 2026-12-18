@@ -138,7 +138,7 @@ static size_t int_list(VALUE ary, int *out, size_t cap, const char *what)
 {
     Check_Type(ary, T_ARRAY);
     size_t n = (size_t)RARRAY_LEN(ary);
-    if (n > cap) rb_raise(rb_eArgError, "too many %s (max %zu)", what, cap);
+    if (n > cap) rb_raise(rb_eArgError, "too many %s (max %lu)", what, (unsigned long)cap);
     for (size_t i = 0; i < n; i++) out[i] = NUM2INT(rb_ary_entry(ary, (long)i));
     return n;
 }
@@ -245,7 +245,7 @@ static VALUE mlx_from_binary(VALUE self, VALUE vbytes, VALUE vdtype, VALUE vshap
         shape[i] = (int)d;
         n *= (size_t)d;
     }
-    if ((size_t)RSTRING_LEN(vbytes) != n * 4) rb_raise(rb_eArgError, "%zu values need %zu bytes, got %ld", n, n * 4, RSTRING_LEN(vbytes));
+    if ((size_t)RSTRING_LEN(vbytes) != n * 4) rb_raise(rb_eArgError, "%lu values need %lu bytes, got %ld", (unsigned long)n, (unsigned long)(n * 4), (long)RSTRING_LEN(vbytes));
     /* mlx_array_new_data copies the buffer, so the string can go away. */
     mlx_array a = mlx_array_new_data(RSTRING_PTR(vbytes), shape, (int)nd, dt);
     RB_GC_GUARD(vbytes);

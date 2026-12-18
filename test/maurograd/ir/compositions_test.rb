@@ -115,7 +115,7 @@ describe Maurograd::IR::Compositions do
 
     it "is sigmoid(z) - y for bce_with_logits at z = 0" do
       t = Maurograd::Tensor.new(Numo::DFloat[1.0, 0.0])
-      e = Maurograd::Eager.emitter(:cpu)
+      e = Maurograd::Eager.emitter(Maurograd.backend)
       expect(eager_grad([0.0, 0.0]) { |z| c.bce_with_logits(e, z, t, reduction: :sum) }).to be == [-0.5, 0.5]
     end
 

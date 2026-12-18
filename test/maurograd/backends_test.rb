@@ -28,7 +28,7 @@ describe Maurograd::Backends do
   it "keeps a tensor in place when moved to its own backend" do
     t = Maurograd::Tensor.new([1.0], requires_grad: true)
     data = t.data
-    expect(t.to(:cpu)).to be_equal(t)
+    expect(t.to(Maurograd.backend)).to be_equal(t)
     expect(t.data).to be_equal(data)
   end
 

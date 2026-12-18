@@ -1,4 +1,3 @@
-require "numo/narray"
 require_relative "../../../lib/maurograd/utils/utils"
 
 describe Maurograd::Utils do

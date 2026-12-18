@@ -22,6 +22,10 @@ module NumoInterop
   # becomes :f32).
   def cpu(x) = Maurograd::CPU.host(x)
 
+  # A native array of the default backend (Maurograd.backend) with x's
+  # values: for a layer's buffers, which hold its backend's arrays.
+  def native(x) = Maurograd::Backends.fetch(Maurograd.backend).from(x)
+
   # Runs an IR function through the interpreter on the CPU, with Numo
   # arrays in and out.
   def run_cpu(function, arrays)
@@ -66,9 +70,69 @@ Sus::Context.include(NumoInterop)
 module NumoInterop
   module SeedNumo
     def seed!(n)
-      Numo::NArray.srand(n)
+      Numo::NArray.srand(n) if defined?(Numo::NArray)
+      super
+    end
+  end
+
+  # A stand-in for the Numo class of a dtype (Numo::SFloat for :f32),
+  # looking the class up only when used: a test file can name Numo classes
+  # as it loads, and without Numo only the tests that use them skip.
+  class NumoClass < BasicObject
+    def initialize(dtype)
+      @dtype = dtype
+    end
+
+    def ==(other) = ::Maurograd::CPU.numo_class(@dtype) == other
+
+    def method_missing(name, *args, &block) = ::Maurograd::CPU.numo_class(@dtype).public_send(name, *args, &block)
+
+    def respond_to_missing?(name, include_private = false) = ::Maurograd::CPU.numo_class(@dtype).respond_to?(name, include_private)
+  end
+
+  # The Numo class of a dtype, looked up when used (see NumoClass).
+  def self.numo_class(dtype) = NumoClass.new(dtype)
+
+  # Without Numo, a test that uses it skips ("needs Numo") rather than
+  # failing, and the Numo-free tests still run (on TruffleRuby, where Numo
+  # doesn't build). Naming Numo, or converting to it, inside a test skips
+  # the test, even within an expectation's block (whose matcher would
+  # otherwise take the error as the test's).
+  module SkipWithoutNumo
+    def around(&block)
+      Thread.current[:numo_interop_test] = self
+      super
+    ensure
+      Thread.current[:numo_interop_test] = nil
+    end
+
+    def self.skip!
+      test = Thread.current[:numo_interop_test]
+      return false unless test
+
+      test.skip("needs Numo")
+    end
+  end
+
+  # Object.const_missing for Numo, without Numo.
+  module NumoMissing
+    def const_missing(name)
+      NumoInterop::SkipWithoutNumo.skip! if name == :Numo
+      super
+    end
+  end
+
+  # CPU.numo_class, without Numo.
+  module NumoClassMissing
+    def numo_class(dtype)
+      NumoInterop::SkipWithoutNumo.skip!
       super
     end
   end
 end
 Maurograd.singleton_class.prepend(NumoInterop::SeedNumo)
+unless defined?(Numo::NArray)
+  Sus::Base.prepend(NumoInterop::SkipWithoutNumo)
+  Module.prepend(NumoInterop::NumoMissing)
+  Maurograd::CPU.singleton_class.prepend(NumoInterop::NumoClassMissing)
+end

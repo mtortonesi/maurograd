@@ -1,4 +1,3 @@
-require "numo/narray"
 require "maurograd/datasets/batching"
 
 describe Maurograd::Datasets::Batching do
