@@ -33,7 +33,7 @@ describe "IR gradient rules against finite differences" do
       bld.reduce_sum(bld.mul(bld.logistic(bld.mul(x, w)), bld.exp(x)))
     end
     df = ir.vjp(f)
-    inputs = [ir_input([3], :normal, :f64, 1), ir_input([3], :normal, :f64, 2), Numo::DFloat.cast(1.0)]
+    inputs = [ir_input([3], :normal, :f64, 1), ir_input([3], :normal, :f64, 2), Maurograd::CPU.array(1.0, :f64)]
     ir_gradcheck(df, inputs)
   end
 
@@ -42,9 +42,10 @@ describe "IR gradient rules against finite differences" do
     f = ir::Builder.function(:f, x: ir.f64(2), unused: ir.f64(3), i: ir.i32(2)) do |bld, x, _unused, i|
       bld.mul(x, bld.cast(i, dtype: :f64))
     end
-    dx, dunused, di = run_cpu(ir.vjp(f), [Numo::DFloat[1, 2], Numo::DFloat[1, 2, 3], Numo::Int32[3, 4], Numo::DFloat[1, 1]])
-    expect(numo(dx)).to be == Numo::DFloat[3, 4]
-    expect(numo(dunused)).to be == Numo::DFloat.zeros(3)
-    expect(numo(di)).to be == Numo::Int32.zeros(2)
+    f64 = ->(values) { Maurograd::CPU.array(values, :f64) }
+    dx, dunused, di = run_function(ir.vjp(f), [f64.call([1, 2]), f64.call([1, 2, 3]), Maurograd::CPU.array([3, 4], :i32), f64.call([1, 1])])
+    expect(dx).to be == f64.call([3, 4])
+    expect(dunused).to be == Maurograd::CPU.zeros([3], :f64)
+    expect(di).to be == Maurograd::CPU.zeros([2], :i32)
   end
 end

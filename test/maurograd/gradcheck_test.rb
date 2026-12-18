@@ -6,7 +6,7 @@ require "gradcheck"
 describe "Gradient checks" do
   include GradCheck
 
-  f32 = {dtype: NumoInterop.numo_class(:f32)}.freeze
+  f32 = {dtype: :f32}.freeze
 
   with "arithmetic" do
     [
@@ -131,7 +131,7 @@ describe "Gradient checks" do
     # determinant.
     well_conditioned = lambda do |a|
       n = a.shape.first
-      a + Maurograd::Tensor.new(Numo::DFloat.eye(n) * 3.0)
+      a + Maurograd::Tensor.new(HostArrays.host_array(Array.new(n * n) { |k| (k % (n + 1)).zero? ? 3.0 : 0.0 }, [n, n], :f64))
     end
 
     it "logdet" do
@@ -174,7 +174,7 @@ describe "Gradient checks" do
 
     # Distinct values, far apart compared to eps, so that perturbing one
     # element never changes which one is the maximum of a window.
-    distinct = ->(shape, seed) { Numo::SFloat.cast(Array(0...shape.reduce(:*)).shuffle(random: Random.new(seed))).reshape(*shape) * 0.1 }
+    distinct = ->(shape, seed) { HostArrays.host_array(Array(0...shape.reduce(:*)).shuffle(random: Random.new(seed)).map { |v| v * 0.1 }, shape) }
 
     [[2, nil, 0], [3, 2, 1], [[2, 3], 1, 0]].each do |kernel, stride, padding|
       it "maxpool2d with kernel #{kernel}, stride #{stride.inspect}, padding #{padding}" do
@@ -200,8 +200,8 @@ describe "Gradient checks" do
         bn = Maurograd::Layers::BatchNorm2D.new(2).eval
         bn.gamma = gamma
         bn.beta = beta
-        bn.running_mean = native(Numo::SFloat[0.1, -0.2])
-        bn.running_var = native(Numo::SFloat[0.5, 2.0])
+        bn.running_mean = native([0.1, -0.2])
+        bn.running_var = native([0.5, 2.0])
         bn.call(x)
       end
     end
@@ -224,18 +224,18 @@ describe "Gradient checks" do
 
   with "losses" do
     it "mse" do
-      target = Maurograd::Tensor.new(Numo::DFloat.new(3, 4).rand)
+      target = Maurograd::Tensor.new(Maurograd.rand(3, 4, backend: :cpu).data.then { |a| Maurograd::CPU.cast(a, :f64) })
       gradcheck([[3, 4], target]) { |pred, t| Maurograd::Losses::MSE.apply(pred, t) }
     end
 
     it "bce" do
-      target = Maurograd::Tensor.new(Numo::DFloat[[0, 1, 1], [1, 0, 0]])
+      target = Maurograd::Tensor.new(Maurograd::CPU.array([[0, 1, 1], [1, 0, 0]], :f64))
       gradcheck([[2, 3]], range: 0.1..0.9) { |pred| Maurograd::Losses::BCE.apply(pred, target) }
     end
 
     [:mean, :sum].each do |reduction|
       it "bce_with_logits with reduction #{reduction}" do
-        target = Maurograd::Tensor.new(Numo::DFloat[[0, 1, 1], [1, 0, 0]])
+        target = Maurograd::Tensor.new(Maurograd::CPU.array([[0, 1, 1], [1, 0, 0]], :f64))
         gradcheck([[2, 3]], range: -3.0..3.0) do |logits|
           Maurograd::Losses::BCEWithLogits.apply(logits, target, reduction: reduction)
         end
@@ -243,7 +243,7 @@ describe "Gradient checks" do
     end
 
     it "cross_entropy_with_logits" do
-      target = Maurograd::Tensor.new(Numo::Int32[0, 2, 1])
+      target = Maurograd::Tensor.new(Maurograd::CPU.array([0, 2, 1], :i32))
       gradcheck([[3, 4]], range: -3.0..3.0) do |logits|
         Maurograd::Losses::CrossEntropyWithLogits.apply(logits, target)
       end

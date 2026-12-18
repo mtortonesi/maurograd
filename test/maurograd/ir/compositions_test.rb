@@ -60,9 +60,9 @@ describe Maurograd::IR::Compositions do
       ->(z, t) { ce.apply(z, t) }]
   ]
 
-  # The IR function of a composition, for inputs (Numo arrays).
+  # The IR function of a composition, for inputs (host arrays).
   build = lambda do |composition, arrays|
-    params = arrays.each_with_index.to_h { |a, j| [:"x#{j}", ir::Type.new(a.shape, numo_dtype(a))] }
+    params = arrays.each_with_index.to_h { |a, j| [:"x#{j}", ir::Type.new(a.shape, a.dtype)] }
     ir::Builder.function(:composition, **params) { |b, *values| composition.call(b, *values) }
   end
 
@@ -81,11 +81,11 @@ describe Maurograd::IR::Compositions do
         tensors = arrays.each_with_index.map { |a, j| Maurograd::Tensor.new(a, requires_grad: wrt.include?(j), backend: backend) }
         results = Array(eager.call(*tensors))
         expect(results.size).to be == outs.size
-        results.zip(outs).each { |t, o| expect(rel_err(bk.to_numo(o), bk.to_numo(t.data))).to be <= 1e-5 }
+        results.zip(outs).each { |t, o| expect(rel_err(o, t.data)).to be <= 1e-5 }
 
         loss = results.zip(cotangents).map { |t, ct| (t * Maurograd::Tensor.new(ct, backend: backend)).sum }.reduce(:+)
         loss.backward
-        wrt.each { |j| expect(rel_err(bk.to_numo(grads[j]), bk.to_numo(tensors[j].grad))).to be <= 1e-4 }
+        wrt.each { |j| expect(rel_err(grads[j], tensors[j].grad)).to be <= 1e-4 }
       end
     end
   end
@@ -103,9 +103,9 @@ describe Maurograd::IR::Compositions do
   # functions, and PyTorch's at clamp's bounds.
   with "gradients at kinks" do
     def eager_grad(values)
-      x = Maurograd::Tensor.new(Numo::DFloat.cast(values), requires_grad: true)
+      x = Maurograd::Tensor.new(Maurograd::CPU.array(values, :f64), requires_grad: true)
       yield(x).sum.backward
-      numo(x.grad).to_a
+      x.backend.to_host(x.grad).to_a
     end
 
     it "is sigmoid(x) for softplus, and sigmoid(-x) for log_sigmoid, at 0" do
@@ -114,7 +114,7 @@ describe Maurograd::IR::Compositions do
     end
 
     it "is sigmoid(z) - y for bce_with_logits at z = 0" do
-      t = Maurograd::Tensor.new(Numo::DFloat[1.0, 0.0])
+      t = Maurograd::Tensor.new(Maurograd::CPU.array([1.0, 0.0], :f64))
       e = Maurograd::Eager.emitter(Maurograd.backend)
       expect(eager_grad([0.0, 0.0]) { |z| c.bce_with_logits(e, z, t, reduction: :sum) }).to be == [-0.5, 0.5]
     end
@@ -132,10 +132,11 @@ describe Maurograd::IR::Compositions do
   it "gives batchnorm2d's running statistics from a batch: the mean and the unbiased variance" do
     x = ir_input([4, 3, 2, 2], :normal, :f32, 1)
     f = build.call(->(b, v) { c.batchnorm2d_statistics(b, v) }, [x])
-    mean, var = run_cpu(f, [x])
-    xd = Numo::DFloat.cast(x)
-    want_mean = xd.mean(axis: [0, 2, 3])
-    want_var = ((xd - want_mean.reshape(1, 3, 1, 1))**2).sum(axis: [0, 2, 3]) / 15
+    mean, var = run_function(f, [x])
+    by_channel = host_values(x).each_slice(4).group_by.with_index { |_, k| k % 3 }.values.map(&:flatten)
+    means = by_channel.map { |v| v.sum / 16 }
+    want_mean = host_array(means, [3], :f64)
+    want_var = host_array(by_channel.zip(means).map { |v, m| v.sum { |e| (e - m)**2 } / 15 }, [3], :f64)
     expect(rel_err(mean, want_mean)).to be <= 1e-5
     expect(rel_err(var, want_var)).to be <= 1e-5
 
@@ -146,21 +147,22 @@ describe Maurograd::IR::Compositions do
   end
 
   with "dropout" do
-    let(:x) { Numo::SFloat.new(100, 100).rand + 1 }
+    let(:x) { ir_input([100, 100], :positive, :f32, 1) }
 
     it "zeroes about p of the elements, and scales the others by 1 / (1 - p)" do
       f = build.call(->(b, v) { c.dropout(b, v, p: 0.3) }, [x])
-      y, = run_cpu(f, [x])
-      kept = y.ne(0)
-      expect((1 - (kept.count_true / x.size.to_f) - 0.3).abs).to be < 0.03
-      expect(rel_err(y[kept], x[kept] / 0.7)).to be <= 1e-6
+      y, = run_function(f, [x])
+      pairs = host_values(y).zip(host_values(x)).reject { |out, _| out == 0 }
+      expect((1 - (pairs.size / x.size.to_f) - 0.3).abs).to be < 0.03
+      expect(pairs.map { |out, v| ((out - (v / 0.7)) / out).abs }.max).to be <= 1e-6
     end
 
     it "passes gradients through the kept elements only" do
       f = build.call(->(b, v) { c.dropout(b, v, p: 0.5) }, [x])
-      dx, = run_cpu(ir.vjp(f), [x, Numo::SFloat.ones(100, 100)])
-      expect((dx.eq(0) | dx.eq(2)).all?).to be == true
-      expect((dx.eq(0).count_true / x.size.to_f - 0.5).abs).to be < 0.03
+      dx, = run_function(ir.vjp(f), [x, Maurograd::CPU.full([100, 100], 1.0, :f32)])
+      values = host_values(dx)
+      expect(values.all? { |v| v == 0 || v == 2 }).to be == true
+      expect((values.count(0) / x.size.to_f - 0.5).abs).to be < 0.03
     end
 
     it "is the identity when not training or with p 0, and zeroes everything with p 1" do
@@ -168,8 +170,8 @@ describe Maurograd::IR::Compositions do
       v = b.param(ir.f32(2))
       expect(c.dropout(b, v, p: 0.5, training: false)).to be(:equal?, v)
       expect(c.dropout(b, v, p: 0)).to be(:equal?, v)
-      f = build.call(->(bld, w) { c.dropout(bld, w, p: 1) }, [Numo::SFloat[1, 2]])
-      expect(numo(run_cpu(f, [Numo::SFloat[1, 2]]).first)).to be == Numo::SFloat[0, 0]
+      f = build.call(->(bld, w) { c.dropout(bld, w, p: 1) }, [host_array([1, 2], [2])])
+      expect(run_function(f, [host_array([1, 2], [2])]).first.to_a).to be == [0.0, 0.0]
     end
   end
 

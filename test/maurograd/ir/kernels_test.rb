@@ -52,32 +52,31 @@ describe "IR kernels against the eager engine" do
         inputs = shapes.each_with_index.map { |shape, j| ir_input(shape, kind, dtype, (100 * i) + j) }
         bk = Maurograd::Backends.fetch(backend)
         want = reference.call(bk, *inputs.map { |a| Maurograd::Tensor.new(a, backend: backend) })
-        want = want.is_a?(Maurograd::Tensor) ? want.to_numo : bk.to_numo(want)
         expect(rel_err(run_ir(backend, name, inputs, attrs), want)).to be <= tol
       end
     end
   end
 
   it "keeps i32 arithmetic and reductions in i32 on the CPU" do
-    a = Numo::Int32[[1, -2, 3], [-4, 5, -6]]
-    b = Numo::Int32[2, 2, -7]
+    i32 = ->(values) { Maurograd::CPU.array(values, :i32) }
+    a = i32.call([[1, -2, 3], [-4, 5, -6]])
+    b = i32.call([2, 2, -7])
     {
-      [:neg, [a], {}] => -a,
-      [:abs, [a], {}] => a.abs,
-      [:add, [a, b], {}] => a + b,
-      [:sub, [a, b], {}] => a - b,
-      [:mul, [a, b], {}] => a * b,
-      [:maximum, [a, b], {}] => Numo::Int32[[2, 2, 3], [2, 5, -6]],
-      [:minimum, [a, b], {}] => Numo::Int32[[1, -2, -7], [-4, 2, -7]],
-      [:greater, [a, b], {}] => Numo::Int32[[0, 0, 1], [0, 1, 1]],
-      [:greater_equal, [a, b], {}] => Numo::Int32[[0, 0, 1], [0, 1, 1]],
-      [:reduce_sum, [a], {axes: 1}] => Numo::Int32[2, -5],
-      [:reduce_sum, [a], {}] => Numo::Int32.cast(-3),
-      [:reduce_max, [a], {axes: 0, keepdims: true}] => Numo::Int32[[1, 5, 3]]
+      [:neg, [a], {}] => [[-1, 2, -3], [4, -5, 6]],
+      [:abs, [a], {}] => [[1, 2, 3], [4, 5, 6]],
+      [:add, [a, b], {}] => [[3, 0, -4], [-2, 7, -13]],
+      [:sub, [a, b], {}] => [[-1, -4, 10], [-6, 3, 1]],
+      [:mul, [a, b], {}] => [[2, -4, -21], [-8, 10, 42]],
+      [:maximum, [a, b], {}] => [[2, 2, 3], [2, 5, -6]],
+      [:minimum, [a, b], {}] => [[1, -2, -7], [-4, 2, -7]],
+      [:greater, [a, b], {}] => [[0, 0, 1], [0, 1, 1]],
+      [:greater_equal, [a, b], {}] => [[0, 0, 1], [0, 1, 1]],
+      [:reduce_sum, [a], {axes: 1}] => [2, -5],
+      [:reduce_sum, [a], {}] => -3,
+      [:reduce_max, [a], {axes: 0, keepdims: true}] => [[1, 5, 3]]
     }.each do |(name, inputs, attrs), want|
       got = run_ir(:cpu, name, inputs, attrs)
-      expect(got).to be_a(Numo::Int32)
-      expect(got).to be == want
+      expect(got).to be == i32.call(want)
     end
   end
 
@@ -89,12 +88,13 @@ describe "IR kernels against the eager engine" do
 
   it "keeps i32 in i32 on MLX" do
     skip_unless_backend(:mlx)
-    a = Numo::Int32[[1, -2, 3], [-4, 5, -6]]
-    b = Numo::Int32[2, 2, -7]
-    expect(run_ir(:mlx, :add, [a, b])).to be == a + b
-    expect(numo(run_ir(:mlx, :reduce_sum, [a], {axes: 0}))).to be == Numo::Int32[-3, 3, -3]
-    expect(numo(run_ir(:mlx, :maximum, [a, b]))).to be == Numo::Int32[[2, 2, 3], [2, 5, -6]]
-    expect(numo(run_ir(:mlx, :greater, [a, b]))).to be == Numo::Int32[[0, 0, 1], [0, 1, 1]]
-    expect(numo(run_ir(:mlx, :greater_equal, [a, b]))).to be == Numo::Int32[[0, 0, 1], [0, 1, 1]]
+    i32 = ->(values) { Maurograd::CPU.array(values, :i32) }
+    a = i32.call([[1, -2, 3], [-4, 5, -6]])
+    b = i32.call([2, 2, -7])
+    expect(run_ir(:mlx, :add, [a, b])).to be == i32.call([[3, 0, -4], [-2, 7, -13]])
+    expect(run_ir(:mlx, :reduce_sum, [a], {axes: 0})).to be == i32.call([-3, 3, -3])
+    expect(run_ir(:mlx, :maximum, [a, b])).to be == i32.call([[2, 2, 3], [2, 5, -6]])
+    expect(run_ir(:mlx, :greater, [a, b])).to be == i32.call([[0, 0, 1], [0, 1, 1]])
+    expect(run_ir(:mlx, :greater_equal, [a, b])).to be == i32.call([[0, 0, 1], [0, 1, 1]])
   end
 end

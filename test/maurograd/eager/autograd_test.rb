@@ -10,7 +10,7 @@ describe "Eager autograd" do
   include GradCheck
 
   # The eager gradients of an op's operands, for random cotangents of its
-  # results, and IR.vjp's, both as Numo arrays.
+  # results, and IR.vjp's, both as host arrays.
   def eager_and_ir_grads(backend, name, arrays, attrs, seed)
     bk = Maurograd::Backends.fetch(backend)
     e = Maurograd::Eager.emitter(backend)
@@ -27,7 +27,7 @@ describe "Eager autograd" do
       results.zip(cotangents).map { |r, ct| e.reduce_sum(e.mul(r, Maurograd::Tensor.new(ct, backend: backend))) }.reduce { |a, b| e.add(a, b) }.backward
     end
     # No gradient reached (a rule gave none): IR.vjp's zeros.
-    [tensors.map { |t| bk.to_numo(t.grad || bk.zeros(t.shape)) }, want.map { |g| bk.to_numo(g) }]
+    [tensors.map { |t| bk.to_host(t.grad || bk.zeros(t.shape)) }, want.map { |g| bk.to_host(g) }]
   end
 
   with "every gradient rule against IR.vjp" do

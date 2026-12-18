@@ -24,7 +24,7 @@ describe "IR kernels for shape, linear algebra, convolution and creation ops" do
   # [op, [[shape, kind], ...], attrs, reference]
   cases = [
     [:reshape, [[[2, 3, 4], :normal]], {shape: [6, 4]}, tensor.call(->(x) { x.reshape(6, 4) })],
-    [:reshape, [[[1, 1], :normal]], {shape: []}, ->(bk, x) { Numo::DFloat.cast(bk.to_numo(x.data).flatten[0]) }],
+    [:reshape, [[[1, 1], :normal]], {shape: []}, ->(bk, x) { Maurograd::CPU.array(host_values(x)[0], :f64) }],
     [:transpose, [[[2, 3, 4], :normal]], {perm: [2, 0, 1]}, tensor.call(->(x) { x.permute(2, 0, 1) })],
     [:broadcast_to, [[[3, 1], :normal]], {shape: [2, 3, 4]}, native.call(->(bk, x) { x * bk.ir_kernels.cast(bk.ones([2, 3, 4]), bk.ir_dtype(x)) })],
     [:broadcast_to, [[[], :normal]], {shape: [2, 2]}, native.call(->(bk, x) { x * bk.ir_kernels.cast(bk.ones([2, 2]), bk.ir_dtype(x)) })],
@@ -50,13 +50,13 @@ describe "IR kernels for shape, linear algebra, convolution and creation ops" do
       tensor.call(->(x, w) { x.conv_transpose2d(w, stride: 2, padding: 1, output_padding: 1) })],
     [:conv2d_weight_grad, [[[2, 3, 7, 7], :normal], [[2, 4, 4, 4], :normal]], {kernel: [3, 3], stride: 2, padding: 1},
       lambda do |bk, x, g|
-        w = Maurograd::Tensor.new(Maurograd::CPU.cast(cpu(Numo::SFloat.new(4, 3, 3, 3).rand_norm), x.dtype), requires_grad: true, backend: bk.backend_name)
+        w = Maurograd::Tensor.new(IRKernelCheck.ir_input([4, 3, 3, 3], :normal, x.dtype, 7), requires_grad: true, backend: bk.backend_name)
         x.conv2d(w, stride: 2, padding: 1).backward(g.data)
         w.grad
       end],
     [:conv2d_weight_grad, [[[2, 2, 5, 6], :normal], [[2, 3, 3, 4], :normal]], {kernel: [3, 3]},
       lambda do |bk, x, g|
-        w = Maurograd::Tensor.new(Maurograd::CPU.cast(cpu(Numo::SFloat.new(3, 2, 3, 3).rand_norm), x.dtype), requires_grad: true, backend: bk.backend_name)
+        w = Maurograd::Tensor.new(IRKernelCheck.ir_input([3, 2, 3, 3], :normal, x.dtype, 8), requires_grad: true, backend: bk.backend_name)
         x.conv2d(w).backward(g.data)
         w.grad
       end],
@@ -84,48 +84,48 @@ describe "IR kernels for shape, linear algebra, convolution and creation ops" do
         attrs = attrs.merge(dtype: dtype) if name == :one_hot
         bk = Maurograd::Backends.fetch(backend)
         want = reference.call(bk, *arrays.map { |a| Maurograd::Tensor.new(a, backend: backend) })
-        want = want.to_numo if want.is_a?(Maurograd::Tensor)
-        want = bk.to_numo(want) if bk.native?(want)
         expect(rel_err(run_ir(backend, name, arrays, attrs), want)).to be <= tol
       end
     end
   end
 
   it "makes scalar constants of every dtype" do
-    expect(numo(run_ir(:cpu, :constant, [], value: 2.5))).to be == Numo::SFloat.cast(2.5)
-    expect(numo(run_ir(:cpu, :constant, [], value: 2.5, dtype: :f64))).to be == Numo::DFloat.cast(2.5)
-    expect(numo(run_ir(:cpu, :constant, [], value: -3, dtype: :i32))).to be == Numo::Int32.cast(-3)
+    expect(run_ir(:cpu, :constant, [], value: 2.5)).to be == Maurograd::CPU.array(2.5, :f32)
+    expect(run_ir(:cpu, :constant, [], value: 2.5, dtype: :f64)).to be == Maurograd::CPU.array(2.5, :f64)
+    expect(run_ir(:cpu, :constant, [], value: -3, dtype: :i32)).to be == Maurograd::CPU.array(-3, :i32)
     skip_unless_backend(:mlx)
-    expect(numo(run_ir(:mlx, :constant, [], value: 2.5))).to be == Numo::SFloat.cast(2.5)
-    expect(numo(run_ir(:mlx, :constant, [], value: 7, dtype: :i32))).to be == Numo::Int32.cast(7)
+    expect(run_ir(:mlx, :constant, [], value: 2.5)).to be == Maurograd::CPU.array(2.5, :f32)
+    expect(run_ir(:mlx, :constant, [], value: 7, dtype: :i32)).to be == Maurograd::CPU.array(7, :i32)
   end
 
   it "casts between dtypes, truncating floats to i32 toward zero" do
-    x = Numo::SFloat[[-1.7, 0.5], [2.9, -0.2]]
-    expect(numo(run_ir(:cpu, :cast, [x], dtype: :i32))).to be == Numo::Int32[[-1, 0], [2, 0]]
-    expect(numo(run_ir(:cpu, :cast, [x], dtype: :f64))).to be == Numo::DFloat.cast(x)
-    expect(numo(run_ir(:cpu, :cast, [Numo::Int32[1, -2]], dtype: :f32))).to be == Numo::SFloat[1, -2]
+    x = Maurograd::CPU.array([[-1.7, 0.5], [2.9, -0.2]], :f32)
+    ints = Maurograd::CPU.array([1, -2], :i32)
+    expect(run_ir(:cpu, :cast, [x], dtype: :i32).to_a).to be == [[-1, 0], [2, 0]]
+    expect(run_ir(:cpu, :cast, [x], dtype: :f64).to_a).to be == x.to_a
+    expect(run_ir(:cpu, :cast, [ints], dtype: :f32)).to be == Maurograd::CPU.array([1.0, -2.0], :f32)
     skip_unless_backend(:mlx)
-    expect(numo(run_ir(:mlx, :cast, [x], dtype: :i32))).to be == Numo::Int32[[-1, 0], [2, 0]]
-    expect(numo(run_ir(:mlx, :cast, [Numo::Int32[1, -2]], dtype: :f32))).to be == Numo::SFloat[1, -2]
+    expect(run_ir(:mlx, :cast, [x], dtype: :i32).to_a).to be == [[-1, 0], [2, 0]]
+    expect(run_ir(:mlx, :cast, [ints], dtype: :f32)).to be == Maurograd::CPU.array([1.0, -2.0], :f32)
     expect { run_ir(:mlx, :cast, [x], dtype: :f64) }.to raise_exception(NotImplementedError, message: be =~ /not f64/)
   end
 
   it "keeps i32 through shape ops" do
-    a = Numo::Int32[[1, 2, 3], [4, 5, 6]]
+    i32 = ->(values) { Maurograd::CPU.array(values, :i32) }
+    a = i32.call([[1, 2, 3], [4, 5, 6]])
     %i[cpu ruby mlx].each do |backend|
       next if backend == :mlx && !IRKernelCheck.mlx?
 
-      expect(run_ir(backend, :transpose, [a], perm: [1, 0])).to be == a.transpose
-      expect(numo(run_ir(backend, :broadcast_to, [Numo::Int32[[1], [2]]], shape: [2, 2, 3]))).to be == Numo::Int32[[1, 1, 1], [2, 2, 2]] * Numo::Int32.ones(2, 1, 1)
-      expect(numo(run_ir(backend, :pad, [a], axis: 0, before: 1, after: 0))).to be == Numo::Int32[[0, 0, 0], [1, 2, 3], [4, 5, 6]]
-      expect(run_ir(backend, :concat, [a, a], axis: 0)).to be == a.concatenate(a, axis: 0)
+      expect(run_ir(backend, :transpose, [a], perm: [1, 0])).to be == i32.call([[1, 4], [2, 5], [3, 6]])
+      expect(run_ir(backend, :broadcast_to, [i32.call([[1], [2]])], shape: [2, 2, 3])).to be == i32.call([[[1, 1, 1], [2, 2, 2]]] * 2)
+      expect(run_ir(backend, :pad, [a], axis: 0, before: 1, after: 0)).to be == i32.call([[0, 0, 0], [1, 2, 3], [4, 5, 6]])
+      expect(run_ir(backend, :concat, [a, a], axis: 0)).to be == i32.call([[1, 2, 3], [4, 5, 6]] * 2)
       expect(run_ir(backend, :slice, [a], axis: 1, start: 1, stop: 1).shape).to be == [2, 0]
-      expect(numo(run_ir(backend, :one_hot, [Numo::Int32[2, 0]], num_classes: 3, dtype: :i32))).to be == Numo::Int32[[0, 0, 1], [1, 0, 0]]
+      expect(run_ir(backend, :one_hot, [i32.call([2, 0])], num_classes: 3, dtype: :i32)).to be == i32.call([[0, 0, 1], [1, 0, 0]])
     end
   end
 
   it "rejects class indices out of range in one_hot" do
-    expect { run_ir(:cpu, :one_hot, [Numo::Int32[0, 3]], num_classes: 3) }.to raise_exception(ArgumentError, message: be =~ /out of range/)
+    expect { run_ir(:cpu, :one_hot, [Maurograd::CPU.array([0, 3], :i32)], num_classes: 3) }.to raise_exception(ArgumentError, message: be =~ /out of range/)
   end
 end

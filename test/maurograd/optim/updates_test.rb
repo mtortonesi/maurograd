@@ -47,31 +47,31 @@ describe Maurograd::Optim::Updates do
         tensors = arrays.map { |a| Maurograd::Tensor.new(a, backend: backend) }
         eager = Array(update.call(Maurograd::Eager.emitter(backend), *tensors)).compact
         expect(eager.size).to be == traced.size
-        eager.zip(traced).each { |t, o| expect(rel_err(bk.to_numo(t.data), bk.to_numo(o))).to be <= 1e-6 }
-        expect(tensors.map(&:to_numo)).to be == before
+        eager.zip(traced).each { |t, o| expect(rel_err(t.data, o)).to be <= 1e-6 }
+        expect(tensors.map(&:to_host)).to be == before
       end
     end
   end
 
   it "has Adam's update, with the bias corrections of step t" do
-    p, g, m, v = [[0.5, -1.0], [0.2, 0.3], [0.01, -0.02], [0.001, 0.004]].map { |a| Numo::DFloat.cast(a) }
+    p, g, m, v = [[0.5, -1.0], [0.2, 0.3], [0.01, -0.02], [0.001, 0.004]].map { |a| Maurograd::CPU.array(a, :f64) }
     lr, beta1, beta2, eps, t = 0.01, 0.9, 0.999, 1e-8, 3
     scalars = u.adam_scalars(lr: lr, beta1: beta1, beta2: beta2, eps: eps, t: t)
     e = Maurograd::Eager.emitter(Maurograd.backend)
-    out = u.adam(e, *[p, g, m, v].map { |a| Maurograd::Tensor.new(a) }, **scalars, beta1: beta1, beta2: beta2).map { |t| numo(t.data) }
+    out = u.adam(e, *[p, g, m, v].map { |a| Maurograd::Tensor.new(a) }, **scalars, beta1: beta1, beta2: beta2).map(&:to_host)
 
     m2 = (m * beta1) + (g * (1 - beta1))
     v2 = (v * beta2) + (g * g * (1 - beta2))
-    p2 = p - (m2 / (1 - (beta1**t)) * lr / (Numo::NMath.sqrt(v2 / (1 - (beta2**t))) + eps))
-    [p2, m2, v2].zip(out).each { |want, got| expect((got - want).abs.max).to be < 1e-12 }
+    p2 = p - (m2 / (1 - (beta1**t)) * lr / (Maurograd::CPU.sqrt(v2 / (1 - (beta2**t))) + eps))
+    [p2, m2, v2].zip(out).each { |want, got| expect(host_values(got - want).map(&:abs).max).to be < 1e-12 }
   end
 
   it "keeps a float64 parameter float64 in SGD and Adam" do
     [Maurograd::Optim::SGD.new([], momentum: 0.9), Maurograd::Optim::Adam.new([])].each do |opt|
-      w = Maurograd::Tensor.new(Numo::DFloat[1.0, 2.0], requires_grad: true)
+      w = Maurograd::Tensor.new(Maurograd::CPU.array([1.0, 2.0], :f64), requires_grad: true)
       opt.params << w
       2.times do
-        w.grad = Numo::DFloat[0.5, -0.5]
+        w.grad = Maurograd::CPU.array([0.5, -0.5], :f64)
         opt.step
       end
       expect(w.dtype).to be == :f64
@@ -80,19 +80,19 @@ describe Maurograd::Optim::Updates do
 
   it "updates float32 and float64 parameters in one step, each with scalars of its dtype" do
     [Maurograd::Optim::SGD.new([], momentum: 0.9, weight_decay: 0.1), Maurograd::Optim::Adam.new([], weight_decay: 0.1)].each do |opt|
-      ws = [Numo::SFloat, Numo::DFloat, Numo::SFloat].map { |k| Maurograd::Tensor.new(k[1.0, 2.0], requires_grad: true) }
+      ws = %i[f32 f64 f32].map { |dt| Maurograd::Tensor.new(Maurograd::CPU.array([1.0, 2.0], dt), requires_grad: true) }
       opt.params.concat(ws)
       ws.each { |w| w.grad = Maurograd::CPU.cast(cpu([0.5, -0.5]), w.dtype) }
       opt.step
       expect(ws.map(&:dtype)).to be == [:f32, :f64, :f32]
-      expect((numo(ws[0].data) - numo(ws[1].data)).abs.max).to be < 1e-6
+      expect(rel_err(ws[0], ws[1])).to be < 1e-6
     end
   end
 
   it "rejects a gradient of another dtype than its parameter's" do
     [Maurograd::Optim::SGD, Maurograd::Optim::Adam].each do |klass|
-      w = Maurograd::Tensor.new(Numo::SFloat[1.0], requires_grad: true)
-      w.grad = Numo::DFloat[1.0]
+      w = Maurograd::Tensor.new([1.0], requires_grad: true)
+      w.grad = Maurograd::CPU.array([1.0], :f64)
       expect { klass.new([w]).step }.to raise_exception(ArgumentError, message: be(:include?, "operand dtypes differ"))
     end
   end

@@ -11,7 +11,7 @@ describe "Maurograd.grad" do
 
   ir = Maurograd::IR
 
-  def tensor(values, grad: true, backend: :cpu) = Maurograd::Tensor.new(Numo::DFloat.cast(values), requires_grad: grad, backend: backend)
+  def tensor(values, grad: true, backend: :cpu) = Maurograd::Tensor.new(Maurograd::CPU.array(values, :f64), requires_grad: grad, backend: backend)
 
   with "second derivatives of every gradient rule against IR.vjp of IR.vjp" do
     IRGradCheck.cases.each_with_index do |(name, inputs, attrs, dtype), i|
@@ -35,7 +35,7 @@ describe "Maurograd.grad" do
           end
 
           float = ->(t) { t.type.float? }
-          xs = arrays.map { |a| Maurograd::Tensor.new(a, requires_grad: numo_dtype(a) != :i32, backend: backend) }
+          xs = arrays.map { |a| Maurograd::Tensor.new(a, requires_grad: a.dtype != :i32, backend: backend) }
           ct_tensors = cts.map { |a| Maurograd::Tensor.new(a, requires_grad: true, backend: backend) }
           second = lambda do
             e = Maurograd::Eager.emitter(backend)
@@ -56,8 +56,8 @@ describe "Maurograd.grad" do
           wrt_indices = xs.each_index.select { |j| float.call(xs[j]) } + (0...cts.size).map { |k| arrays.size + k }
           tolerance = (dt == :f64) ? 1e-10 : 1e-4
           wrt_indices.zip(got).each do |j, g|
-            expected = bk.to_numo(want[j])
-            actual = g ? bk.to_numo(g.data) : expected.class.zeros(*expected.shape)
+            expected = bk.to_host(want[j])
+            actual = g ? g.to_host : Maurograd::CPU.zeros(expected.shape, expected.dtype)
             expect(rel_err(actual, expected)).to be <= tolerance
           end
         end
@@ -70,7 +70,7 @@ describe "Maurograd.grad" do
     # mean((|dD/dx| - 1)^2) over a batch, and the penalty's gradient with
     # respect to the parameters (through the gradient: second order).
     it "differentiates a gradient penalty" do
-      x = Maurograd::Tensor.new(Numo::DFloat.new(4, 3).rand_norm)
+      x = Maurograd::Tensor.new(ir_input([4, 3], :normal, :f64, 1))
       gradcheck([[5, 3], [5], [1, 5]]) do |w1, b1, w2|
         # (gradcheck computes its finite differences under no_grad.)
         dx = Maurograd.enable_grad do
@@ -83,7 +83,7 @@ describe "Maurograd.grad" do
     end
 
     it "gives Hessian-vector products" do
-      v = Numo::DFloat.new(2, 4).rand_norm
+      v = ir_input([2, 4], :normal, :f64, 2)
       gradcheck([[2, 4]]) do |z|
         # H v = d/dz <g(z), v>; checking its gradient checks third
         # derivatives.
@@ -99,7 +99,7 @@ describe "Maurograd.grad" do
     it "gives x^3's derivatives, leaving .grad alone" do
       x = tensor([1.0, 2.0])
       dx = Maurograd.grad((x * x * x).sum, x, create_graph: true)
-      expect(numo(dx.data).to_a).to be == [3.0, 12.0]
+      expect(dx.to_host.to_a).to be == [3.0, 12.0]
       expect(dx.requires_grad).to be == true
       expect(Maurograd.grad(dx.sum, x).data.to_a).to be == [6.0, 12.0]
       expect(x.grad).to be_nil
@@ -113,7 +113,7 @@ describe "Maurograd.grad" do
       expect(dx.creator).to be_nil
       expect(Maurograd.grad(y, x).data.to_a).to be == [2.0, 4.0]
       y.backward
-      expect(numo(x.grad).to_a).to be == [2.0, 4.0]
+      expect(x.backend.to_host(x.grad).to_a).to be == [2.0, 4.0]
     end
 
     it "takes Arrays of outputs and inputs, and grad_outputs" do
@@ -121,9 +121,9 @@ describe "Maurograd.grad" do
       w = tensor([3.0])
       y1 = x * w
       y2 = (x * x).sum
-      dx, dw = Maurograd.grad([y1, y2], [x, w], grad_outputs: [Numo::DFloat[1.0, -1.0], nil])
-      expect(numo(dx.data).to_a).to be == [3.0 + 2.0, -3.0 + 4.0]
-      expect(numo(dw.data).to_a).to be == [1.0 - 2.0]
+      dx, dw = Maurograd.grad([y1, y2], [x, w], grad_outputs: [Maurograd::CPU.array([1.0, -1.0], :f64), nil])
+      expect(dx.to_host.to_a).to be == [3.0 + 2.0, -3.0 + 4.0]
+      expect(dw.to_host.to_a).to be == [1.0 - 2.0]
     end
 
     it "differentiates through a Tensor given as grad_output" do
@@ -131,7 +131,7 @@ describe "Maurograd.grad" do
       v = tensor([0.5, 2.0])
       g = Maurograd.grad(x * x, x, grad_outputs: v, create_graph: true)   # 2 x v
       dv = Maurograd.grad(g.sum, v)
-      expect(numo(dv.data).to_a).to be == [2.0, 4.0]
+      expect(dv.to_host.to_a).to be == [2.0, 4.0]
     end
 
     it "differentiates with respect to intermediate tensors, and an output itself" do
@@ -139,7 +139,7 @@ describe "Maurograd.grad" do
       h = x * 3.0
       y = (h * h).sum
       dh, dy = Maurograd.grad(y, [h, y])
-      expect(numo(dh.data).to_a).to be == [6.0, 12.0]
+      expect(dh.to_host.to_a).to be == [6.0, 12.0]
       expect(dy.item).to be == 1.0
     end
 
@@ -147,7 +147,7 @@ describe "Maurograd.grad" do
       x = tensor([1.0, 2.0, 3.0, 4.0])
       a, b = x.chunk(2)
       dx = Maurograd.grad((a * b).sum + b.sum, x)
-      expect(numo(dx.data).to_a).to be == [3.0, 4.0, 2.0, 3.0]
+      expect(dx.to_host.to_a).to be == [3.0, 4.0, 2.0, 3.0]
     end
 
     it "records under create_graph even inside no_grad, and restores it" do
@@ -178,23 +178,23 @@ describe "Maurograd.grad" do
       expect { Maurograd.grad(c.sum, x) }.to raise_exception(ArgumentError, message: be == "output 0 does not require grad")
       expect { Maurograd.grad(y, x) }.to raise_exception(RuntimeError, message: be(:include?, "only for scalar"))
       expect { Maurograd.grad([y], x, grad_outputs: [nil, nil]) }.to raise_exception(ArgumentError, message: be == "2 grad_outputs for 1 outputs")
-      expect { Maurograd.grad(y, x, grad_outputs: Maurograd::Tensor.new(Numo::SFloat[1, 1], backend: :cpu)) }
+      expect { Maurograd.grad(y, x, grad_outputs: Maurograd::Tensor.new([1.0, 1.0], backend: :cpu)) }
         .to raise_exception(ArgumentError, message: be(:start_with?, "the gradient is a f32[2] on cpu, the output a f64[2]"))
       expect { Maurograd.grad(y, [x, 1.0]) }.to raise_exception(ArgumentError, message: be(:start_with?, "inputs must be Tensors"))
     end
 
     it "raises for second derivatives through max pooling" do
-      x = Maurograd::Tensor.new(Numo::SFloat.new(1, 1, 4, 4).rand_norm, requires_grad: true)
+      x = Maurograd::Tensor.new(ir_input([1, 1, 4, 4], :normal, :f32, 3), requires_grad: true)
       dx = Maurograd.grad(x.maxpool2d(2).sum, x, create_graph: true)
       expect { Maurograd.grad((dx * dx).sum, x) }.to raise_exception(NotImplementedError, message: be == "maxpool2d_grad has no gradient rule")
     end
 
     it "runs on MLX" do
       skip_unless_backend(:mlx)
-      x = Maurograd::Tensor.new(Numo::SFloat[1.0, 2.0], requires_grad: true, backend: :mlx)
+      x = Maurograd::Tensor.new([1.0, 2.0], requires_grad: true, backend: :mlx)
       dx = Maurograd.grad((x * x * x).sum, x, create_graph: true)
       expect(dx.backend).to be(:equal?, Maurograd::Backends.fetch(:mlx))
-      expect(Maurograd.grad(dx.sum, x).to_numo.to_a).to be == [6.0, 12.0]
+      expect(Maurograd.grad(dx.sum, x).to_host.to_a).to be == [6.0, 12.0]
     end
   end
 end

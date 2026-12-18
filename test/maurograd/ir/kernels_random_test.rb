@@ -9,15 +9,18 @@ describe "IR random kernels" do
     it "draws normal, uniform and Bernoulli samples on #{config}" do
       skip_unless_backend(backend)
       normal = run_ir(backend, :random_normal, [], shape: [100, 100], dtype: dtype)
-      uniform = run_ir(backend, :random_uniform, [], shape: [100, 100], dtype: dtype)
-      bernoulli = run_ir(backend, :random_bernoulli, [], shape: [100, 100], p: 0.3, dtype: dtype)
+      uniform = host_values(run_ir(backend, :random_uniform, [], shape: [100, 100], dtype: dtype))
+      bernoulli = host_values(run_ir(backend, :random_bernoulli, [], shape: [100, 100], p: 0.3, dtype: dtype))
+      mean = ->(values) { values.sum / values.size }
       expect(normal.shape).to be == [100, 100]
-      expect(normal.mean.abs).to be < 0.05
-      expect((normal.stddev - 1).abs).to be < 0.05
+      normal = host_values(normal)
+      m = mean.call(normal)
+      expect(m.abs).to be < 0.05
+      expect((Math.sqrt(mean.call(normal.map { |v| (v - m)**2 })) - 1).abs).to be < 0.05
       expect([uniform.min >= 0, uniform.max < 1]).to be == [true, true]
-      expect((uniform.mean - 0.5).abs).to be < 0.02
-      expect((bernoulli.eq(0) | bernoulli.eq(1)).all?).to be == true
-      expect((bernoulli.mean - 0.3).abs).to be < 0.02
+      expect((mean.call(uniform) - 0.5).abs).to be < 0.02
+      expect(bernoulli.all? { |v| v == 0 || v == 1 }).to be == true
+      expect((mean.call(bernoulli) - 0.3).abs).to be < 0.02
       expect(run_ir(backend, :random_normal, [], shape: [], dtype: dtype).shape).to be == []
     end
 

@@ -70,31 +70,37 @@ module IRGradCheck
     cases
   end
 
-  # Checks every element of the floating-point inputs (or of those at the
-  # indices in `wrt`). The cotangents weighing the function's results are
-  # random, seeded.
+  # Checks every element of the floating-point inputs (host arrays, or
+  # Numo arrays with Numo loaded; or of those at the indices in `wrt`).
+  # The cotangents weighing the function's results are random, seeded.
   def ir_gradcheck(function, inputs, wrt: nil, seed: 42, backend: :cpu, **tolerances)
     precision = (function.params.any? { |p| p.dtype == :f64 }) ? :f64 : :f32
     eps, atol, rtol = TOLERANCES.fetch(precision).merge(tolerances).values_at(:eps, :atol, :rtol)
+    inputs = inputs.map { |a| to_host_array(a) }
     cotangents = function.returns.each_with_index.map do |value, i|
       ir_input(value.shape, :normal, value.dtype, seed + i)
     end
+    weights = cotangents.map { |ct| host_values(ct) }
     bk = Maurograd::Backends.fetch(backend)
     run = lambda do |f, arrays|
-      Maurograd::IR::Interpreter.run(f, arrays.map { |a| bk.from(a) }, backend: bk).map { |o| bk.to_numo(o) }
+      Maurograd::IR::Interpreter.run(f, arrays.map { |a| bk.from(a) }, backend: bk).map { |o| bk.to_host(o) }
     end
     analytic = run.call(Maurograd::IR.vjp(function), inputs + cotangents)
 
+    # Computed in double precision, so that only the function's own
+    # precision limits the estimate.
     loss = lambda do |arrays|
-      outs = run.call(function, arrays)
-      outs.zip(cotangents).sum { |out, ct| (Numo::DFloat.cast(out) * Numo::DFloat.cast(ct)).sum.to_f }
+      run.call(function, arrays).zip(weights).sum do |out, w|
+        host_values(out).zip(w).sum { |o, c| o * c }
+      end
     end
 
     wrt ||= function.params.each_index.select { |i| function.params[i].type.float? }
     failures = []
     wrt.each do |i|
-      grad = Numo::DFloat.cast(analytic[i]).flatten
-      inputs[i].size.times do |k|
+      expect(analytic[i].shape).to be == inputs[i].shape
+      grad = host_values(analytic[i])
+      grad.size.times do |k|
         at = ->(delta) { inputs.dup.tap { |a| a[i] = shifted(inputs[i], k, delta) } }
         numeric = (loss.call(at.call(eps)) - loss.call(at.call(-eps))) / (2 * eps)
         next if (grad[k] - numeric).abs <= atol + (rtol * numeric.abs)
@@ -105,11 +111,11 @@ module IRGradCheck
     expect(failures.first(10)).to be == []
   end
 
-  # x with delta added to its k-th element (in row-major order), as a new
-  # array.
+  # x (a host array) with delta added to its k-th element (in row-major
+  # order), as a new array.
   def shifted(x, k, delta)
-    flat = x.flatten.dup
-    flat[k] = flat[k] + delta
-    x.shape.empty? ? x.class.cast(flat[0]) : flat.reshape(*x.shape)
+    values = host_values(x)
+    values[k] += delta
+    host_array(values, x.shape, x.dtype)
   end
 end

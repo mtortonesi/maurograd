@@ -63,7 +63,7 @@ describe "IR gradient rules against the eager engine" do
         tensors = arrays.map { |a| Maurograd::Tensor.new(a, requires_grad: true, backend: backend) }
         eager.call(*tensors).backward(bk.from(cotangent))
         tensors.zip(grads).each do |t, g|
-          expect(rel_err(bk.to_numo(g), bk.to_numo(t.grad))).to be <= 1e-4
+          expect(rel_err(g, t.grad)).to be <= 1e-4
         end
       end
     end

@@ -26,3 +26,7 @@ $LOAD_PATH.unshift(::File.join(base_directory, "fixtures"))
 
 # numo(x), cpu(x), numo_dtype(a) in every test.
 require "numo_interop"
+
+# host_array(values, shape, dtype), host_values(x), rel_err(got, want) in
+# every test, without Numo.
+require "host_arrays"

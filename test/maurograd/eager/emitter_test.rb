@@ -57,13 +57,12 @@ describe Maurograd::Eager do
 
       it "runs #{name} #{inputs.map(&:first).inspect} as the interpreter does (#{config})" do
         skip_unless_backend(backend)
-        bk = Maurograd::Backends.fetch(backend)
         arrays = inputs.each_with_index.map { |(shape, kind), j| ir_input(shape, kind, dtype, (100 * i) + j) }
         want = run_ir_all(backend, name, arrays, attrs)
         got = Array(Maurograd::Eager.emitter(backend).emit(name, *arrays.map { |a| Maurograd::Tensor.new(a, backend: backend) }, **attrs))
         expect(got.map(&:type)).to be == ir_function(name, arrays, attrs).returns.map(&:type)
         expect(got.map(&:requires_grad)).to be == [false] * got.size
-        got.zip(want).each { |t, w| expect(rel_err(bk.to_numo(t.data), w)).to be <= 1e-6 }
+        got.zip(want).each { |t, w| expect(rel_err(t.data, w)).to be <= 1e-6 }
       end
     end
 

@@ -13,7 +13,7 @@ describe "IR extension ops" do
 
       g, x, gamma = ts
       x, gamma = [x, gamma].map { |t| Maurograd::Tensor.new(t.data, requires_grad: true, backend: t.backend) }
-      beta = Maurograd::Tensor.new(numo(gamma.data) * 0, requires_grad: true, backend: gamma.backend)
+      beta = Maurograd::Tensor.new(gamma.to_host * 0, requires_grad: true, backend: gamma.backend)
       f.call(x, gamma, beta).backward(g.data)
       [x.grad, gamma.grad, beta.grad]
     end
@@ -67,7 +67,6 @@ describe "IR extension ops" do
         arrays = inputs.each_with_index.map { |(shape, kind), j| ir_input(shape, kind, dtype, (100 * i) + j) }
         bk = Maurograd::Backends.fetch(backend)
         want = reference.call(bk, *arrays.map { |a| Maurograd::Tensor.new(a, backend: backend) })
-        want = want.map { |w| w.is_a?(Maurograd::Tensor) ? w.to_numo : bk.to_numo(w) }
         got = run_ir_all(backend, name, arrays, attrs)
         expect(got.size).to be == want.size
         got.zip(want).each { |g, w| expect(rel_err(g, w)).to be <= tol }

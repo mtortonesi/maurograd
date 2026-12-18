@@ -12,16 +12,8 @@ CrossBackend = Sus::Shared("matches the CPU backend") do |backend, tolerance_sca
   define_method(:tolerance_scale) { tolerance_scale }
   define_method(:lenet_batch) { lenet_batch }
 
-  # Largest absolute difference relative to the reference's magnitude,
-  # between host arrays (CPU arrays: the tests need no Numo, so they run
-  # on TruffleRuby too).
-  def rel_err(got, want)
-    expect(got.shape).to be == want.shape
-    g, w = [got, want].map { |a| Maurograd::CPU.cast(a, :f64).to_binary.unpack("E*") }
-    return 0.0 if w.empty?
-
-    g.zip(w).map { |a, b| (a - b).abs }.max / [w.map(&:abs).max, 1e-6].max
-  end
+  # rel_err and host_array are HostArrays' (fixtures/host_arrays.rb): the
+  # tests need no Numo, so they run on TruffleRuby too.
 
   # Runs `block` once per backend on tensors built from the same host
   # arrays. The block gets the input tensors and returns the output tensor;
@@ -54,8 +46,6 @@ CrossBackend = Sus::Shared("matches the CPU backend") do |backend, tolerance_sca
   def randn(*shape) = Maurograd.randn(*shape, backend: :cpu).data
 
   def uniform(*shape) = Maurograd.rand(*shape, backend: :cpu).data
-
-  def host_array(values, shape, dtype = :f32) = Maurograd::CPU.reshape(Maurograd::CPU.array(values, dtype), shape)
 
   it "refuses to mix CPU tensors with its own in one op" do
     a = Maurograd::Tensor.new([1.0], backend: :cpu)
