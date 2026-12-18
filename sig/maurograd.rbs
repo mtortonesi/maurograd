@@ -73,6 +73,87 @@ module Maurograd
     def self.limit_blas_threads!: () -> void
   end
 
+  # The CPU backend's own arrays and kernels (the maurograd_cpu
+  # extension): no Numo.
+  module CPU
+    type dtype = :f32 | :f64 | :i32
+    type operand = Array | Numeric
+    type axes = ::Array[Integer]
+
+    NUMO_CLASS_NAMES: Hash[dtype, String]
+
+    # An N-dimensional array of :f32, :f64 or :i32 values, never changed
+    # in place.
+    class Array
+      include Backends::_NativeArray
+
+      def ndim: () -> Integer
+      def dtype: () -> dtype
+      def contiguous?: () -> bool
+      def strides: () -> axes
+      def to_a: () -> untyped
+      def to_binary: () -> String
+      def []: (*Integer index) -> (Float | Integer)
+      def item: () -> (Float | Integer)
+      def ==: (untyped other) -> bool
+      def coerce: (Numeric other) -> [Array, Array]
+      def inspect: () -> String
+      def to_s: () -> String
+      def to_numo: () -> Numo::NArray
+    end
+
+    def self.numo_class: (dtype dtype) -> singleton(Numo::NArray)
+    def self.from_numo: (Numo::NArray x) -> Array
+
+    # Construction
+    def self.array: (Numeric | ::Array[untyped] obj, dtype dtype) -> Array
+    def self.zeros: (axes shape, dtype dtype) -> Array
+    def self.full: (axes shape, Numeric value, dtype dtype) -> Array
+    def self.from_binary: (String bytes, dtype dtype, axes shape) -> Array
+    def self.contiguous: (Array x) -> Array
+
+    # Elementwise
+    def self.neg: (Array x) -> Array
+    def self.abs: (Array x) -> Array
+    def self.exp: (Array x) -> Array
+    def self.log: (Array x) -> Array
+    def self.log1p: (Array x) -> Array
+    def self.sqrt: (Array x) -> Array
+    def self.tanh: (Array x) -> Array
+    def self.logistic: (Array x) -> Array
+    def self.pow: (Array x, Numeric exponent) -> Array
+    def self.add: (operand a, operand b) -> Array
+    def self.sub: (operand a, operand b) -> Array
+    def self.mul: (operand a, operand b) -> Array
+    def self.div: (operand a, operand b) -> Array
+    def self.maximum: (operand a, operand b) -> Array
+    def self.minimum: (operand a, operand b) -> Array
+    def self.greater: (operand a, operand b) -> Array
+    def self.greater_equal: (operand a, operand b) -> Array
+    def self.cast: (Array x, dtype dtype) -> Array
+    def self.all_finite?: (Array x) -> bool
+
+    # Reductions: axes nil for all of them
+    def self.reduce_sum: (Array x, axes? axes, boolish keepdims) -> Array
+    def self.reduce_max: (Array x, axes? axes, boolish keepdims) -> Array
+
+    # Shape
+    def self.reshape: (Array x, axes shape) -> Array
+    def self.transpose: (Array x, axes perm) -> Array
+    def self.broadcast_to: (Array x, axes shape) -> Array
+    def self.slice: (Array x, Integer axis, Integer start, Integer stop) -> Array
+    def self.pad: (Array x, Integer axis, Integer before, Integer after) -> Array
+    def self.concat: (::Array[Array] xs, Integer axis) -> Array
+    def self.take: (Array x, Array | ::Array[Integer] indices) -> Array
+    def self.one_hot: (Array indices, Integer num_classes, dtype dtype) -> Array
+
+    # Linear algebra
+    def self.matmul: (Array a, Array b, boolish transpose_a, boolish transpose_b) -> Array
+    def self.solve: (Array a, Array b) -> Array
+    def self.inv: (Array a) -> Array
+    def self.logdet: (Array a) -> Array
+  end
+
   module Backends
     # What every backend's arrays support directly, so that op and
     # optimizer formulas read like the math: arithmetic between two arrays

@@ -59,6 +59,12 @@ ext/maurograd_ext/maurograd_ext.bundle
 ext/maurograd_ext/maurograd_ext.bundle.dSYM/
 ext/maurograd_ext/maurograd_ext.o
 ext/maurograd_ext/mkmf.log
+ext/maurograd_cpu/Makefile
+ext/maurograd_cpu/maurograd_cpu.bundle
+ext/maurograd_cpu/maurograd_cpu.bundle.dSYM/
+ext/maurograd_cpu/maurograd_cpu.so
+ext/maurograd_cpu/*.o
+ext/maurograd_cpu/mkmf.log
 
 # Downloaded datasets (e.g. MNIST cache used by the examples).
 /data/

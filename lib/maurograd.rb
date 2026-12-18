@@ -34,6 +34,8 @@ module Maurograd
   # Compute backends (where tensor data lives): the CPU one is always
   # loaded; optional ones (MLX) load on first use.
   require_relative "maurograd/backends"
+  # The CPU backend's own arrays and kernels (no Numo); not used yet.
+  require_relative "maurograd/cpu_array"
   require_relative "maurograd/backends/cpu"
   require_relative "maurograd/backends/cpu_kernels"
 
