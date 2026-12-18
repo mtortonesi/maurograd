@@ -2,13 +2,13 @@ require "ir_kernel_check"
 
 # The eager emitter against the IR interpreter: every op, run on Tensors as
 # it is emitted, gives what the interpreter gives for a one-op function, on
-# CPU (f32, f64) and MLX (f32): kernels, and decompositions where a backend
-# has no kernel (MLX's extension ops, the CPU's f32-only C kernels on f64).
+# CPU and Ruby (f32, f64) and MLX (f32): kernels, and decompositions where a
+# backend has no kernel (the Ruby backend's normalizations, for one).
 describe Maurograd::Eager do
   include IRKernelCheck
 
   ir = Maurograd::IR
-  configs = {"cpu f32" => [:cpu, :f32], "cpu f64" => [:cpu, :f64], "mlx f32" => [:mlx, :f32]}
+  configs = {"cpu f32" => [:cpu, :f32], "cpu f64" => [:cpu, :f64], "ruby f32" => [:ruby, :f32], "ruby f64" => [:ruby, :f64], "mlx f32" => [:mlx, :f32]}
   normal = ->(*shapes) { shapes.map { |s| [s, :normal] } }
 
   # [op, [[shape, kind], ...], attrs, f32_only]

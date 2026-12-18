@@ -28,10 +28,11 @@ module NumoInterop
     Maurograd::IR::Interpreter.run(function, arrays.map { |a| cpu(a) }, backend: :cpu).map { |a| numo(a) }
   end
 
-  # Casts a CPU tensor's values, or a layer's parameters and buffers, to
-  # float64 (for finite-difference checks, which float32 rounding spoils).
+  # Casts a tensor's values, or a layer's parameters and buffers, to
+  # float64 (for finite-difference checks, which float32 rounding spoils),
+  # on the backend they are on.
   def float64!(obj)
-    to64 = ->(a) { Maurograd::CPU.cast(a, :f64) }
+    to64 = ->(a) { Maurograd::Backends.loaded.find { |b| b.native?(a) }.ir_kernels.cast(a, :f64) }
     if obj.is_a?(Maurograd::Tensor)
       obj.data = to64.call(obj.data)
     else

@@ -3,7 +3,7 @@ require "ir_kernel_check"
 # Every gradient rule with an eager counterpart, against today's
 # Tensor#backward on the same backend: the IR's gradients (IR.vjp through
 # the interpreter) for a random cotangent, against the eager engine's for
-# the same upstream gradient. CPU and MLX, f32.
+# the same upstream gradient. CPU, Ruby and MLX, f32.
 describe "IR gradient rules against the eager engine" do
   include IRKernelCheck
 
@@ -50,7 +50,7 @@ describe "IR gradient rules against the eager engine" do
       ->(x, gamma, beta) { Maurograd::Eager.emitter(x.backend).group_norm(x, gamma, beta, groups: 2, eps: 1e-3) }]
   ]
 
-  %i[cpu mlx].each do |backend|
+  %i[cpu ruby mlx].each do |backend|
     cases.each_with_index do |(name, inputs, attrs, eager), i|
       it "#{name} #{inputs.map(&:first).inspect} #{attrs.inspect unless attrs.empty?} on #{backend}".squeeze(" ") do
         skip_unless_backend(backend)

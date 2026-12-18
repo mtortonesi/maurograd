@@ -119,11 +119,21 @@ module Maurograd
       # @return [Array]
       def bernoulli(shape, p, dtype = :f32) = draw(:bernoulli, shape, dtype, p)
 
-      private
-
-      def draw(kind, shape, dtype, p = nil)
-        values, @counter = CPU.random(kind, shape, dtype, @key, @counter, p)
-        @counter &= MASK
+      # Draws values from the next blocks of the stream, and advances the
+      # counter past them. The sampler turns blocks into values: CPU.random
+      # gives CPU arrays; the Ruby backend's sampler computes the same
+      # values in Ruby (Backends::Ruby::Philox.random).
+      #
+      # @param kind [Symbol] :uniform, :normal or :bernoulli
+      # @param shape [Array<Integer>]
+      # @param dtype [Symbol] :f32 or :f64
+      # @param p [Numeric, nil] the probability of a 1, for :bernoulli
+      # @param sampler [#random] random(kind, shape, dtype, key, counter, p)
+      #   giving [values, next counter]
+      # @return [Object] the sampler's values
+      def draw(kind, shape, dtype, p = nil, sampler: CPU)
+        values, counter = sampler.random(kind, shape, dtype, @key, @counter, p)
+        @counter = counter & MASK
         values
       end
     end

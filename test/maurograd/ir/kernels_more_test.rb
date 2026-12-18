@@ -2,12 +2,12 @@ require "ir_kernel_check"
 
 # Differential tests for the shape, linear algebra, convolution, pooling and
 # creation ops: each op through the interpreter, against today's eager
-# engine on the same backend. CPU in f32 and f64, MLX in f32. Random ops are in
+# engine on the same backend. CPU and Ruby in f32 and f64, MLX in f32. Random ops are in
 # kernels_random_test.rb.
 describe "IR kernels for shape, linear algebra, convolution and creation ops" do
   include IRKernelCheck
 
-  configs = {"cpu f32" => [:cpu, :f32, 1e-5], "cpu f64" => [:cpu, :f64, 1e-12], "mlx f32" => [:mlx, :f32, 1e-4]}
+  configs = {"cpu f32" => [:cpu, :f32, 1e-5], "cpu f64" => [:cpu, :f64, 1e-12], "ruby f32" => [:ruby, :f32, 1e-5], "ruby f64" => [:ruby, :f64, 1e-12], "mlx f32" => [:mlx, :f32, 1e-4]}
 
   tensor = ->(f) { ->(_bk, *ts) { f.call(*ts) } }
   native = ->(f) { ->(bk, *ts) { f.call(bk, *ts.map(&:data)) } }
@@ -113,7 +113,7 @@ describe "IR kernels for shape, linear algebra, convolution and creation ops" do
 
   it "keeps i32 through shape ops" do
     a = Numo::Int32[[1, 2, 3], [4, 5, 6]]
-    %i[cpu mlx].each do |backend|
+    %i[cpu ruby mlx].each do |backend|
       next if backend == :mlx && !IRKernelCheck.mlx?
 
       expect(run_ir(backend, :transpose, [a], perm: [1, 0])).to be == a.transpose

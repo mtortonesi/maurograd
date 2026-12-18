@@ -5,7 +5,7 @@ require "ir_kernel_check"
 describe "IR random kernels" do
   include IRKernelCheck
 
-  {"cpu f32" => [:cpu, :f32], "cpu f64" => [:cpu, :f64], "mlx f32" => [:mlx, :f32]}.each do |config, (backend, dtype)|
+  {"cpu f32" => [:cpu, :f32], "cpu f64" => [:cpu, :f64], "ruby f32" => [:ruby, :f32], "ruby f64" => [:ruby, :f64], "mlx f32" => [:mlx, :f32]}.each do |config, (backend, dtype)|
     it "draws normal, uniform and Bernoulli samples on #{config}" do
       skip_unless_backend(backend)
       normal = run_ir(backend, :random_normal, [], shape: [100, 100], dtype: dtype)

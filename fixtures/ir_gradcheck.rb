@@ -1,22 +1,19 @@
 require "ir_kernel_check"
 
 # Finite-difference gradient checks through the IR: the gradients that
-# IR.vjp's function computes (on the CPU, through the interpreter) against
-# central differences of the function itself. The same idea as
+# IR.vjp's function computes (through the interpreter, on the CPU backend
+# or another) against central differences of the function itself. The same idea as
 # fixtures/gradcheck.rb, for IR functions instead of Tensor code.
 module IRGradCheck
   include IRKernelCheck
 
   # Default step and tolerances, by the precision of the parameters: f64
-  # checks are tight; f32 ones (for the C kernels, which are f32 only)
-  # loose, as in fixtures/gradcheck.rb.
+  # checks are tight; f32 ones loose, as in fixtures/gradcheck.rb.
   TOLERANCES = {f64: {eps: 1e-6, atol: 1e-6, rtol: 1e-5}, f32: {eps: 1e-2, atol: 2e-2, rtol: 2e-2}}.freeze
 
   # The gradient rules' test cases, one or more per differentiable op:
   # [op, [[shape, input kind (see IRKernelCheck#ir_input)], ...], attrs,
-  # dtype (nil: f64)]. f64 where the CPU kernels allow it (f64
-  # normalizations run their decompositions); f32 for convolution and
-  # pooling, whose C kernels are f32 only.
+  # dtype (nil: f64)].
   def self.cases
     normal = ->(*shapes) { shapes.map { |s| [s, :normal] } }
     binary_shapes = [[[2, 3], [2, 3]], [[2, 3], [3]], [[2, 1, 4], [3, 1]], [[], [4]]]
@@ -61,12 +58,12 @@ module IRGradCheck
       [:batchnorm2d_grad, normal.call([2, 3, 2, 2], [2, 3, 2, 2], [3]), {}],
       [:group_norm_grad, normal.call([2, 4, 3], [2, 4, 3], [4]), {groups: 2}],
       [:cast, normal.call([2, 3]), {dtype: :f64}, :f32],
-      [:conv2d, normal.call([2, 2, 5, 5], [3, 2, 3, 3]), {}, :f32],
-      [:conv2d, normal.call([1, 2, 7, 8], [3, 2, 3, 3]), {stride: 2, padding: 1}, :f32],
-      [:conv_transpose2d, normal.call([1, 3, 3, 4], [3, 2, 3, 3]), {stride: 2, padding: 1, output_padding: [1, 0]}, :f32],
-      [:conv2d_weight_grad, normal.call([1, 2, 5, 5], [1, 3, 3, 3]), {kernel: [3, 3]}, :f32],
-      [:maxpool2d, normal.call([1, 2, 4, 4]), {kernel: [2, 2], stride: 2}, :f32],
-      [:maxpool2d, normal.call([1, 2, 5, 5]), {kernel: [3, 3], stride: 2, padding: 1}, :f32],
+      [:conv2d, normal.call([2, 2, 5, 5], [3, 2, 3, 3]), {}],
+      [:conv2d, normal.call([1, 2, 7, 8], [3, 2, 3, 3]), {stride: 2, padding: 1}],
+      [:conv_transpose2d, normal.call([1, 3, 3, 4], [3, 2, 3, 3]), {stride: 2, padding: 1, output_padding: [1, 0]}],
+      [:conv2d_weight_grad, normal.call([1, 2, 5, 5], [1, 3, 3, 3]), {kernel: [3, 3]}],
+      [:maxpool2d, normal.call([1, 2, 4, 4]), {kernel: [2, 2], stride: 2}],
+      [:maxpool2d, normal.call([1, 2, 5, 5]), {kernel: [3, 3], stride: 2, padding: 1}],
       [:tanh_grad, normal.call([3, 4], [3, 4]), {}],
       [:logistic_grad, normal.call([3, 4], [3, 4]), {}]
     ])
@@ -76,14 +73,15 @@ module IRGradCheck
   # Checks every element of the floating-point inputs (or of those at the
   # indices in `wrt`). The cotangents weighing the function's results are
   # random, seeded.
-  def ir_gradcheck(function, inputs, wrt: nil, seed: 42, **tolerances)
+  def ir_gradcheck(function, inputs, wrt: nil, seed: 42, backend: :cpu, **tolerances)
     precision = (function.params.any? { |p| p.dtype == :f64 }) ? :f64 : :f32
     eps, atol, rtol = TOLERANCES.fetch(precision).merge(tolerances).values_at(:eps, :atol, :rtol)
     cotangents = function.returns.each_with_index.map do |value, i|
       ir_input(value.shape, :normal, value.dtype, seed + i)
     end
+    bk = Maurograd::Backends.fetch(backend)
     run = lambda do |f, arrays|
-      Maurograd::IR::Interpreter.run(f, arrays.map { |a| Maurograd::CPU.from_numo(a) }, backend: :cpu).map(&:to_numo)
+      Maurograd::IR::Interpreter.run(f, arrays.map { |a| bk.from(a) }, backend: bk).map { |o| bk.to_numo(o) }
     end
     analytic = run.call(Maurograd::IR.vjp(function), inputs + cotangents)
 

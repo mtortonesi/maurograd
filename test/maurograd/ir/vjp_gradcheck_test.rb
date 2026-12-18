@@ -1,18 +1,20 @@
 require "ir_gradcheck"
 
 # Every gradient rule, checked against finite differences of its op: the
-# rules run through IR.vjp and the interpreter, on the CPU (the cases are
-# IRGradCheck.cases).
+# rules run through IR.vjp and the interpreter, on the CPU and Ruby
+# backends (the cases are IRGradCheck.cases).
 describe "IR gradient rules against finite differences" do
   include IRGradCheck
 
   cases = IRGradCheck.cases
 
-  cases.each_with_index do |(name, inputs, attrs, dtype), i|
-    dtype ||= :f64
-    it "#{name} #{inputs.map(&:first).inspect} #{attrs.inspect unless attrs.empty?} (#{dtype})".squeeze(" ") do
-      arrays = inputs.each_with_index.map { |(shape, kind), j| ir_input(shape, kind, dtype, (100 * i) + j) }
-      ir_gradcheck(ir_function(name, arrays, attrs), arrays)
+  %i[cpu ruby].each do |backend|
+    cases.each_with_index do |(name, inputs, attrs, dtype), i|
+      dtype ||= :f64
+      it "#{name} #{inputs.map(&:first).inspect} #{attrs.inspect unless attrs.empty?} (#{dtype}, #{backend})".squeeze(" ") do
+        arrays = inputs.each_with_index.map { |(shape, kind), j| ir_input(shape, kind, dtype, (100 * i) + j) }
+        ir_gradcheck(ir_function(name, arrays, attrs), arrays, backend: backend)
+      end
     end
   end
 

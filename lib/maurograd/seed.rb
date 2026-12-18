@@ -10,7 +10,8 @@ module Maurograd
   #   the CPU backend's generator (Maurograd::CPU.generator).
   # - Random tensors and dropout masks (Maurograd.randn, Layers::Dropout,
   #   IR::Compositions.dropout), drawn from each loaded backend's
-  #   generator (MLX's own on the MLX backend).
+  #   generator (the CPU backend's on the CPU and Ruby backends, MLX's own
+  #   on the MLX backend).
   # - Ruby's own Kernel#rand, in case other code relies on it.
   #
   # Does NOT affect Datasets::Batching.batches, which already has its own

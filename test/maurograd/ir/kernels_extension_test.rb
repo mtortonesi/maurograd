@@ -2,8 +2,7 @@ require "ir_kernel_check"
 
 # The extension ops: native kernels (CPU f32) against their decompositions,
 # and every backend's result (native or decomposed) against the eager
-# engine (Tensors and layers). CPU f64 runs the decompositions, since the
-# C kernels are f32 only.
+# engine (Tensors and layers).
 describe "IR extension ops" do
   include IRKernelCheck
 
@@ -61,9 +60,7 @@ describe "IR extension ops" do
     end
   end
 
-  # The eager engine's C kernels run in f32 even on f64 inputs: hence the
-  # f32 tolerance for f64 on the CPU.
-  {"cpu f32" => [:cpu, :f32, 1e-5], "cpu f64" => [:cpu, :f64, 1e-5], "mlx f32" => [:mlx, :f32, 1e-5]}.each do |config, (backend, dtype, tol)|
+  {"cpu f32" => [:cpu, :f32, 1e-5], "cpu f64" => [:cpu, :f64, 1e-5], "ruby f32" => [:ruby, :f32, 1e-5], "ruby f64" => [:ruby, :f64, 1e-5], "mlx f32" => [:mlx, :f32, 1e-5]}.each do |config, (backend, dtype, tol)|
     cases.each_with_index do |(name, inputs, attrs, reference), i|
       it "#{name} #{attrs.inspect unless attrs.empty?} on #{config} equals the eager engine".squeeze(" ") do
         skip_unless_backend(backend)

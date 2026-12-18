@@ -32,7 +32,9 @@ module Maurograd
   #   t = Maurograd::Tensor.new(data, backend: :cpu)
   #
   # In the documentation, "native array" is the type of a backend's arrays:
-  # Maurograd::CPU::Array on CPU, Maurograd::MLX::Array on MLX. Host
+  # Maurograd::CPU::Array on CPU, Backends::Ruby::Array on the Ruby
+  # backend (plain Ruby, the semantic reference), Maurograd::MLX::Array on
+  # MLX. Host
   # arrays, which every backend converts from and to (#from, #to_host),
   # are Maurograd::CPU::Array.
   module Backends
@@ -107,6 +109,12 @@ module Maurograd
 
     raise LoadError, "the MLX backend is in the maurograd-mlx gem, which is not installed " \
       "(it needs mlx-c: `brew install mlx-c`, then `gem install maurograd-mlx`)"
+  end
+
+  # The Ruby backend (plain Ruby, no native code of its own) is loaded the
+  # first time it is asked for.
+  Backends.register_loader(:ruby) do
+    require_relative "backends/ruby"
   end
 
   class << self

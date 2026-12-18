@@ -2,7 +2,8 @@ require "ir_gradcheck"
 
 # The Ruby compositions (IR::Compositions), traced and interpreted, against
 # the eager Tensor methods, layers and losses: the same results, and the same
-# gradients (through IR.vjp) for random cotangents, on CPU and MLX (f32).
+# gradients (through IR.vjp) for random cotangents, on CPU, Ruby and MLX
+# (f32).
 # Then their gradients against finite differences, in f64 on the CPU.
 describe Maurograd::IR::Compositions do
   include IRGradCheck
@@ -65,7 +66,7 @@ describe Maurograd::IR::Compositions do
     ir::Builder.function(:composition, **params) { |b, *values| composition.call(b, *values) }
   end
 
-  %i[cpu mlx].each do |backend|
+  %i[cpu ruby mlx].each do |backend|
     cases.each_with_index do |(label, inputs, composition, eager, wrt), i|
       it "#{label} matches the eager engine on #{backend}" do
         skip_unless_backend(backend)

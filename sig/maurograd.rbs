@@ -119,7 +119,13 @@ module Maurograd
       def uniform: (::Array[Integer] shape, ?dtype dtype) -> Array
       def normal: (::Array[Integer] shape, ?dtype dtype) -> Array
       def bernoulli: (::Array[Integer] shape, Numeric p, ?dtype dtype) -> Array
-      private def draw: (:uniform | :normal | :bernoulli kind, ::Array[Integer] shape, dtype dtype, ?Numeric? p) -> Array
+      def draw: (:uniform | :normal | :bernoulli kind, ::Array[Integer] shape, dtype dtype, ?Numeric? p, ?sampler: _Sampler) -> untyped
+    end
+
+    # What turns a generator's blocks into values: Maurograd::CPU itself
+    # (CPU arrays), or Backends::Ruby::Philox (Ruby arrays).
+    interface _Sampler
+      def random: (:uniform | :normal | :bernoulli kind, ::Array[Integer] shape, dtype dtype, Integer key, Integer counter, Numeric? p) -> [untyped, Integer]
     end
 
     def self.generator: () -> Generator
@@ -356,6 +362,147 @@ module Maurograd
 
       def self.ir_kernels: () -> singleton(Kernels)
       def self.ir_dtype: (::Maurograd::CPU::Array x) -> ::Maurograd::CPU::dtype
+    end
+
+    # The Ruby backend: arrays and kernels in plain Ruby, the semantic
+    # reference.
+    module Ruby
+      extend _Backend
+
+      type dtype = ::Maurograd::CPU::dtype
+      type value = Float | Integer
+
+      PACK: Hash[dtype, String]
+
+      # An N-dimensional array: flat row-major values, a shape and a dtype.
+      class Array
+        include _NativeArray
+
+        attr_reader values: ::Array[value]
+        attr_reader dtype: dtype
+
+        def initialize: (::Array[value] values, ::Array[Integer] shape, dtype dtype) -> void
+        def ndim: () -> Integer
+        def contiguous?: () -> bool
+        def coerce: (Numeric other) -> [Array, Array]
+        def to_a: () -> untyped
+        def item: () -> value
+        def []: (*Integer index) -> value
+        def ==: (untyped other) -> bool
+        def eql?: (untyped other) -> bool
+        def hash: () -> Integer
+        def dup: () -> self
+        def clone: (?freeze: bool?) -> self
+        def to_host: () -> ::Maurograd::CPU::Array
+        def to_numo: () -> Numo::NArray
+        def inspect: () -> String
+        def to_s: () -> String
+
+        private def operand: (Array | Numeric other) -> Array
+      end
+
+      def self.generator: () -> ::Maurograd::CPU::Generator
+      def self.float: (Array x) -> Array
+      def self.scalar: (Numeric value, dtype dtype) -> Array
+      def self.input: (::Array[value] values, dtype dtype) -> ::Array[value]
+      def self.output: (::Array[value] values, dtype dtype) -> ::Array[value]
+      def self.nest: (::Array[value] flat, ::Array[Integer] shape) -> ::Array[untyped]
+      def self.axes: (Array x, ::Maurograd::axes axis) -> ::Array[Integer]
+      def self.operand: (Array | Numeric b, Array a) -> Array
+
+      # The IR kernels, in Ruby loops (see CPU::Kernels).
+      module Kernels
+        type array = Array
+        type dtype = ::Maurograd::CPU::dtype
+
+        I32_MIN: Integer
+        I32_MAX: Integer
+        I32_RANGE: Integer
+
+        def self.neg: (array x) -> array
+        def self.abs: (array x) -> array
+        def self.exp: (array x) -> array
+        def self.log: (array x) -> array
+        def self.log1p: (array x) -> array
+        def self.sqrt: (array x) -> array
+        def self.tanh: (array x) -> array
+        def self.logistic: (array x) -> array
+        def self.pow: (array x, Numeric exponent) -> array
+        def self.add: (array a, array b) -> array
+        def self.sub: (array a, array b) -> array
+        def self.mul: (array a, array b) -> array
+        def self.div: (array a, array b) -> array
+        def self.maximum: (array a, array b) -> array
+        def self.minimum: (array a, array b) -> array
+        def self.greater: (array a, array b) -> array
+        def self.greater_equal: (array a, array b) -> array
+        def self.reduce_sum: (array x, ::Array[Integer] axes, bool keepdims) -> array
+        def self.reduce_max: (array x, ::Array[Integer] axes, bool keepdims) -> array
+        def self.reshape: (array x, ::Array[Integer] shape) -> array
+        def self.transpose: (array x, ::Array[Integer] perm) -> array
+        def self.broadcast_to: (array x, ::Array[Integer] shape) -> array
+        def self.slice: (array x, Integer axis, Integer start, Integer stop) -> array
+        def self.pad: (array x, Integer axis, Integer before, Integer after) -> array
+        def self.concat: (::Array[array] xs, Integer axis) -> array
+        def self.matmul: (array a, array b, bool transpose_a, bool transpose_b) -> array
+        def self.solve: (array a, array b) -> array
+        def self.inv: (array a) -> array
+        def self.logdet: (array a) -> array
+        def self.conv2d: (array x, array w, Integer stride, Integer padding) -> array
+        def self.conv_transpose2d: (array x, array w, Integer stride, Integer padding, ::Array[Integer] output_padding) -> array
+        def self.conv2d_weight_grad: (array x, array g, ::Array[Integer] kernel, Integer stride, Integer padding) -> array
+        def self.maxpool2d: (array x, ::Array[Integer] kernel, Integer stride, Integer padding) -> array
+        def self.maxpool2d_grad: (array g, array x, ::Array[Integer] kernel, Integer stride, Integer padding) -> array
+        def self.constant: (Numeric value, dtype dtype) -> array
+        def self.one_hot: (array indices, Integer num_classes, dtype dtype) -> array
+        def self.cast: (array x, dtype dtype) -> array
+        def self.random_normal: (::Array[Integer] shape, dtype dtype) -> array
+        def self.random_uniform: (::Array[Integer] shape, dtype dtype) -> array
+        def self.random_bernoulli: (::Array[Integer] shape, Numeric p, dtype dtype) -> array
+        def self.relu: (array x) -> array
+        def self.relu_grad: (array g, array x) -> array
+        def self.tanh_grad: (array g, array y) -> array
+        def self.logistic_grad: (array g, array y) -> array
+
+        # Helpers
+        def self.unary: (array x) { (untyped) -> untyped } -> array
+        def self.float_unary: (Symbol name, array x) { (Float) -> Float } -> array
+        def self.binary: (Symbol name, array a, array b, ?wrap: bool) { (untyped, untyped) -> untyped } -> array
+        def self.reduce: (array x, ::Array[Integer] axes, bool keepdims) { (::Array[untyped]) -> untyped } -> array
+        def self.gather: (::Array[untyped] src, Integer offset, ::Array[Integer] strides, ::Array[Integer] shape) -> ::Array[untyped]
+        def self.contiguous_strides: (::Array[Integer] shape) -> ::Array[Integer]
+        def self.broadcast_strides: (::Array[Integer] shape, ::Array[Integer] target) -> ::Array[Integer]
+        def self.broadcast_shape: (::Array[Integer] a, ::Array[Integer] b) -> ::Array[Integer]?
+        def self.pool: (array x, ::Array[Integer] kernel, Integer stride, Integer padding) -> [::Array[Float], ::Array[Integer], ::Array[Integer]]
+        def self.window_output: (Integer h, Integer w, Integer kh, Integer kw, Integer stride, Integer padding) -> [Integer, Integer]
+        def self.lu_decompose: (array a) -> [::Array[Float], ::Array[Integer], bool]
+        def self.lu_solve: (::Array[Float] lu, ::Array[Integer] perm, Integer n, ::Array[value] b, Integer cols) -> ::Array[Float]
+        def self.sqrt_value: (Float v) -> Float
+        def self.square!: (Symbol name, array a) -> Integer
+        def self.float!: (Symbol name, array x) -> void
+        def self.same_dtype!: (Symbol name, array a, array b) -> void
+        def self.units: (dtype dtype) -> ([Integer, Integer] | [Float, Float])
+        def self.wrap32: (Integer v) -> Integer
+      end
+
+      # Philox4x32-10 in Ruby, by the rules of Maurograd::CPU.random.
+      module Philox
+        M0: Integer
+        M1: Integer
+        W0: Integer
+        W1: Integer
+        MASK32: Integer
+        MASK64: Integer
+        U24: Float
+        U53: Float
+
+        def self.philox4x32: (::Array[Integer] counter, ::Array[Integer] key) -> ::Array[Integer]
+        def self.random: (:uniform | :normal | :bernoulli kind, ::Array[Integer] shape, dtype dtype, Integer key, Integer counter, ?Numeric? p) -> [Array, Integer]
+        def self.u53: (Integer a, Integer b) -> Float
+      end
+
+      def self.ir_kernels: () -> singleton(Kernels)
+      def self.ir_dtype: (Array x) -> dtype
     end
   end
 

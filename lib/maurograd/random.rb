@@ -10,9 +10,10 @@ module Maurograd
   # would have to be copied to the GPU each time.
   #
   # Maurograd.seed! seeds every loaded backend, so runs are reproducible on
-  # each of them, but the numbers differ between backends (each has its own
-  # generator). Weight initialization doesn't use these: layers draw their
-  # initial weights on the host, so a seed gives the same model everywhere.
+  # each of them. The CPU and Ruby backends draw the same numbers; MLX has
+  # its own generator, so its numbers differ. Weight initialization doesn't
+  # use these: layers draw their initial weights on the host, so a seed
+  # gives the same model everywhere.
   class << self
     # Samples of the standard normal distribution N(0, 1), as a float32
     # tensor of the given shape: randn(2, 3) or randn([2, 3]).

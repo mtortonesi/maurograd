@@ -2,7 +2,7 @@ require "ir_kernel_check"
 
 # The optimizers' update functions: traced into IR functions and
 # interpreted, they give what they give eagerly (with the per-step scalars
-# as the functions' inputs), on CPU and MLX; they leave their inputs alone;
+# as the functions' inputs), on CPU, Ruby and MLX; they leave their inputs alone;
 # and the optimizers built on them keep each parameter's dtype.
 describe Maurograd::Optim::Updates do
   include IRKernelCheck
@@ -30,7 +30,7 @@ describe Maurograd::Optim::Updates do
     ["ema", {a: f32.call([4]), p: f32.call([4])}, ->(b, a, p) { u.ema(b, a, p, decay: 0.95) }]
   ]
 
-  %i[cpu mlx].each do |backend|
+  %i[cpu ruby mlx].each do |backend|
     cases.each_with_index do |(label, params, update), i|
       it "#{label}: traced and interpreted as eagerly (#{backend})" do
         skip_unless_backend(backend)

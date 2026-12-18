@@ -1,13 +1,14 @@
 # Differential tests: every IR op, run by the interpreter through a
 # backend's kernel table, against today's eager engine on the same backend
 # (Tensor methods where there is one, else the backend method the eager
-# ops call). CPU in f32 and f64; MLX in f32, where it can be loaded.
+# ops call). CPU and Ruby in f32 and f64; MLX in f32, where it can be
+# loaded.
 require "ir_kernel_check"
 
 describe "IR kernels against the eager engine" do
   include IRKernelCheck
 
-  configs = {"cpu f32" => [:cpu, :f32, 1e-5], "cpu f64" => [:cpu, :f64, 1e-12], "mlx f32" => [:mlx, :f32, 1e-5]}
+  configs = {"cpu f32" => [:cpu, :f32, 1e-5], "cpu f64" => [:cpu, :f64, 1e-12], "ruby f32" => [:ruby, :f32, 1e-5], "ruby f64" => [:ruby, :f64, 1e-12], "mlx f32" => [:mlx, :f32, 1e-5]}
 
   tensor = ->(f) { ->(_bk, *ts) { f.call(*ts) } }
   native = ->(f) { ->(bk, *ts) { f.call(bk, *ts.map(&:data)) } }
