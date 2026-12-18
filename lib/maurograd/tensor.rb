@@ -1,5 +1,3 @@
-require "numo/narray"
-
 require_relative "backends"
 require_relative "backends/cpu"
 
@@ -10,7 +8,7 @@ module Maurograd
   #
   # A Tensor wraps:
   # - `data`: the actual numeric values, as a native array of its backend
-  #   (a Numo::NArray on the default CPU backend)
+  #   (a Maurograd::CPU::Array on the default CPU backend)
   # - `grad`: the accumulated gradient dL/d(data) (same array type, lazily allocated)
   # - `creator`: the Autograd::Node that recorded the operation which computed
   #   this tensor (nil for a leaf, or outside the graph)
@@ -28,7 +26,7 @@ module Maurograd
     attr_reader :data
 
     # @return [native array, nil] dL/d(data), accumulated by backward; nil until then
-    attr_accessor :grad
+    attr_reader :grad
 
     # @return [Object, nil] the op that computed this tensor; nil for a leaf
     attr_accessor :creator
@@ -41,18 +39,17 @@ module Maurograd
 
     # Create a new Tensor.
     #
-    # @param data [Numeric, Array, Numo::NArray, native array, Tensor] converted
-    #   to a native array of the backend
+    # @param data [Numeric, Array, Maurograd::CPU::Array, native array,
+    #   Tensor, Numo::NArray] converted to a native array of the backend
+    #   (Ruby numbers and Arrays as float32; Numo arrays need Numo loaded)
     # @param requires_grad [Boolean] whether this tensor participates in
     #   autograd (gradients are tracked)
     # @param backend [Symbol, String, Module, nil] a backend name (e.g. :cpu,
     #   :mlx) or object; Maurograd.backend if nil
     # @raise [ArgumentError] for an unknown backend
     #
-    # Notes on dtype:
-    # - We default to Numo::SFloat (float32). This is the common choice in neural networks:
-    #   it is faster and uses less memory than float64, with sufficient precision in practice.
-    #
+    # Ruby data defaults to float32, the common choice in neural networks:
+    # faster than float64 and smaller, with enough precision in practice.
     def initialize(data, requires_grad: false, backend: nil)
       @backend = backend ? Backends.fetch(backend) : Maurograd.backend
 
@@ -99,15 +96,26 @@ module Maurograd
 
     # Replaces the values (e.g. a parameter's, in an optimizer step).
     #
-    # @param value [native array] of this tensor's backend
-    # @return [native array] value
+    # @param value [native array, host data] a native array of this
+    #   tensor's backend, or host data (a Maurograd::CPU::Array, a Numo
+    #   array, nested Arrays, a number), converted to one
+    # @return [native array, host data] value
     def data=(value)
       @type = nil
-      @data = value
+      @data = @backend.from(value)
+    end
+
+    # Replaces the gradient.
+    #
+    # @param value [native array, host data, nil] as for #data=; nil
+    #   clears it
+    # @return [native array, host data, nil] value
+    def grad=(value)
+      @grad = value.nil? ? nil : @backend.from(value)
     end
 
     # The IR dtype of the values: :f32, :f64 or :i32 (nil for arrays the
-    # IR has no dtype for, such as Numo::Int64).
+    # IR has no dtype for).
     #
     # @return [Symbol, nil]
     def dtype = @backend.ir_dtype(@data)
@@ -140,15 +148,15 @@ module Maurograd
     # Converts `x` (host data, a Tensor, or a native array of any backend)
     # into a native array of `backend`, copying only when needed.
     #
-    # @param x [Numeric, Array, Numo::NArray, native array, Tensor]
+    # @param x [Numeric, Array, Maurograd::CPU::Array, native array, Tensor, Numo::NArray]
     # @param backend [Module]
     # @return [native array]
     def self.to_native(x, backend)
       x = x.data if x.is_a?(Tensor)
       return x if backend.native?(x)
 
-      # A native array of another backend: go through host memory.
-      x = x.to_numo if x.respond_to?(:to_numo) && !x.is_a?(Numo::NArray)
+      # Host data, or a native array of another backend, which goes
+      # through host memory (see Maurograd::CPU.host).
       backend.from(x)
     end
 
@@ -160,9 +168,19 @@ module Maurograd
       @backend.backend_name
     end
 
-    # Copy of the data in host memory, as a Numo array.
+    # The values in host memory, as a CPU array (on the CPU backend, the
+    # data itself, which is never changed in place).
+    #
+    # @return [Maurograd::CPU::Array]
+    def to_host
+      @backend.to_host(@data)
+    end
+
+    # A copy of the values as a Numo array. Needs Numo, which Maurograd
+    # doesn't depend on: `require "numo/narray"` first.
     #
     # @return [Numo::NArray]
+    # @raise [LoadError] if Numo isn't loaded
     def to_numo
       @backend.to_numo(@data)
     end
@@ -221,7 +239,7 @@ module Maurograd
     # Gradient recording is off meanwhile: the gradient rules' own ops build
     # no graph.
     #
-    # @param gradient [native array, Numo::NArray, Tensor, nil] the initial
+    # @param gradient [native array, host data, Tensor, nil] the initial
     #   gradient dL/d(self), of this tensor's shape (converted to its
     #   dtype). If nil, this tensor must be a scalar (a loss), and the
     #   gradient is 1.
@@ -239,7 +257,7 @@ module Maurograd
     # Accumulates gradient into this tensor.
     # This is called by the graph's nodes during the backward pass.
     #
-    # @param gradient [native array, Numo::NArray, Tensor] of this tensor's shape
+    # @param gradient [native array, host data, Tensor] of this tensor's shape
     # @return [void]
     def accumulate_grad(gradient)
       return unless @requires_grad
@@ -571,14 +589,14 @@ module Maurograd
 
       @type = nil
       @eager = nil
-      @data = target.from(@backend.to_numo(@data))
-      @grad = target.from(@backend.to_numo(@grad)) if @grad
+      @data = target.from(@backend.to_host(@data))
+      @grad = target.from(@backend.to_host(@grad)) if @grad
       @backend = target
       self
     end
 
     # Swaps two axes (by default the last two: a matrix's transpose). For
-    # NCHW images, transpose(2, 3) swaps H and W. Unlike Numo's transpose,
+    # NCHW images, transpose(2, 3) swaps H and W. Unlike NumPy's transpose,
     # it never reverses all the axes.
     #
     # @param ax0 [Integer]
@@ -589,7 +607,7 @@ module Maurograd
 
     # Permutes the axes arbitrarily, e.g. NCHW -> NHWC: permute(0, 2, 3, 1).
     # Negative axes count from the end. On the CPU backend the result may
-    # be a strided Numo view; the kernels that need contiguous memory copy
+    # be a strided view; the kernels that need contiguous memory copy
     # it themselves.
     #
     # @param axes [Array<Integer>] a permutation of 0...ndim

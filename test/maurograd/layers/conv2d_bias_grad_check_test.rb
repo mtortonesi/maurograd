@@ -7,13 +7,13 @@ describe "Conv2D Bias Gradient Check" do
     epsilon = 1e-4
     tolerance = 1e-5
 
-    conv = Maurograd::Layers::Conv2D.new(1, 1, 2, stride: 1, padding: 0)
+    conv = float64!(Maurograd::Layers::Conv2D.new(1, 1, 2, stride: 1, padding: 0))
 
     # deterministic weights, deterministic bias start
-    conv.weights.data = Numo::SFloat.ones(1, 1, 2, 2)
-    conv.bias.data = Numo::SFloat.zeros(1)
+    conv.weights.data = cpu(Numo::DFloat.ones(1, 1, 2, 2))
+    conv.bias.data = cpu(Numo::DFloat.zeros(1))
 
-    x = Maurograd::Tensor.new(Numo::SFloat.new(1, 1, 3, 3).rand, requires_grad: true)
+    x = Maurograd::Tensor.new(Numo::DFloat.new(1, 1, 3, 3).rand, requires_grad: true)
 
     # --- Analytic gradient ---
     out = conv.forward(x)
@@ -21,23 +21,23 @@ describe "Conv2D Bias Gradient Check" do
     loss.backward
 
     # Bias has shape [1] here, we check element 0
-    grad_analytic = conv.bias.grad[0]
+    grad_analytic = numo(conv.bias.grad)[0]
 
     # --- Numerical gradient ---
-    original = conv.bias.data[0]
+    original = numo(conv.bias.data)[0]
 
     # L(b + eps)
-    conv.bias.data[0] = original + epsilon
+    set_element(conv.bias, [0], original + epsilon)
     out_plus = conv.forward(x)
-    loss_plus = (out_plus**2).sum.data
+    loss_plus = (out_plus**2).sum.item
 
     # L(b - eps)
-    conv.bias.data[0] = original - epsilon
+    set_element(conv.bias, [0], original - epsilon)
     out_minus = conv.forward(x)
-    loss_minus = (out_minus**2).sum.data
+    loss_minus = (out_minus**2).sum.item
 
     # restore
-    conv.bias.data[0] = original
+    set_element(conv.bias, [0], original)
 
     grad_numeric = (loss_plus - loss_minus) / (2 * epsilon)
 

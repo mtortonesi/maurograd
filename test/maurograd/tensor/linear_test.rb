@@ -29,7 +29,7 @@ describe "Tensor#linear" do
     # For row [4,5,6]:
     exp1 = Numo::SFloat[4.5, 6.0, 5.0, 15.0]
 
-    expect(y.data[0, true]).to be == exp0
-    expect(y.data[1, true]).to be == exp1
+    expect(numo(y.data)[0, true]).to be == exp0
+    expect(numo(y.data)[1, true]).to be == exp1
   end
 end

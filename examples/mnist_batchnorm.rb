@@ -38,7 +38,6 @@ lr = 0.3
 Maurograd::Datasets::MNIST.download(root: root)
 x_train, y_train = Maurograd::Datasets::MNIST.load(root: root, split: :train, normalize: true)
 x_test, y_test = Maurograd::Datasets::MNIST.load(root: root, split: :test, normalize: true)
-y_train = Numo::Int32.cast(y_train)
 
 def build_model(batchnorm:)
   layers = [Maurograd::Layers::Conv2D.new(1, 6, 5, padding: 2)]
@@ -62,11 +61,8 @@ def build_model(batchnorm:)
   Maurograd::Layers::Sequential.new(*layers)
 end
 
-# Make sure tensors are contiguous for better performance, as Maurograd
-# expects contiguous data for efficient access patterns. If not contiguous,
-# we create a copy which will be contiguous.
 def to_tensor(data)
-  Maurograd::Tensor.new(data.contiguous? ? data : data.copy, requires_grad: false)
+  Maurograd::Tensor.new(data)
 end
 
 def train_epoch(model, x, y, optimizer, batch_size:, seed:)
@@ -104,9 +100,8 @@ def evaluate(model, x, y, batch_size:)
     yb_t = to_tensor(yb)
 
     logits = model.forward(xb_t)
-    pred = logits.to_numo.max_index(axis: 1) % 10
-
-    correct += pred.eq(yb_t.to_numo).count_true
+    pred = logits.to_host.to_a.map { |row| row.each_with_index.max[1] }
+    correct += pred.zip(yb_t.to_host.to_a).count { |p, t| p == t }
     total += yb_t.shape[0]
   end
 

@@ -175,12 +175,12 @@ module Maurograd
         self
       end
 
-      # The model's state, as a Hash from names to host (Numo) arrays: every
+      # The model's state, as a Hash from names to host (CPU) arrays: every
       # parameter, named as in #named_parameters, and every buffer
-      # ("layers.1.running_mean"). The arrays are copies, so training on
-      # doesn't change them. Save it with Maurograd::SafeTensors.save.
+      # ("layers.1.running_mean"). Training on doesn't change them (arrays
+      # are never changed in place). Save it with Maurograd::SafeTensors.save.
       #
-      # @return [Hash{String => Numo::NArray}]
+      # @return [Hash{String => Maurograd::CPU::Array}]
       def state_dict
         dict = {}
         named_parameters.each { |name, t| dict[name] = Module.host_copy(t.data) }
@@ -196,19 +196,20 @@ module Maurograd
       # Every key and shape is checked before anything is changed: with
       # strict: true (the default), a missing or unexpected key raises
       # ArgumentError, as does a shape mismatch in either mode. With strict:
-      # false, keys present on only one side are skipped.
+      # false, keys present on only one side are skipped. Values take the
+      # dtype of the parameter or buffer they replace.
       #
-      # @param dict [Hash{String, Symbol => Numo::NArray, Array}]
+      # @param dict [Hash{String, Symbol => Maurograd::CPU::Array, Array, Numo::NArray}]
       # @param strict [Boolean] require exactly the model's keys
       # @return [Module] self
       # @raise [ArgumentError] for missing or unexpected keys (with strict), or a shape mismatch
       def load_state_dict(dict, strict: true)
         dict = dict.transform_keys(&:to_s)
         targets = {}
-        named_parameters.each { |name, t| targets[name] = [t.shape, ->(v) { t.data = t.backend.from(v) }] }
+        named_parameters.each { |name, t| targets[name] = [t.shape, t.dtype, ->(v) { t.data = t.backend.from(v) }] }
         each_buffer do |name, value, owner, ivar|
           backend = Backends.loaded.find { |b| b.native?(value) }
-          targets[name] = [value.shape, ->(v) { owner.instance_variable_set(ivar, backend.from(v)) }]
+          targets[name] = [value.shape, backend.ir_dtype(value), ->(v) { owner.instance_variable_set(ivar, backend.from(v)) }]
         end
 
         if strict
@@ -219,10 +220,11 @@ module Maurograd
           end
         end
 
-        updates = targets.filter_map do |name, (shape, assign)|
+        updates = targets.filter_map do |name, (shape, dtype, assign)|
           next unless dict.key?(name)
 
-          value = ::Numo::SFloat.cast(dict[name]).dup
+          value = CPU.host(dict[name])
+          value = CPU.cast(value, dtype) unless value.dtype == dtype
           unless value.shape == shape
             raise ArgumentError, "#{name}: the state dict has shape #{value.shape.inspect}, the model #{shape.inspect}"
           end
@@ -233,16 +235,16 @@ module Maurograd
         self
       end
 
-      # A host (Numo) copy of a native array of any loaded backend.
+      # A host (CPU array) copy of a native array of any loaded backend.
       #
       # @param value [native array]
-      # @return [Numo::NArray]
+      # @return [Maurograd::CPU::Array]
       # @raise [ArgumentError] if value isn't an array of a loaded backend
       def self.host_copy(value)
         backend = Backends.loaded.find { |b| b.native?(value) }
         raise ArgumentError, "not an array of a loaded backend: #{value.class}" unless backend
 
-        backend.to_numo(value).dup
+        backend.to_host(value)
       end
 
       # A short summary: the class, its parameters' shapes, and its

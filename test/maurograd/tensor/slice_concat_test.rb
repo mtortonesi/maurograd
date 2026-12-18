@@ -7,12 +7,12 @@ describe "Tensor#slice" do
 
   it "selects a range along one axis, as Ruby ranges read" do
     x = tensor(2, 6)
-    expect(x.slice(1, 1...3).data).to be == Numo::SFloat[[1, 2], [7, 8]]
+    expect(numo(x.slice(1, 1...3).data)).to be == Numo::SFloat[[1, 2], [7, 8]]
     expect(x.slice(1, 1..3).shape).to be == [2, 3]
-    expect(x.slice(1, 4..).data).to be == Numo::SFloat[[4, 5], [10, 11]]
-    expect(x.slice(1, ..1).data).to be == Numo::SFloat[[0, 1], [6, 7]]
-    expect(x.slice(-1, -2..).data).to be == Numo::SFloat[[4, 5], [10, 11]]
-    expect(x.slice(0, 1..).data).to be == Numo::SFloat[[6, 7, 8, 9, 10, 11]]
+    expect(numo(x.slice(1, 4..).data)).to be == Numo::SFloat[[4, 5], [10, 11]]
+    expect(numo(x.slice(1, ..1).data)).to be == Numo::SFloat[[0, 1], [6, 7]]
+    expect(numo(x.slice(-1, -2..).data)).to be == Numo::SFloat[[4, 5], [10, 11]]
+    expect(numo(x.slice(0, 1..).data)).to be == Numo::SFloat[[6, 7, 8, 9, 10, 11]]
     expect(x.slice(1, 3..100).shape).to be == [2, 3]
   end
 
@@ -23,7 +23,7 @@ describe "Tensor#slice" do
 
     expected = Numo::SFloat.zeros(2, 3, 4)
     expected[true, 1..2, true] = w
-    expect(x.grad).to be == expected
+    expect(numo(x.grad)).to be == expected
   end
 
   it "rejects ranges that select nothing, and bad arguments" do
@@ -50,8 +50,9 @@ describe "Tensor#slice" do
 
     expected = Numo::SFloat.zeros(3, 4)
     expected[true, 0..1] = 2.0
-    expected[true, 2..3] = Numo::NMath.exp(x.data[true, 2..3])
-    expect((x.grad - expected).abs.max).to be < 1e-6
+    expected[true, 2..3] = Numo::NMath.exp(numo(x.data)[true, 2..3])
+    # exp(11) is about 6e4: within an ulp of float32.
+    expect((numo(x.grad) - expected).abs.max).to be <= 1e-6 * expected.abs.max
   end
 end
 
@@ -66,8 +67,8 @@ describe "Maurograd.concat" do
     b = randn(2, 1, 4)
     y = Maurograd.concat([a, b, a], axis: 1)
     expect(y.shape).to be == [2, 7, 4]
-    expect(y.data[true, 0...3, true]).to be == a.data
-    expect(y.data[true, 3...4, true]).to be == b.data
+    expect(numo(y.data)[true, 0...3, true]).to be == numo(a.data)
+    expect(numo(y.data)[true, 3...4, true]).to be == numo(b.data)
     expect(Maurograd.concat([a, a], axis: -1).shape).to be == [2, 3, 8]
   end
 
@@ -79,8 +80,8 @@ describe "Maurograd.concat" do
     w = Numo::SFloat.new(2, 9).rand_norm
     (Maurograd.concat([a, b, c, a], axis: 1) * Maurograd::Tensor.new(w)).sum.backward
 
-    expect(a.grad).to be == w[true, 0...3] + w[true, 6...9]
-    expect(b.grad).to be == w[true, 3...5]
+    expect(numo(a.grad)).to be == w[true, 0...3] + w[true, 6...9]
+    expect(numo(b.grad)).to be == w[true, 3...5]
     expect(c.grad).to be_nil
   end
 
@@ -88,9 +89,9 @@ describe "Maurograd.concat" do
     Maurograd.seed!(3)
     x = randn(4, 6)
     y = Maurograd.concat(x.chunk(3, axis: 1).reverse, axis: 1)
-    expect(y.data[true, 0...2]).to be == x.data[true, 4...6]
+    expect(numo(y.data)[true, 0...2]).to be == numo(x.data)[true, 4...6]
     (y * y).sum.backward
-    expect((x.grad - x.data * 2).abs.max).to be < 1e-6
+    expect((numo(x.grad) - numo(x.data) * 2).abs.max).to be < 1e-6
   end
 
   it "checks the shapes" do

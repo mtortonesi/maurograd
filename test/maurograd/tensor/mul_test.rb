@@ -6,7 +6,7 @@ describe "Tensor#*" do
     b = Maurograd::Tensor.new(Numo::SFloat[4, 5, 6], requires_grad: true)
 
     c = a * b
-    expect(c.data).to be == Numo::SFloat[4, 10, 18]
+    expect(numo(c.data)).to be == Numo::SFloat[4, 10, 18]
   end
 
   it "computes backward gradients (no broadcasting)" do
@@ -17,9 +17,9 @@ describe "Tensor#*" do
     c.backward(Numo::SFloat[1, 1, 1])
 
     # d(a*b)/da = b
-    expect(a.grad).to be == Numo::SFloat[4, 5, 6]
+    expect(numo(a.grad)).to be == Numo::SFloat[4, 5, 6]
     # d(a*b)/db = a
-    expect(b.grad).to be == Numo::SFloat[1, 2, 3]
+    expect(numo(b.grad)).to be == Numo::SFloat[1, 2, 3]
   end
 
   it "handles broadcasting in backward (vector * row-bias style)" do
@@ -30,7 +30,7 @@ describe "Tensor#*" do
 
     c = a * b
     expect(c.shape).to be == [2, 3]
-    expect(c.data).to be == Numo::SFloat[[10, 40, 90],
+    expect(numo(c.data)).to be == Numo::SFloat[[10, 40, 90],
       [40, 100, 180]]
 
     # upstream gradient all ones
@@ -38,12 +38,12 @@ describe "Tensor#*" do
     c.backward(go)
 
     # grad_a = go * b (broadcast) => rows equal to b
-    expect(a.grad).to be == Numo::SFloat[[10, 20, 30],
+    expect(numo(a.grad)).to be == Numo::SFloat[[10, 20, 30],
       [10, 20, 30]]
 
     # grad_b = sum over batch of (go * a) along axis 0, keepdims -> [1,3]
     # => [1+4, 2+5, 3+6] = [5,7,9]
     expect(b.grad.shape).to be == [1, 3]
-    expect(b.grad).to be == Numo::SFloat[[5, 7, 9]]
+    expect(numo(b.grad)).to be == Numo::SFloat[[5, 7, 9]]
   end
 end

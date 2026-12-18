@@ -1,33 +1,42 @@
-require_relative "../ext"
+require_relative "../cpu_array"
 require_relative "../debug"
 require_relative "../seed"
 
 module Maurograd
   # Helpers shared by layers and training loops.
   module Utils
-    # The C extension's im2col: each receptive field of an NCHW array as a
-    # row of a matrix, [N * OH * OW, C * KH * KW], as the C convolution
-    # kernels compute it.
+    # Each receptive field of an NCHW array as a row of a matrix,
+    # [N * OH * OW, C * KH * KW] (zeros for padding cells), as the CPU
+    # convolution computes it.
     #
-    # @param args [Array] the arguments of Ext.im2col
-    # @return [Numo::SFloat]
-    def self.im2col(*args)
-      Maurograd::Ext.im2col(*args)
+    # @param x [Maurograd::CPU::Array, host data] [N, C, H, W], f32 or f64
+    # @param kh [Integer] the window's height
+    # @param kw [Integer] the window's width
+    # @param stride [Integer]
+    # @param padding [Integer]
+    # @return [Maurograd::CPU::Array]
+    def self.im2col(x, kh, kw, stride, padding)
+      CPU.im2col(CPU.host(x), [kh, kw], stride, padding)
     end
 
-    # The C extension's col2im, the adjoint of im2col: sums each row back
-    # into the receptive field it came from.
+    # The adjoint of im2col: sums each row back into the receptive field
+    # it came from.
     #
-    # @param args [Array] the arguments of Ext.col2im
-    # @return [Numo::SFloat]
-    def self.col2im(*args)
-      Maurograd::Ext.col2im(*args)
+    # @param col [Maurograd::CPU::Array, host data] [N * OH * OW, C * KH * KW]
+    # @param x_shape [Array<Integer>] [N, C, H, W]
+    # @param kh [Integer]
+    # @param kw [Integer]
+    # @param stride [Integer]
+    # @param padding [Integer]
+    # @return [Maurograd::CPU::Array] [N, C, H, W]
+    def self.col2im(col, x_shape, kh, kw, stride, padding)
+      CPU.col2im(CPU.host(col), x_shape, [kh, kw], stride, padding)
     end
 
-    # Raises if an array holds NaNs or infinite (or huge, above 1e30)
-    # values; a no-op unless Maurograd.debug is on.
+    # Raises if an array holds NaNs or infinities; a no-op unless
+    # Maurograd.debug is on.
     #
-    # @param na [native array, Numo::NArray, Tensor]
+    # @param na [native array, host data, Tensor]
     # @param where [String] named in the error message
     # @return [void]
     # @raise [RuntimeError] for a non-finite value
@@ -39,53 +48,22 @@ module Maurograd
 
       # Debug-only, so a host copy for non-CPU backends is acceptable.
       na = na.data if na.is_a?(Maurograd::Tensor)
-      na = na.to_numo if na.respond_to?(:to_numo) && !na.is_a?(Numo::NArray)
-
-      # Numo does not provide isfinite? universally, so we use two checks:
-      flat = Numo::NArray.cast(na).flatten
-      # NaN check: NaN != NaN is true in IEEE 754.
-      if flat.ne(flat).any?
-        raise "Non-finite detected (NaN) at #{where}"
-      end
-      # Inf check: treat values with abs > 1e30 as effectively infinite.
-      if flat.abs.gt(1e30).any?
-        raise "Non-finite detected (Inf/huge) at #{where}"
-      end
+      raise "Non-finite detected (NaN or Inf) at #{where}" unless CPU.all_finite?(CPU.host(na))
     end
 
-    # Draws a Numo::SFloat array of `shape` from a Gaussian(mean, std).
-    #
-    # Without a seed, this is exactly Numo::SFloat#rand_norm.
-    #
-    # With a seed, it deliberately avoids Numo::NArray.rand_norm: that method
-    # draws from a single RNG that is global and process-wide (seeded to a
-    # fixed constant at load time, unless Numo::NArray.srand is called), so
-    # seeding it for one layer would silently perturb every other unrelated
-    # Numo random call for the rest of the process. Instead we use a private
-    # Random.new(seed) instance plus a Box-Muller transform, matching the
-    # same seeding pattern Datasets::Batching already uses, so a seed here
-    # affects only this call.
+    # Draws a float32 array of `shape` from a Gaussian(mean, std): from the
+    # CPU backend's generator (which Maurograd.seed! seeds), or, given a
+    # seed, from a generator of its own, so that a seed here affects only
+    # this call.
     #
     # @param shape [Array<Integer>] the dimensions
     # @param mean [Float]
     # @param std [Float]
     # @param seed [Integer, nil]
-    # @return [Numo::SFloat]
+    # @return [Maurograd::CPU::Array]
     def self.rand_norm(*shape, mean: 0.0, std: 1.0, seed: nil)
-      return Numo::SFloat.new(*shape).rand_norm(mean, std) if seed.nil?
-
-      rng = Random.new(seed)
-      n = shape.reduce(1, :*)
-
-      data = Array.new(n) do
-        u1 = rng.rand
-        u1 = Float::EPSILON if u1 <= 0.0 # avoid log(0)
-        u2 = rng.rand
-        r = Math.sqrt(-2.0 * Math.log(u1))
-        mean + std * r * Math.cos(2.0 * Math::PI * u2)
-      end
-
-      Numo::SFloat.asarray(data).reshape(*shape)
+      generator = seed.nil? ? CPU.generator : CPU::Generator.new(seed)
+      (generator.normal(shape, :f32) * std) + mean
     end
 
     # Scales the gradients of params down, in place, so that their global

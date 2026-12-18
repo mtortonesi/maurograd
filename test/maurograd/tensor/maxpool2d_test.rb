@@ -7,7 +7,7 @@ describe "Tensor#maxpool2d" do
 
     y = x.maxpool2d(2, stride: 2, padding: 0)
     expect(y.shape).to be == [1, 1, 1, 1]
-    expect(y.data).to be == Numo::SFloat[[[[4]]]]
+    expect(numo(y.data)).to be == Numo::SFloat[[[[4]]]]
   end
 
   it "backpropagates gradient only to max locations (no ties)" do
@@ -21,7 +21,7 @@ describe "Tensor#maxpool2d" do
 
     expected = Numo::SFloat[[[[0, 0],
       [1, 0]]]]
-    expect(x.grad).to be == expected
+    expect(numo(x.grad)).to be == expected
   end
 
   it "supports multiple channels independently" do
@@ -38,8 +38,8 @@ describe "Tensor#maxpool2d" do
     # kernel 2, stride 2 -> output [1,2,1,1] with per-channel maxes: [5] and [7]
     y = x.maxpool2d(2, stride: 2, padding: 0)
     expect(y.shape).to be == [1, 2, 1, 1]
-    expect(y.data[0, 0, 0, 0]).to be == 5.0
-    expect(y.data[0, 1, 0, 0]).to be == 7.0
+    expect(numo(y.data)[0, 0, 0, 0]).to be == 5.0
+    expect(numo(y.data)[0, 1, 0, 0]).to be == 7.0
   end
 
   it "backpropagates correctly with padding (gradient flows to max position in padded window)" do
@@ -66,6 +66,6 @@ describe "Tensor#maxpool2d" do
     # max is 9 -> corresponds to x[0,0].
     expected_dx = Numo::SFloat[[[[1, 0],
       [0, 0]]]]
-    expect(x.grad).to be == expected_dx
+    expect(numo(x.grad)).to be == expected_dx
   end
 end

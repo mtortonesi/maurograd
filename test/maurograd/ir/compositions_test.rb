@@ -61,7 +61,7 @@ describe Maurograd::IR::Compositions do
 
   # The IR function of a composition, for inputs (Numo arrays).
   build = lambda do |composition, arrays|
-    params = arrays.each_with_index.to_h { |a, j| [:"x#{j}", ir::Type.new(a.shape, Maurograd::Backends::CPU.ir_dtype(a))] }
+    params = arrays.each_with_index.to_h { |a, j| [:"x#{j}", ir::Type.new(a.shape, numo_dtype(a))] }
     ir::Builder.function(:composition, **params) { |b, *values| composition.call(b, *values) }
   end
 
@@ -104,7 +104,7 @@ describe Maurograd::IR::Compositions do
     def eager_grad(values)
       x = Maurograd::Tensor.new(Numo::DFloat.cast(values), requires_grad: true)
       yield(x).sum.backward
-      x.grad.to_a
+      numo(x.grad).to_a
     end
 
     it "is sigmoid(x) for softplus, and sigmoid(-x) for log_sigmoid, at 0" do
@@ -131,7 +131,7 @@ describe Maurograd::IR::Compositions do
   it "gives batchnorm2d's running statistics from a batch: the mean and the unbiased variance" do
     x = ir_input([4, 3, 2, 2], :normal, :f32, 1)
     f = build.call(->(b, v) { c.batchnorm2d_statistics(b, v) }, [x])
-    mean, var = ir::Interpreter.run(f, [x], backend: :cpu)
+    mean, var = run_cpu(f, [x])
     xd = Numo::DFloat.cast(x)
     want_mean = xd.mean(axis: [0, 2, 3])
     want_var = ((xd - want_mean.reshape(1, 3, 1, 1))**2).sum(axis: [0, 2, 3]) / 15
@@ -149,7 +149,7 @@ describe Maurograd::IR::Compositions do
 
     it "zeroes about p of the elements, and scales the others by 1 / (1 - p)" do
       f = build.call(->(b, v) { c.dropout(b, v, p: 0.3) }, [x])
-      y, = ir::Interpreter.run(f, [x], backend: :cpu)
+      y, = run_cpu(f, [x])
       kept = y.ne(0)
       expect((1 - (kept.count_true / x.size.to_f) - 0.3).abs).to be < 0.03
       expect(rel_err(y[kept], x[kept] / 0.7)).to be <= 1e-6
@@ -157,7 +157,7 @@ describe Maurograd::IR::Compositions do
 
     it "passes gradients through the kept elements only" do
       f = build.call(->(b, v) { c.dropout(b, v, p: 0.5) }, [x])
-      dx, = ir::Interpreter.run(ir.vjp(f), [x, Numo::SFloat.ones(100, 100)], backend: :cpu)
+      dx, = run_cpu(ir.vjp(f), [x, Numo::SFloat.ones(100, 100)])
       expect((dx.eq(0) | dx.eq(2)).all?).to be == true
       expect((dx.eq(0).count_true / x.size.to_f - 0.5).abs).to be < 0.03
     end
@@ -168,7 +168,7 @@ describe Maurograd::IR::Compositions do
       expect(c.dropout(b, v, p: 0.5, training: false)).to be(:equal?, v)
       expect(c.dropout(b, v, p: 0)).to be(:equal?, v)
       f = build.call(->(bld, w) { c.dropout(bld, w, p: 1) }, [Numo::SFloat[1, 2]])
-      expect(ir::Interpreter.run(f, [Numo::SFloat[1, 2]], backend: :cpu).first).to be == Numo::SFloat[0, 0]
+      expect(numo(run_cpu(f, [Numo::SFloat[1, 2]]).first)).to be == Numo::SFloat[0, 0]
     end
   end
 

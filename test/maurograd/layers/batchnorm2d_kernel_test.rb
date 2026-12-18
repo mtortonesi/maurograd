@@ -60,9 +60,9 @@ describe "BatchNorm2D C kernels" do
     bn.beta.data = Numo::SFloat[0.1, -0.3, 0.0]
 
     got = run_layer(bn, Numo::SFloat.cast(x), Numo::SFloat.cast(dout))
-    want = reference(x, dout, Numo::DFloat.cast(bn.gamma.data), Numo::DFloat.cast(bn.beta.data))
+    want = reference(x, dout, Numo::DFloat.cast(numo(bn.gamma.data)), Numo::DFloat.cast(numo(bn.beta.data)))
 
-    got.zip(want).each { |g, w| expect(max_rel_err(Numo::DFloat.cast(g), w)).to be < 1e-4 }
+    got.zip(want).each { |g, w| expect(max_rel_err(Numo::DFloat.cast(numo(g)), w)).to be < 1e-4 }
   end
 
   it "matches the reference in eval mode, using the running statistics" do
@@ -70,18 +70,18 @@ describe "BatchNorm2D C kernels" do
     x = Numo::DFloat.new(2, 2, 4, 4).rand_norm
     dout = Numo::DFloat.new(2, 2, 4, 4).rand_norm
     bn = Maurograd::Layers::BatchNorm2D.new(2, eps: eps)
-    bn.running_mean[] = Numo::SFloat[0.2, -0.4]
-    bn.running_var[] = Numo::SFloat[1.5, 0.3]
+    bn.running_mean = cpu(Numo::SFloat[0.2, -0.4])
+    bn.running_var = cpu(Numo::SFloat[1.5, 0.3])
     bn.gamma.data = Numo::SFloat[2.0, 0.7]
     bn.eval
 
     got = run_layer(bn, Numo::SFloat.cast(x), Numo::SFloat.cast(dout))
     want = reference(
-      x, dout, Numo::DFloat.cast(bn.gamma.data), Numo::DFloat.cast(bn.beta.data),
-      mean: Numo::DFloat.cast(bn.running_mean), var: Numo::DFloat.cast(bn.running_var)
+      x, dout, Numo::DFloat.cast(numo(bn.gamma.data)), Numo::DFloat.cast(numo(bn.beta.data)),
+      mean: Numo::DFloat.cast(numo(bn.running_mean)), var: Numo::DFloat.cast(numo(bn.running_var))
     )
 
-    got.zip(want).each { |g, w| expect(max_rel_err(Numo::DFloat.cast(g), w)).to be < 1e-4 }
+    got.zip(want).each { |g, w| expect(max_rel_err(Numo::DFloat.cast(numo(g)), w)).to be < 1e-4 }
   end
 
   it "accepts non-contiguous inputs and DFloat upstream gradients" do
@@ -94,6 +94,6 @@ describe "BatchNorm2D C kernels" do
     got = run_layer(bn, x, dout)
     want = reference(Numo::DFloat.cast(x), dout, Numo::DFloat.ones(3), Numo::DFloat.zeros(3))
 
-    got.zip(want).each { |g, w| expect(max_rel_err(Numo::DFloat.cast(g), w)).to be < 1e-4 }
+    got.zip(want).each { |g, w| expect(max_rel_err(Numo::DFloat.cast(numo(g)), w)).to be < 1e-4 }
   end
 end

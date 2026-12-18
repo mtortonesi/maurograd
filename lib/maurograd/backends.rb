@@ -6,9 +6,9 @@ module Maurograd
   # Maurograd's engine (Tensor, the eager emitter, autograd) is the same
   # for every backend. What a backend provides is the array type stored in
   # Tensor#data / Tensor#grad (its "native" arrays) and the code that
-  # computes on them. Backends::CPU is the reference implementation (Numo +
-  # the C extension); see it for the full interface, documented method by
-  # method.
+  # computes on them. Backends::CPU is the reference implementation (the
+  # maurograd_cpu C extension); see it for the full interface, documented
+  # method by method.
   #
   # The contract has three parts:
   #
@@ -32,7 +32,9 @@ module Maurograd
   #   t = Maurograd::Tensor.new(data, backend: :cpu)
   #
   # In the documentation, "native array" is the type of a backend's arrays:
-  # Numo::NArray on CPU, Maurograd::MLX::Array on MLX.
+  # Maurograd::CPU::Array on CPU, Maurograd::MLX::Array on MLX. Host
+  # arrays, which every backend converts from and to (#from, #to_host),
+  # are Maurograd::CPU::Array.
   module Backends
     @registry = {}
     @loaders = {}

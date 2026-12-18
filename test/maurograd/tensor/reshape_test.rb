@@ -12,7 +12,7 @@ describe "Tensor#reshape" do
     y = Maurograd::Tensor.new(xd).reshape(6, 4)
 
     expect(y.shape).to be == [6, 4]
-    expect(y.data.to_a.flatten).to be == xd.to_a.flatten
+    expect(numo(y.data).to_a.flatten).to be == xd.to_a.flatten
   end
 
   it "accepts the shape as an Array" do
@@ -23,7 +23,7 @@ describe "Tensor#reshape" do
   it "regroups rather than transposes" do
     x = Maurograd::Tensor.new(Numo::SFloat[[0, 1, 2], [3, 4, 5]])
     expect(x.reshape(3, 2).data.to_a).to be == [[0, 1], [2, 3], [4, 5]]
-    expect(x.transpose.data.to_a).to be == [[0, 3], [1, 4], [2, 5]]
+    expect(numo(x.transpose.data).to_a).to be == [[0, 3], [1, 4], [2, 5]]
   end
 
   it "infers one dimension given as -1" do
@@ -44,7 +44,7 @@ describe "Tensor#reshape" do
 
     expect(y.creator.op.name).to be == :reshape
     expect(x.grad.shape).to be == [2, 3, 4]
-    expect(x.grad).to be == w.reshape(2, 3, 4)
+    expect(numo(x.grad)).to be == w.reshape(2, 3, 4)
   end
 
   it "reads a permuted (strided) input in logical order, forward and backward" do
@@ -56,8 +56,8 @@ describe "Tensor#reshape" do
 
     weighted_loss(y, w).backward
 
-    expect(y.data).to be == xd.transpose(0, 2, 1).dup.reshape(2, 12)
-    expect(x.grad).to be == w.reshape(2, 4, 3).transpose(0, 2, 1)
+    expect(numo(y.data)).to be == xd.transpose(0, 2, 1).dup.reshape(2, 12)
+    expect(numo(x.grad)).to be == w.reshape(2, 4, 3).transpose(0, 2, 1)
   end
 
   it "matches a numerical gradient between two Linear layers" do
@@ -83,7 +83,7 @@ describe "Tensor#reshape" do
       minus[i, j] -= eps
       numeric = (loss_of.call(Maurograd::Tensor.new(Numo::SFloat.cast(plus))).item -
                  loss_of.call(Maurograd::Tensor.new(Numo::SFloat.cast(minus))).item) / (2 * eps)
-      expect((x.grad[i, j] - numeric).abs).to be < 2e-2 * [numeric.abs, 1].max
+      expect((numo(x.grad)[i, j] - numeric).abs).to be < 2e-2 * [numeric.abs, 1].max
     end
   end
 

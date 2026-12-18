@@ -87,7 +87,7 @@ describe Maurograd::Utils do
         x2 = Maurograd::Utils.col2im(col, x.shape, fh, fw, stride, padding)
 
         expect(x2.shape).to be == x.shape
-        expect(x2).to be == x
+        expect(numo(x2)).to be == x
       end
     end
 
@@ -111,7 +111,7 @@ describe Maurograd::Utils do
         exp = ref_col2im(col, x.shape, fh, fw, stride, padding)
 
         expect(got.shape).to be == x.shape
-        expect(got).to be == exp
+        expect(numo(got)).to be == exp
       end
     end
   end

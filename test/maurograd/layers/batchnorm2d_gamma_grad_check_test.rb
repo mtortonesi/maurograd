@@ -6,24 +6,24 @@ describe "BatchNorm2D gamma gradient" do
     epsilon = 1e-3
     tolerance = 1e-3
 
-    bn = Maurograd::Layers::BatchNorm2D.new(3)
-    input = Maurograd::Tensor.new(Numo::SFloat.new(2, 3, 4, 4).rand + 0.1, requires_grad: false)
+    bn = float64!(Maurograd::Layers::BatchNorm2D.new(3))
+    input = Maurograd::Tensor.new(Numo::DFloat.new(2, 3, 4, 4).rand + 0.1, requires_grad: false)
 
     output = bn.forward(input)
     loss = (output**2).sum
     loss.backward
 
-    grad_analytic = bn.gamma.grad[1]
+    grad_analytic = numo(bn.gamma.grad)[1]
 
-    original = bn.gamma.data[1]
+    original = numo(bn.gamma.data)[1]
 
-    bn.gamma.data[1] = original + epsilon
-    loss_plus = (bn.forward(input)**2).sum.data
+    set_element(bn.gamma, [1], original + epsilon)
+    loss_plus = (bn.forward(input)**2).sum.item
 
-    bn.gamma.data[1] = original - epsilon
-    loss_minus = (bn.forward(input)**2).sum.data
+    set_element(bn.gamma, [1], original - epsilon)
+    loss_minus = (bn.forward(input)**2).sum.item
 
-    bn.gamma.data[1] = original
+    set_element(bn.gamma, [1], original)
 
     grad_numeric = (loss_plus - loss_minus) / (2 * epsilon)
 

@@ -90,13 +90,20 @@ module GradCheck
         next
       end
 
+      # CPU arrays are never changed in place: each perturbed input is a
+      # new array, made from a Numo copy.
+      original = t.data
+      host = t.to_numo
+      at = lambda do |i, delta|
+        shifted = host.dup
+        shifted[i] = host[i] + delta
+        t.data = t.backend.from(shifted)
+        loss.call
+      end
       t.size.times do |i|
-        orig = t.data[i]
-        t.data[i] = orig + eps
-        plus = loss.call
-        t.data[i] = orig - eps
-        minus = loss.call
-        t.data[i] = orig
+        plus = at.call(i, eps)
+        minus = at.call(i, -eps)
+        t.data = original
 
         numeric = (plus - minus) / (2 * eps)
         a = analytic[i]

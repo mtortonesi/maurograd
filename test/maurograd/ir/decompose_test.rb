@@ -43,7 +43,7 @@ describe "IR decompositions" do
 
       def self.native?(x) = x.is_a?(Numo::NArray)
 
-      def self.ir_dtype(x) = Maurograd::Backends::CPU.ir_dtype(x)
+      def self.ir_dtype(x) = NumoInterop.numo_dtype(x)
     end
   end
 
@@ -104,7 +104,7 @@ describe "IR decompositions" do
     it "runs the decomposition of an op the backend has no kernel for, recursively" do
       calls = []
       out, = ir::Interpreter.run(octuple_function, [Numo::SFloat[1, 2]], backend: toy_backend(calls: calls))
-      expect(out).to be == Numo::SFloat[8, 16]
+      expect(numo(out)).to be == Numo::SFloat[8, 16]
       expect(calls).to be == %i[double double double]
     end
 
@@ -112,7 +112,7 @@ describe "IR decompositions" do
       calls = []
       backend = toy_backend(quadruple: ->(x) { x * 4 }, calls: calls)
       out, = ir::Interpreter.run(octuple_function, [Numo::SFloat[1, 2]], backend: backend)
-      expect(out).to be == Numo::SFloat[8, 16]
+      expect(numo(out)).to be == Numo::SFloat[8, 16]
       expect(calls).to be == %i[quadruple double]
     end
 
@@ -120,7 +120,7 @@ describe "IR decompositions" do
       calls = []
       backend = toy_backend(quadruple: ->(_x) { raise NotImplementedError, "not today" }, calls: calls)
       out, = ir::Interpreter.run(octuple_function, [Numo::SFloat[1, 2]], backend: backend)
-      expect(out).to be == Numo::SFloat[8, 16]
+      expect(numo(out)).to be == Numo::SFloat[8, 16]
       expect(calls).to be == %i[quadruple double double double]
     end
 
@@ -139,7 +139,7 @@ describe "IR decompositions" do
       gamma = Numo::DFloat.new(3).rand_norm
       beta = Numo::DFloat.new(3).rand_norm
       f = ir::Builder.function(:f, x: ir.f64(2, 3, 2, 2), gamma: ir.f64(3), beta: ir.f64(3)) { |b, *xs| b.batchnorm2d(*xs) }
-      y, = ir::Interpreter.run(f, [x, gamma, beta], backend: :cpu)
+      y, = run_cpu(f, [x, gamma, beta])
       expect(y).to be_a(Numo::DFloat)
       mean = x.mean(axis: [0, 2, 3], keepdims: true)
       var = ((x - mean)**2).mean(axis: [0, 2, 3], keepdims: true)

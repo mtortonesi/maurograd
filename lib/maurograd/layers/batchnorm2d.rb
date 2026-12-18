@@ -12,7 +12,7 @@ module Maurograd
     # unbiased); in evaluation mode, IR::Compositions.batchnorm2d_eval.
     #
     # running_mean/running_var are plain native arrays of the layer's
-    # backend (Numo::SFloat on the CPU backend), not Tensors: they are
+    # backend (Maurograd::CPU::Array on the CPU backend), not Tensors: they are
     # statistics, not parameters trained by gradient descent, so they must
     # NOT appear in #parameters (Optim::SGD#step would otherwise try to
     # update them with a gradient they don't have); Module only collects
@@ -33,8 +33,8 @@ module Maurograd
         @momentum = momentum
         @eps = eps
 
-        @gamma = Maurograd::Tensor.new(Numo::SFloat.ones(num_features), requires_grad: true)
-        @beta = Maurograd::Tensor.new(Numo::SFloat.zeros(num_features), requires_grad: true)
+        @gamma = Maurograd::Tensor.new(CPU.full([num_features], 1.0, :f32), requires_grad: true)
+        @beta = Maurograd::Tensor.new(CPU.zeros([num_features], :f32), requires_grad: true)
 
         @running_mean = @gamma.backend.zeros([num_features])
         @running_var = @gamma.backend.ones([num_features])

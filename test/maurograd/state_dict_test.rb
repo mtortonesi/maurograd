@@ -12,7 +12,7 @@ describe "Module#state_dict and #load_state_dict" do
 
   def input
     Maurograd.seed!(99)
-    Maurograd::Tensor.new(Numo::SFloat.new(4, 1, 4, 4).rand_norm)
+    Maurograd.randn(4, 1, 4, 4)
   end
 
   it "holds every parameter and buffer, by name, as host arrays" do
@@ -21,7 +21,7 @@ describe "Module#state_dict and #load_state_dict" do
       layers.0.weights layers.0.bias layers.1.gamma layers.1.beta layers.4.weights layers.4.bias
       layers.1.running_mean layers.1.running_var
     ]
-    expect(dict.values.all? { |v| v.is_a?(Numo::SFloat) }).to be == true
+    expect(dict.values.all? { |v| v.is_a?(Maurograd::CPU::Array) && v.dtype == :f32 }).to be == true
     expect(dict["layers.0.weights"].shape).to be == [2, 1, 3, 3]
   end
 
@@ -96,9 +96,9 @@ describe Maurograd::SafeTensors do
 
     expect(loaded.keys).to be == tensors.keys
     tensors.each do |name, value|
-      expect(loaded[name].class).to be == value.class
+      expect(loaded[name].dtype).to be == {Numo::SFloat => :f32, Numo::DFloat => :f64}.fetch(value.class, :i32)
       expect(loaded[name].shape).to be == value.shape
-      expect(loaded[name]).to be == value
+      expect(loaded[name].to_a).to be == value.to_a
     end
   end
 

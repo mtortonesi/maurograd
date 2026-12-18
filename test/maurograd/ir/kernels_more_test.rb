@@ -2,8 +2,7 @@ require "ir_kernel_check"
 
 # Differential tests for the shape, linear algebra, convolution, pooling and
 # creation ops: each op through the interpreter, against today's eager
-# engine on the same backend. CPU in f32 and f64 (the C convolution and
-# pooling kernels are f32 only), MLX in f32. Random ops are in
+# engine on the same backend. CPU in f32 and f64, MLX in f32. Random ops are in
 # kernels_random_test.rb.
 describe "IR kernels for shape, linear algebra, convolution and creation ops" do
   include IRKernelCheck
@@ -22,13 +21,13 @@ describe "IR kernels for shape, linear algebra, convolution and creation ops" do
     end
   end
 
-  # [op, [[shape, kind], ...], attrs, reference, f32_only]
+  # [op, [[shape, kind], ...], attrs, reference]
   cases = [
     [:reshape, [[[2, 3, 4], :normal]], {shape: [6, 4]}, tensor.call(->(x) { x.reshape(6, 4) })],
     [:reshape, [[[1, 1], :normal]], {shape: []}, ->(bk, x) { Numo::DFloat.cast(bk.to_numo(x.data).flatten[0]) }],
     [:transpose, [[[2, 3, 4], :normal]], {perm: [2, 0, 1]}, tensor.call(->(x) { x.permute(2, 0, 1) })],
-    [:broadcast_to, [[[3, 1], :normal]], {shape: [2, 3, 4]}, native.call(->(bk, x) { x * bk.ones([2, 3, 4]) })],
-    [:broadcast_to, [[[], :normal]], {shape: [2, 2]}, native.call(->(bk, x) { x * bk.ones([2, 2]) })],
+    [:broadcast_to, [[[3, 1], :normal]], {shape: [2, 3, 4]}, native.call(->(bk, x) { x * bk.ir_kernels.cast(bk.ones([2, 3, 4]), bk.ir_dtype(x)) })],
+    [:broadcast_to, [[[], :normal]], {shape: [2, 2]}, native.call(->(bk, x) { x * bk.ir_kernels.cast(bk.ones([2, 2]), bk.ir_dtype(x)) })],
     [:slice, [[[2, 5, 3], :normal]], {axis: 1, start: 1, stop: 4}, tensor.call(->(x) { x.slice(1, 1...4) })],
     [:slice, [[[4, 3], :normal]], {axis: -2, start: 0, stop: 1}, tensor.call(->(x) { x.slice(0, 0...1) })],
     [:pad, [[[2, 3], :normal]], {axis: 1, before: 2, after: 1}, native.call(->(bk, x) { bk.pad(x, 1, 2, 1) })],
@@ -44,33 +43,33 @@ describe "IR kernels for shape, linear algebra, convolution and creation ops" do
     [:inv, [[[4, 4], :dominant]], {}, native.call(->(bk, a) { bk.inv(a) })],
     [:logdet, [[[4, 4], :dominant]], {}, tensor.call(->(a) { a.logdet })],
     [:conv2d, [[[2, 3, 7, 7], :normal], [[4, 3, 3, 3], :normal]], {},
-      tensor.call(->(x, w) { x.conv2d(w) }), true],
+      tensor.call(->(x, w) { x.conv2d(w) })],
     [:conv2d, [[[2, 3, 7, 7], :normal], [[4, 3, 3, 3], :normal]], {stride: 2, padding: 1},
-      tensor.call(->(x, w) { x.conv2d(w, stride: 2, padding: 1) }), true],
+      tensor.call(->(x, w) { x.conv2d(w, stride: 2, padding: 1) })],
     [:conv_transpose2d, [[[2, 4, 4, 4], :normal], [[4, 3, 3, 3], :normal]], {stride: 2, padding: 1, output_padding: 1},
-      tensor.call(->(x, w) { x.conv_transpose2d(w, stride: 2, padding: 1, output_padding: 1) }), true],
+      tensor.call(->(x, w) { x.conv_transpose2d(w, stride: 2, padding: 1, output_padding: 1) })],
     [:conv2d_weight_grad, [[[2, 3, 7, 7], :normal], [[2, 4, 4, 4], :normal]], {kernel: [3, 3], stride: 2, padding: 1},
       lambda do |bk, x, g|
-        w = Maurograd::Tensor.new(Numo::SFloat.new(4, 3, 3, 3).rand_norm, requires_grad: true, backend: bk.backend_name)
+        w = Maurograd::Tensor.new(Maurograd::CPU.cast(cpu(Numo::SFloat.new(4, 3, 3, 3).rand_norm), x.dtype), requires_grad: true, backend: bk.backend_name)
         x.conv2d(w, stride: 2, padding: 1).backward(g.data)
         w.grad
-      end, true],
+      end],
     [:conv2d_weight_grad, [[[2, 2, 5, 6], :normal], [[2, 3, 3, 4], :normal]], {kernel: [3, 3]},
       lambda do |bk, x, g|
-        w = Maurograd::Tensor.new(Numo::SFloat.new(3, 2, 3, 3).rand_norm, requires_grad: true, backend: bk.backend_name)
+        w = Maurograd::Tensor.new(Maurograd::CPU.cast(cpu(Numo::SFloat.new(3, 2, 3, 3).rand_norm), x.dtype), requires_grad: true, backend: bk.backend_name)
         x.conv2d(w).backward(g.data)
         w.grad
-      end, true],
+      end],
     [:maxpool2d, [[[2, 3, 6, 6], :normal]], {kernel: [2, 2], stride: 2},
-      tensor.call(->(x) { x.maxpool2d(2, stride: 2) }), true],
+      tensor.call(->(x) { x.maxpool2d(2, stride: 2) })],
     [:maxpool2d, [[[2, 3, 7, 7], :normal]], {kernel: [3, 3], stride: 2, padding: 1},
-      tensor.call(->(x) { x.maxpool2d(3, stride: 2, padding: 1) }), true],
+      tensor.call(->(x) { x.maxpool2d(3, stride: 2, padding: 1) })],
     [:maxpool2d, [[[1, 2, 5, 6], :normal]], {kernel: [2, 3], stride: 1},
-      tensor.call(->(x) { x.maxpool2d([2, 3], stride: 1) }), true],
+      tensor.call(->(x) { x.maxpool2d([2, 3], stride: 1) })],
     [:maxpool2d_grad, [[[2, 3, 3, 3], :normal], [[2, 3, 6, 6], :normal]], {kernel: [2, 2], stride: 2},
-      ->(bk, g, x) { input_grad.call(->(t) { t.maxpool2d(2, stride: 2) }).call(bk, x, g) }, true],
+      ->(bk, g, x) { input_grad.call(->(t) { t.maxpool2d(2, stride: 2) }).call(bk, x, g) }],
     [:maxpool2d_grad, [[[2, 3, 4, 4], :normal], [[2, 3, 7, 7], :normal]], {kernel: [3, 3], stride: 2, padding: 1},
-      ->(bk, g, x) { input_grad.call(->(t) { t.maxpool2d(3, stride: 2, padding: 1) }).call(bk, x, g) }, true],
+      ->(bk, g, x) { input_grad.call(->(t) { t.maxpool2d(3, stride: 2, padding: 1) }).call(bk, x, g) }],
     [:one_hot, [[[5], [:indices, 4]]], {num_classes: 4},
       native.call(->(bk, i) { bk.one_hot(i, 4) })],
     [:one_hot, [[[2, 3], [:indices, 5]]], {num_classes: 5},
@@ -78,9 +77,7 @@ describe "IR kernels for shape, linear algebra, convolution and creation ops" do
   ]
 
   configs.each do |config, (backend, dtype, tol)|
-    cases.each_with_index do |(name, inputs, attrs, reference, f32_only), i|
-      next if f32_only && dtype == :f64
-
+    cases.each_with_index do |(name, inputs, attrs, reference), i|
       it "#{name} #{inputs.map(&:first).inspect} #{attrs.inspect unless attrs.empty?} on #{config}".squeeze(" ") do
         skip_unless_backend(backend)
         arrays = inputs.each_with_index.map { |(shape, kind), j| ir_input(shape, kind, dtype, (100 * i) + j) }
@@ -95,22 +92,22 @@ describe "IR kernels for shape, linear algebra, convolution and creation ops" do
   end
 
   it "makes scalar constants of every dtype" do
-    expect(run_ir(:cpu, :constant, [], value: 2.5)).to be == Numo::SFloat.cast(2.5)
-    expect(run_ir(:cpu, :constant, [], value: 2.5, dtype: :f64)).to be == Numo::DFloat.cast(2.5)
-    expect(run_ir(:cpu, :constant, [], value: -3, dtype: :i32)).to be == Numo::Int32.cast(-3)
+    expect(numo(run_ir(:cpu, :constant, [], value: 2.5))).to be == Numo::SFloat.cast(2.5)
+    expect(numo(run_ir(:cpu, :constant, [], value: 2.5, dtype: :f64))).to be == Numo::DFloat.cast(2.5)
+    expect(numo(run_ir(:cpu, :constant, [], value: -3, dtype: :i32))).to be == Numo::Int32.cast(-3)
     skip_unless_backend(:mlx)
-    expect(run_ir(:mlx, :constant, [], value: 2.5)).to be == Numo::SFloat.cast(2.5)
-    expect(run_ir(:mlx, :constant, [], value: 7, dtype: :i32)).to be == Numo::Int32.cast(7)
+    expect(numo(run_ir(:mlx, :constant, [], value: 2.5))).to be == Numo::SFloat.cast(2.5)
+    expect(numo(run_ir(:mlx, :constant, [], value: 7, dtype: :i32))).to be == Numo::Int32.cast(7)
   end
 
   it "casts between dtypes, truncating floats to i32 toward zero" do
     x = Numo::SFloat[[-1.7, 0.5], [2.9, -0.2]]
-    expect(run_ir(:cpu, :cast, [x], dtype: :i32)).to be == Numo::Int32[[-1, 0], [2, 0]]
-    expect(run_ir(:cpu, :cast, [x], dtype: :f64)).to be == Numo::DFloat.cast(x)
-    expect(run_ir(:cpu, :cast, [Numo::Int32[1, -2]], dtype: :f32)).to be == Numo::SFloat[1, -2]
+    expect(numo(run_ir(:cpu, :cast, [x], dtype: :i32))).to be == Numo::Int32[[-1, 0], [2, 0]]
+    expect(numo(run_ir(:cpu, :cast, [x], dtype: :f64))).to be == Numo::DFloat.cast(x)
+    expect(numo(run_ir(:cpu, :cast, [Numo::Int32[1, -2]], dtype: :f32))).to be == Numo::SFloat[1, -2]
     skip_unless_backend(:mlx)
-    expect(run_ir(:mlx, :cast, [x], dtype: :i32)).to be == Numo::Int32[[-1, 0], [2, 0]]
-    expect(run_ir(:mlx, :cast, [Numo::Int32[1, -2]], dtype: :f32)).to be == Numo::SFloat[1, -2]
+    expect(numo(run_ir(:mlx, :cast, [x], dtype: :i32))).to be == Numo::Int32[[-1, 0], [2, 0]]
+    expect(numo(run_ir(:mlx, :cast, [Numo::Int32[1, -2]], dtype: :f32))).to be == Numo::SFloat[1, -2]
     expect { run_ir(:mlx, :cast, [x], dtype: :f64) }.to raise_exception(NotImplementedError, message: be =~ /not f64/)
   end
 
@@ -120,22 +117,15 @@ describe "IR kernels for shape, linear algebra, convolution and creation ops" do
       next if backend == :mlx && !IRKernelCheck.mlx?
 
       expect(run_ir(backend, :transpose, [a], perm: [1, 0])).to be == a.transpose
-      expect(run_ir(backend, :broadcast_to, [Numo::Int32[[1], [2]]], shape: [2, 2, 3])).to be == Numo::Int32[[1, 1, 1], [2, 2, 2]] * Numo::Int32.ones(2, 1, 1)
-      expect(run_ir(backend, :pad, [a], axis: 0, before: 1, after: 0)).to be == Numo::Int32[[0, 0, 0], [1, 2, 3], [4, 5, 6]]
+      expect(numo(run_ir(backend, :broadcast_to, [Numo::Int32[[1], [2]]], shape: [2, 2, 3]))).to be == Numo::Int32[[1, 1, 1], [2, 2, 2]] * Numo::Int32.ones(2, 1, 1)
+      expect(numo(run_ir(backend, :pad, [a], axis: 0, before: 1, after: 0))).to be == Numo::Int32[[0, 0, 0], [1, 2, 3], [4, 5, 6]]
       expect(run_ir(backend, :concat, [a, a], axis: 0)).to be == a.concatenate(a, axis: 0)
       expect(run_ir(backend, :slice, [a], axis: 1, start: 1, stop: 1).shape).to be == [2, 0]
-      expect(run_ir(backend, :one_hot, [Numo::Int32[2, 0]], num_classes: 3, dtype: :i32)).to be == Numo::Int32[[0, 0, 1], [1, 0, 0]]
+      expect(numo(run_ir(backend, :one_hot, [Numo::Int32[2, 0]], num_classes: 3, dtype: :i32))).to be == Numo::Int32[[0, 0, 1], [1, 0, 0]]
     end
   end
 
   it "rejects class indices out of range in one_hot" do
     expect { run_ir(:cpu, :one_hot, [Numo::Int32[0, 3]], num_classes: 3) }.to raise_exception(ArgumentError, message: be =~ /out of range/)
-  end
-
-  it "runs convolution and pooling in f32 only on the CPU" do
-    x = ir_input([1, 1, 4, 4], :normal, :f64, 1)
-    w = ir_input([1, 1, 3, 3], :normal, :f64, 2)
-    expect { run_ir(:cpu, :conv2d, [x, w]) }.to raise_exception(NotImplementedError, message: be =~ /conv2d supports f32 only/)
-    expect { run_ir(:cpu, :maxpool2d, [x], kernel: [2, 2], stride: 2) }.to raise_exception(NotImplementedError, message: be =~ /f32 only/)
   end
 end

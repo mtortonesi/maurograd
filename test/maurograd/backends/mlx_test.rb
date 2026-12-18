@@ -63,11 +63,11 @@ describe "MLX backend" do
     t = Maurograd::Tensor.new(Numo::SFloat[[1, 2], [3, 4]], backend: :mlx)
     expect(t.data).to be_a(Maurograd::MLX::Array)
     expect(t.device).to be == :mlx
-    expect(t.to_numo).to be == Numo::SFloat[[1, 2], [3, 4]]
+    expect(numo(t.to_numo)).to be == Numo::SFloat[[1, 2], [3, 4]]
     expect(t.sum.item).to be == 10.0
 
     t.to(:cpu)
-    expect(t.data).to be_a(Numo::SFloat)
+    expect(t.data).to be_a(Maurograd::CPU::Array)
     t.to(:mlx)
     expect(t.data).to be_a(Maurograd::MLX::Array)
   end
@@ -76,9 +76,10 @@ describe "MLX backend" do
     parent = Numo::SFloat.new(6, 3).seq
     view = parent[2...4, false]
     expect(view.contiguous?).to be == true
-    expect(Maurograd::Tensor.new(view, backend: :mlx).to_numo).to be == Numo::SFloat[[6, 7, 8], [9, 10, 11]]
+    expect(numo(Maurograd::Tensor.new(view, backend: :mlx).to_numo)).to be == Numo::SFloat[[6, 7, 8], [9, 10, 11]]
     ints = Numo::Int32.new(6).seq[3...6]
-    expect(Maurograd::MLX.to_numo(Maurograd::MLX.from_numo(ints)).to_a).to be == [3, 4, 5]
+    mlx = Maurograd::Backends::MLX
+    expect(mlx.to_host(mlx.from(ints)).to_a).to be == [3, 4, 5]
   end
 
   it "refuses to mix CPU and MLX tensors in one op" do
@@ -267,7 +268,7 @@ describe "MLX backend" do
     x.to(:mlx)
     y = x + x
     expect(y.backend).to be(:equal?, Maurograd::Backends.fetch(:mlx))
-    expect(y.to_numo).to be == Numo::SFloat[2, 4]
+    expect(numo(y.to_numo)).to be == Numo::SFloat[2, 4]
   end
 
   it "moves a custom Module, nested BatchNorm2D statistics included, with to(:mlx)" do
@@ -310,7 +311,7 @@ describe "MLX backend" do
     on_cpu = build.call(24).load_state_dict(on_mlx.state_dict)
     expect(on_cpu.state_dict.keys).to be == on_mlx.state_dict.keys
     expect_match(on_cpu.state_dict.values, on_mlx.state_dict.values, tol: 1e-6)
-    expect(on_cpu.layers[1].running_mean.class).to be == Numo::SFloat
+    expect(on_cpu.layers[1].running_mean.class).to be == Maurograd::CPU::Array
 
     back = build.call(25).to(:mlx).load_state_dict(on_cpu.state_dict)
     expect_match([on_cpu.eval.call(Maurograd::Tensor.new(x)).to_numo],

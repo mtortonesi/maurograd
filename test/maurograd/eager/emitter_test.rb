@@ -113,7 +113,7 @@ describe Maurograd::Eager do
         end
       end
       expect { e.with_registry(toy) { e.neg(x) } }.to raise_exception(ArgumentError, message: be == "neg: the toy neg")
-      expect(e.neg(x).data).to be == Numo::SFloat[-1, -2]
+      expect(numo(e.neg(x).data)).to be == Numo::SFloat[-1, -2]
       expect { Maurograd::Eager::Emitter.new(e.backend, registry: toy).neg(x) }.to raise_exception(ArgumentError, message: be == "neg: the toy neg")
     end
 
@@ -121,7 +121,7 @@ describe Maurograd::Eager do
       expect { e.reduce_sum(x, axes: 3) }.to raise_exception(ArgumentError)
       expect { e.reduce_sum(x, axes: 3) }.to raise_exception(ArgumentError)
       attrs = {axes: 0}
-      expect(e.reduce_sum(x, **attrs).data).to be == Numo::SFloat.cast(3)
+      expect(numo(e.reduce_sum(x, **attrs).data)).to be == Numo::SFloat.cast(3)
       attrs[:keepdims] = true
       expect(e.reduce_sum(x, axes: 0).shape).to be == []
       expect(e.reduce_sum(x, axes: 0, keepdims: true).shape).to be == [1]
@@ -130,13 +130,13 @@ describe Maurograd::Eager do
     it "checks kernel results against the inferred types" do
       cpu = Maurograd::Backends::CPU
       broken = Module.new do
-        define_singleton_method(:neg) { |a| a.reshape(a.size, 1) }
+        define_singleton_method(:neg) { |a| Maurograd::CPU.reshape(a, [a.size, 1]) }
       end
       # The CPU backend, with a kernel table whose neg gives the wrong shape.
       backend = cpu.dup
       backend.define_singleton_method(:backend_name) { :broken }
       backend.define_singleton_method(:ir_kernels) { broken }
-      tensor = Maurograd::Tensor.wrap(Numo::SFloat[1, 2], backend)
+      tensor = Maurograd::Tensor.wrap(cpu(Numo::SFloat[1, 2]), backend)
       expect { Maurograd::Eager::Emitter.new(backend).neg(tensor) }
         .to raise_exception(Maurograd::IR::Error, message: be == "kernel broken.neg should be f32[2], got f32 of shape [2, 1]")
     end
@@ -150,7 +150,7 @@ describe Maurograd::Eager do
       b = e.constant(value: 0.5, dtype: :f32)
       expect(a).not.to be(:equal?, b)
       expect(a.data).to be(:equal?, b.data)
-      expect(e.constant(value: 0.5, dtype: :f64).data).to be_a(Numo::DFloat)
+      expect(e.constant(value: 0.5, dtype: :f64).dtype).to be == :f64
       expect { e.constant(value: 0.5, dtype: :i32) }.to raise_exception(ArgumentError)
     end
   end
@@ -164,20 +164,19 @@ describe Maurograd::Tensor do
     expect(x.type).to be == Maurograd::IR.f32(2, 2)
     expect(x.type).to be(:equal?, Maurograd::Tensor.new(Numo::SFloat.zeros(2, 2)).type)
     expect(Maurograd::Tensor.new(Numo::Int32[1]).dtype).to be == :i32
-    expect(Maurograd::Tensor.new(Numo::Int64[1]).dtype).to be_nil
-    expect { Maurograd::Tensor.new(Numo::Int64[1]).type }.to raise_exception(ArgumentError, message: be == "a tensor of Numo::Int64 has no IR dtype (f32, f64, i32)")
+    expect(Maurograd::Tensor.new(Numo::Int64[1]).dtype).to be == :i32
   end
 
   it "recomputes its type when its data changes" do
     expect(x.type.shape).to be == [2, 2]
-    x.data = Numo::DFloat[1, 2, 3]
+    x.data = cpu(Numo::DFloat[1, 2, 3])
     expect(x.type).to be == Maurograd::IR.f64(3)
   end
 
   it "lets numbers come first in arithmetic" do
-    expect((2.0 - x).data).to be == Numo::SFloat[[1, 0], [-1, -2]]
-    expect((0.5 * x).data).to be == Numo::SFloat[[0.5, 1], [1.5, 2]]
-    expect((2.0 - x).data).to be_a(Numo::SFloat)
+    expect(numo((2.0 - x).data)).to be == Numo::SFloat[[1, 0], [-1, -2]]
+    expect(numo((0.5 * x).data)).to be == Numo::SFloat[[0.5, 1], [1.5, 2]]
+    expect((2.0 - x).data).to be_a(Maurograd::CPU::Array)
     expect { x.coerce("2") }.to raise_exception(TypeError, message: be == "String can't be coerced into Maurograd::Tensor")
   end
 end

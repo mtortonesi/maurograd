@@ -48,7 +48,7 @@ describe Maurograd::Tensor do
     let(:c) { a + b }
 
     it "correctly computes the forward pass" do
-      expect(c.data).to be == Numo::SFloat[5, 7, 9]
+      expect(numo(c.data)).to be == Numo::SFloat[5, 7, 9]
     end
 
     it "correctly accumulates gradients when a tensor is used more than once" do
@@ -59,14 +59,14 @@ describe Maurograd::Tensor do
       b.backward(Numo::SFloat[1, 1])
 
       # The derivative of x + x is 2, so the gradient must be [2, 2].
-      expect(a.grad).to be == Numo::SFloat[2, 2]
+      expect(numo(a.grad)).to be == Numo::SFloat[2, 2]
     end
 
     it "correctly computes the gradients in the backward pass" do
       c.backward(Numo::SFloat[1, 1, 1])
 
-      expect(a.grad).to be == Numo::SFloat[1, 1, 1]
-      expect(b.grad).to be == Numo::SFloat[1, 1, 1]
+      expect(numo(a.grad)).to be == Numo::SFloat[1, 1, 1]
+      expect(numo(b.grad)).to be == Numo::SFloat[1, 1, 1]
     end
   end
 
@@ -82,7 +82,7 @@ describe Maurograd::Tensor do
 
     it "correctly broadcasts in the forward pass" do
       expected = Numo::SFloat[[11, 22, 33], [14, 25, 36]]
-      expect(c.data).to be == expected
+      expect(numo(c.data)).to be == expected
     end
 
     it "correctly reduces the gradient for the broadcasted tensor" do
@@ -91,12 +91,12 @@ describe Maurograd::Tensor do
       c.backward(grad_output)
 
       # For 'a', the gradient must be identical to grad_output (2x3).
-      expect(a.grad).to be == grad_output
+      expect(numo(a.grad)).to be == grad_output
 
       # For 'b' (the bias), the gradient must be the sum along the batch axis.
       # Expected result: [1+1, 1+1, 1+1] -> [2, 2, 2] with shape [1, 3].
       expect(b.grad.shape).to be == [1, 3]
-      expect(b.grad).to be == Numo::SFloat[[2, 2, 2]]
+      expect(numo(b.grad)).to be == Numo::SFloat[[2, 2, 2]]
     end
   end
 end

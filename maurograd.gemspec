@@ -13,8 +13,8 @@ Gem::Specification.new do |spec|
     Maurograd is a tensor-based automatic differentiation framework for
     Ruby, written to be read end to end. Tensors and the autograd engine are
     plain Ruby; the math runs on a pluggable backend. The default CPU
-    backend uses Numo::NArray plus a C extension for convolution, pooling,
-    ReLU and BatchNorm (BLAS from Apple's Accelerate on macOS, OpenBLAS
+    backend is a C extension with its own N-dimensional arrays and kernels
+    (BLAS and LAPACK from Apple's Accelerate on macOS, OpenBLAS
     elsewhere). Includes SGD with momentum, Adam, Dropout and BatchNorm.
     An Apple Silicon GPU backend is available separately, in the
     maurograd-mlx gem.
@@ -36,16 +36,17 @@ Gem::Specification.new do |spec|
     `git ls-files -z`.split("\x0").select do |f|
       next false if f == "lib/maurograd/backends/mlx.rb" || f == "lib/maurograd-mlx.rb"
 
-      f.start_with?("lib/", "ext/maurograd_ext/", "ext/maurograd_cpu/", "examples/") ||
+      f.start_with?("lib/", "ext/maurograd_cpu/", "examples/") ||
         %w[sig/maurograd.rbs sig/maurograd_ir.rbs sig/maurograd_eager.rbs README.md LICENSE CHANGELOG.md].include?(f)
     end
   end
 
   spec.require_paths = ["lib"]
-  spec.extensions = ["ext/maurograd_ext/extconf.rb", "ext/maurograd_cpu/extconf.rb"]
+  spec.extensions = ["ext/maurograd_cpu/extconf.rb"]
 
-  spec.add_dependency "numo-narray-alt", "~> 0.9.11"
-  spec.add_dependency "numo-linalg-alt", "~> 0.7.1"
-
+  # Numo is only for the tests, which check the kernels against it, and
+  # for programs that convert to and from it (Tensor#to_numo).
+  spec.add_development_dependency "numo-narray-alt", "~> 0.9.11"
+  spec.add_development_dependency "numo-linalg-alt", "~> 0.7.1"
   spec.add_development_dependency "sus", "~> 0.35.0"
 end

@@ -80,15 +80,16 @@ describe Maurograd::Layers::GroupNorm do
       (subject.new(2, 4, affine: affine).call(input) * upstream).sum.backward
       input.grad
     end
-    expect((grads[0] - grads[1]).abs.max).to be < 1e-6
+    expect((numo(grads[0]) - numo(grads[1])).abs.max).to be < 1e-6
   end
 
   it "has a C kernel that checks its arguments" do
-    x = Numo::SFloat.zeros(2, 6, 2, 2)
-    expect { Maurograd::Ext.group_norm_forward(x, nil, nil, 4, 1e-5) }.to raise_exception(ArgumentError, message: be =~ /multiple/)
-    expect { Maurograd::Ext.group_norm_forward(x, Numo::SFloat.ones(5), nil, 3, 1e-5) }.to raise_exception(ArgumentError, message: be =~ /6 elements/)
-    _, x_hat, inv = Maurograd::Ext.group_norm_forward(x, nil, nil, 3, 1e-5)
-    expect { Maurograd::Ext.group_norm_backward(x, x_hat, inv, nil, 2) }.to raise_exception(ArgumentError, message: be =~ /N \* G/)
+    x = cpu(Numo::SFloat.zeros(2, 6, 2, 2))
+    ones = cpu(Numo::SFloat.ones(6))
+    expect { Maurograd::CPU.group_norm(x, ones, nil, 4, 1e-5) }.to raise_exception(ArgumentError, message: be =~ /multiple/)
+    expect { Maurograd::CPU.group_norm(x, cpu(Numo::SFloat.ones(5)), nil, 3, 1e-5) }.to raise_exception(ArgumentError, message: be =~ /6 elements/)
+    _, x_hat, inv = Maurograd::CPU.group_norm(x, ones, nil, 3, 1e-5)
+    expect { Maurograd::CPU.group_norm_grad(cpu(Numo::SFloat.zeros(2, 6, 2)), x_hat, inv, ones, 3) }.to raise_exception(ArgumentError, message: be =~ /differ in shape/)
   end
 
   it "rejects channel counts that don't divide into the groups, and inputs with other channel counts" do

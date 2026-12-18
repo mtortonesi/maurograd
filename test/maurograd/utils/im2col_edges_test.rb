@@ -72,28 +72,12 @@ describe "The C im2col and col2im at the edges" do
     it "matches plain loops for #{shape}, kernel #{kh}x#{kw}, stride #{stride}, padding #{pad}" do
       Maurograd.seed!(5)
       x = Numo::SFloat.new(*shape).rand_norm
-      col = Maurograd::Ext.im2col(x, kh, kw, stride, pad)
-      expect(col).to be == reference_im2col(x, kh, kw, stride, pad)
+      col = Maurograd::Utils.im2col(x, kh, kw, stride, pad)
+      expect(numo(col)).to be == reference_im2col(x, kh, kw, stride, pad)
 
       dcol = Numo::SFloat.new(*col.shape).rand_norm
-      dx = Maurograd::Ext.col2im(dcol, shape, kh, kw, stride, pad)
-      expect((dx - reference_col2im(dcol, shape, kh, kw, stride, pad)).abs.max).to be < 1e-5
+      dx = Maurograd::Utils.col2im(dcol, shape, kh, kw, stride, pad)
+      expect((numo(dx) - reference_col2im(dcol, shape, kh, kw, stride, pad)).abs.max).to be < 1e-5
     end
-  end
-
-  it "makes the convolution's backward raise on a non-finite gradient, wherever it is" do
-    x = Numo::SFloat.new(1, 2, 5, 5).rand_norm
-    w = Numo::SFloat.new(3, 2, 3, 3).rand_norm
-    # 27 elements: the last one is in the tail after the blocks of 8.
-    [0, 13, 26].product([Float::NAN, Float::INFINITY, -Float::INFINITY]).each do |i, bad|
-      g = Numo::SFloat.new(1, 3, 3, 3).rand_norm
-      g[i] = bad
-      [[true, false, false], [false, true, false], [false, false, true]].each do |flags|
-        expect { Maurograd::Ext.conv2d_backward(x, w, g, 1, 0, *flags, {}) }
-          .to raise_exception(RuntimeError, message: be =~ /NaN\/Inf/)
-      end
-    end
-    expect { Maurograd::Ext.conv2d_backward(x, w, Numo::SFloat.new(1, 3, 3, 3).rand_norm, 1, 0, true, true, true, {}) }
-      .not.to raise_exception
   end
 end

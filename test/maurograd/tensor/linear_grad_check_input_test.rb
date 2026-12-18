@@ -5,9 +5,9 @@ describe "Linear grad-check (input element)" do
     h = 1e-4
     tol = 1e-5
 
-    x = Maurograd::Tensor.new(Numo::SFloat.new(2, 3).rand, requires_grad: true)
-    w = Maurograd::Tensor.new(Numo::SFloat.new(4, 3).rand, requires_grad: true)
-    b = Maurograd::Tensor.new(Numo::SFloat.new(4).rand, requires_grad: true)
+    x = Maurograd::Tensor.new(Numo::DFloat.new(2, 3).rand, requires_grad: true)
+    w = Maurograd::Tensor.new(Numo::DFloat.new(4, 3).rand, requires_grad: true)
+    b = Maurograd::Tensor.new(Numo::DFloat.new(4).rand, requires_grad: true)
 
     y = x.linear(w, b)
     loss = (y**2).sum # sum(y^2)
@@ -15,19 +15,19 @@ describe "Linear grad-check (input element)" do
 
     i = 0
     j = 1
-    g_analytic = x.grad[i, j]
+    g_analytic = numo(x.grad)[i, j]
 
-    orig = x.data[i, j]
+    orig = numo(x.data)[i, j]
 
-    x.data[i, j] = orig + h
+    set_element(x, [i, j], orig + h)
     y1 = x.linear(w, b)
-    l1 = (y1**2).sum.data
+    l1 = (y1**2).sum.item
 
-    x.data[i, j] = orig - h
+    set_element(x, [i, j], orig - h)
     y2 = x.linear(w, b)
-    l2 = (y2**2).sum.data
+    l2 = (y2**2).sum.item
 
-    x.data[i, j] = orig
+    set_element(x, [i, j], orig)
 
     g_num = (l1 - l2) / (2.0 * h)
     diff = (g_analytic - g_num).abs

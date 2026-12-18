@@ -7,11 +7,12 @@
  *   operators (+ - * / ** and unary -) work between arrays and with Ruby
  *   Numerics on either side, as the backend contract requires.
  * - Module functions on Maurograd::MLX expose the MLX primitives used by
- *   lib/maurograd/backends/mlx.rb, plus conversion to/from Numo arrays,
+ *   lib/maurograd/backends/mlx.rb, plus conversion to and from binary
+ *   strings (how host arrays, Maurograd::CPU::Array, cross over),
  *   evaluation, and vjp (vector-Jacobian product) of a Ruby block.
  *
  * MLX is lazy: operations only record a graph, and computation happens
- * when an array is evaluated (MLX.eval, or reading it back with to_numo).
+ * when an array is evaluated (MLX.eval, or reading it back with to_binary).
  *
  * Errors: MLX reports failures through an error handler plus a non-zero
  * return code. We install a handler that only records the message; every
@@ -19,23 +20,12 @@
  * never raise (longjmp) from inside a callback MLX's C++ code is running.
  */
 #include "ruby.h"
-#include "numo/narray.h"
-
-/* The first element of a Numo array's data. A view (a slice such as
- * x[3...6, false]) shares its parent's buffer, which
- * na_get_pointer_for_read/write return the start of: its own elements
- * begin na_get_offset bytes in. A contiguous view with an offset passes
- * the contiguity checks, so without the offset its elements would be read
- * from the parent's first ones. */
-#define na_data_for_read(v) ((void *)(na_get_pointer_for_read(v) + na_get_offset(v)))
-#define na_data_for_write(v) ((void *)(na_get_pointer_for_write(v) + na_get_offset(v)))
 #include "mlx/c/mlx.h"
 
 #include <stdio.h>
 #include <string.h>
 
 static VALUE mMaurograd, mMLX, cArray, eMLXError;
-static VALUE cSFloat, cInt32;
 
 static mlx_stream g_stream;     /* stream of the current device */
 static mlx_stream g_cpu_stream; /* MLX runs linear algebra on the CPU only */
@@ -231,30 +221,40 @@ static VALUE arr_dtype(VALUE self)
 
 /* ---------- conversion ---------- */
 
-static VALUE mlx_from_numo(VALUE self, VALUE vna)
+static mlx_dtype dtype_arg(VALUE vdtype)
 {
-    mlx_dtype dt;
-    if (rb_obj_is_kind_of(vna, cSFloat)) dt = MLX_FLOAT32;
-    else if (rb_obj_is_kind_of(vna, cInt32)) dt = MLX_INT32;
-    else rb_raise(rb_eTypeError, "from_numo needs a Numo::SFloat or Numo::Int32");
-    if (!RTEST(na_check_contiguous(vna))) rb_raise(rb_eArgError, "from_numo needs a contiguous array");
+    if (vdtype == ID2SYM(rb_intern("f32"))) return MLX_FLOAT32;
+    if (vdtype == ID2SYM(rb_intern("i32"))) return MLX_INT32;
+    rb_raise(rb_eArgError, "MLX arrays here are :f32 or :i32, not %" PRIsVALUE, vdtype);
+}
 
-    narray_t *na;
-    GetNArray(vna, na);
+/* MLX.from_binary(bytes, dtype, shape): an array of the values in bytes
+ * (row-major, the machine's byte order), dtype :f32 or :i32. */
+static VALUE mlx_from_binary(VALUE self, VALUE vbytes, VALUE vdtype, VALUE vshape)
+{
+    mlx_dtype dt = dtype_arg(vdtype);
+    StringValue(vbytes);
+    Check_Type(vshape, T_ARRAY);
+    long nd = RARRAY_LEN(vshape);
+    if (nd > 16) rb_raise(rb_eArgError, "too many dimensions");
     int shape[16];
-    if (na->ndim > 16) rb_raise(rb_eArgError, "too many dimensions");
-    for (int i = 0; i < na->ndim; i++) shape[i] = (int)na->shape[i];
-
-    const void *ptr = na_data_for_read(vna);
-    /* mlx_array_new_data copies the buffer, so the Numo array can go away. */
-    mlx_array a = mlx_array_new_data(ptr, shape, na->ndim, dt);
-    RB_GC_GUARD(vna);
+    size_t n = 1;
+    for (long i = 0; i < nd; i++) {
+        long d = NUM2LONG(rb_ary_entry(vshape, i));
+        if (d < 0 || d > INT32_MAX) rb_raise(rb_eArgError, "invalid dimension %ld", d);
+        shape[i] = (int)d;
+        n *= (size_t)d;
+    }
+    if ((size_t)RSTRING_LEN(vbytes) != n * 4) rb_raise(rb_eArgError, "%zu values need %zu bytes, got %ld", n, n * 4, RSTRING_LEN(vbytes));
+    /* mlx_array_new_data copies the buffer, so the string can go away. */
+    mlx_array a = mlx_array_new_data(RSTRING_PTR(vbytes), shape, (int)nd, dt);
+    RB_GC_GUARD(vbytes);
     return wrap(a);
 }
 
-/* Evaluates `va` and copies it into a new Numo array (SFloat, or Int32 for
- * int32 arrays). Other dtypes are converted to float32 first. */
-static VALUE mlx_to_numo(VALUE self, VALUE va)
+/* MLX.to_binary(a): evaluates a and returns [bytes, dtype, shape], dtype
+ * :i32 for int32 arrays and :f32 for every other (converted). */
+static VALUE mlx_to_binary(VALUE self, VALUE va)
 {
     mlx_array a = get(va);
     mlx_dtype dt = mlx_array_dtype(a);
@@ -274,25 +274,20 @@ static VALUE mlx_to_numo(VALUE self, VALUE va)
 
     size_t nd = mlx_array_ndim(c);
     const int *sh = mlx_array_shape(c);
-    size_t shape[16];
-    if (nd > 16) rb_raise(rb_eArgError, "too many dimensions");
-    for (size_t i = 0; i < nd; i++) shape[i] = (size_t)sh[i];
+    VALUE vshape = rb_ary_new_capa((long)nd);
+    for (size_t i = 0; i < nd; i++) rb_ary_push(vshape, INT2NUM(sh[i]));
 
-    VALUE out = nary_new(dt == MLX_FLOAT32 ? cSFloat : cInt32, (int)nd, shape);
     size_t n = mlx_array_size(c);
-    void *dst = na_data_for_write(out);
     const void *src = (dt == MLX_FLOAT32) ? (const void *)mlx_array_data_float32(c)
                                           : (const void *)mlx_array_data_int32(c);
     if (n && !src) rb_raise(eMLXError, "could not read array data");
-    if (n) memcpy(dst, src, n * 4);
+    VALUE bytes = rb_str_new(n ? src : NULL, (long)(n * 4));
 
     RB_GC_GUARD(vc);
     RB_GC_GUARD(keep);
     RB_GC_GUARD(va);
-    return out;
+    return rb_ary_new_from_args(3, bytes, ID2SYM(rb_intern(dt == MLX_FLOAT32 ? "f32" : "i32")), vshape);
 }
-
-static VALUE arr_to_numo(VALUE self) { return mlx_to_numo(Qnil, self); }
 
 /* ---------- creation, randomness ---------- */
 
@@ -743,10 +738,6 @@ static VALUE mlx_set_device_rb(VALUE self, VALUE vdev)
 
 void Init_maurograd_mlx(void)
 {
-    VALUE cNumo = rb_const_get(rb_cObject, rb_intern("Numo"));
-    cSFloat = rb_const_get(cNumo, rb_intern("SFloat"));
-    cInt32 = rb_const_get(cNumo, rb_intern("Int32"));
-
     mMaurograd = rb_define_module("Maurograd");
     mMLX = rb_define_module_under(mMaurograd, "MLX");
     eMLXError = rb_define_class_under(mMLX, "Error", rb_eStandardError);
@@ -771,10 +762,9 @@ void Init_maurograd_mlx(void)
     rb_define_method(cArray, "shape", arr_shape, 0);
     rb_define_method(cArray, "size", arr_size, 0);
     rb_define_method(cArray, "dtype", arr_dtype, 0);
-    rb_define_method(cArray, "to_numo", arr_to_numo, 0);
 
-    rb_define_module_function(mMLX, "from_numo", mlx_from_numo, 1);
-    rb_define_module_function(mMLX, "to_numo", mlx_to_numo, 1);
+    rb_define_module_function(mMLX, "from_binary", mlx_from_binary, 3);
+    rb_define_module_function(mMLX, "to_binary", mlx_to_binary, 1);
     rb_define_module_function(mMLX, "zeros", mlx_zeros_rb, 1);
     rb_define_module_function(mMLX, "ones", mlx_ones_rb, 1);
     rb_define_module_function(mMLX, "bernoulli", mlx_bernoulli_rb, 2);

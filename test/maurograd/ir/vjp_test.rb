@@ -7,9 +7,9 @@ describe "Maurograd::IR.vjp" do
     expect(df.name).to be == :f_vjp
     expect(df.params.map(&:type)).to be == [ir.f32(2)] * 4
     expect(df.returns.map(&:type)).to be == [ir.f32(2)] * 2
-    dx, dy = ir::Interpreter.run(df, [Numo::SFloat[1, 2], Numo::SFloat[3, 4], Numo::SFloat[1, 1], Numo::SFloat[10, 10]], backend: :cpu)
-    expect(dx).to be == Numo::SFloat[3 - 10, 4 - 10]
-    expect(dy).to be == Numo::SFloat[1, 2]
+    dx, dy = run_cpu(df, [Numo::SFloat[1, 2], Numo::SFloat[3, 4], Numo::SFloat[1, 1], Numo::SFloat[10, 10]])
+    expect(numo(dx)).to be == Numo::SFloat[3 - 10, 4 - 10]
+    expect(numo(dy)).to be == Numo::SFloat[1, 2]
   end
 
   it "passes several results' gradients to a rule as an Array, with zeros for unused results" do
@@ -69,9 +69,9 @@ describe "Maurograd::IR.vjp" do
 
   it "ignores non-differentiable ops" do
     f = ir::Builder.function(:f, x: ir.f32(2), y: ir.f32(2)) { |b, x, y| b.mul(x, b.greater(x, y)) }
-    dx, dy = ir::Interpreter.run(ir.vjp(f), [Numo::SFloat[1, 5], Numo::SFloat[2, 2], Numo::SFloat[1, 1]], backend: :cpu)
-    expect(dx).to be == Numo::SFloat[0, 1]
-    expect(dy).to be == Numo::SFloat[0, 0]
+    dx, dy = run_cpu(ir.vjp(f), [Numo::SFloat[1, 5], Numo::SFloat[2, 2], Numo::SFloat[1, 1]])
+    expect(numo(dx)).to be == Numo::SFloat[0, 1]
+    expect(numo(dy)).to be == Numo::SFloat[0, 0]
   end
 
   it "rejects a rule that gives gradients of the wrong types" do

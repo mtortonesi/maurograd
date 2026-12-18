@@ -19,7 +19,7 @@ describe "Maurograd.no_grad" do
     expect(Maurograd.grad_enabled?).to be == true
 
     (w * w).sum.backward
-    expect(w.grad.to_a).to be == [2.0, 4.0]
+    expect(numo(w.grad).to_a).to be == [2.0, 4.0]
   end
 
   it "restores recording when the block raises" do

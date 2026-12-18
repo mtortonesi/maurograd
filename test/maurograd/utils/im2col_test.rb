@@ -45,7 +45,7 @@ describe Maurograd::Utils do
           [11, 12, 15, 16]
         ]
 
-        expect(col).to be == expected
+        expect(numo(col)).to be == expected
       end
     end
 
@@ -77,27 +77,27 @@ describe Maurograd::Utils do
         # (0,0): patch over padded top-left corner:
         # [0 0
         #  0 1] -> [0,0,0,1]
-        expect(col[0, true]).to be == Numo::SFloat[0, 0, 0, 1]
+        expect(numo(col)[0, true]).to be == Numo::SFloat[0, 0, 0, 1]
 
         # (0,1): patch:
         # [0 0
         #  1 2] -> [0,0,1,2]
-        expect(col[1, true]).to be == Numo::SFloat[0, 0, 1, 2]
+        expect(numo(col)[1, true]).to be == Numo::SFloat[0, 0, 1, 2]
 
         # (1,0): patch:
         # [0 1
         #  0 3] -> [0,1,0,3]
-        expect(col[3, true]).to be == Numo::SFloat[0, 1, 0, 3]
+        expect(numo(col)[3, true]).to be == Numo::SFloat[0, 1, 0, 3]
 
         # (1,1): patch fully inside original data:
         # [1 2
         #  3 4] -> [1,2,3,4]
-        expect(col[4, true]).to be == Numo::SFloat[1, 2, 3, 4]
+        expect(numo(col)[4, true]).to be == Numo::SFloat[1, 2, 3, 4]
 
         # (2,2): bottom-right corner:
         # [4 0
         #  0 0] -> [4,0,0,0]
-        expect(col[8, true]).to be == Numo::SFloat[4, 0, 0, 0]
+        expect(numo(col)[8, true]).to be == Numo::SFloat[4, 0, 0, 0]
       end
     end
 
@@ -127,7 +127,7 @@ describe Maurograd::Utils do
           [5],
           [6]
         ]
-        expect(col).to be == expected
+        expect(numo(col)).to be == expected
       end
     end
   end

@@ -10,7 +10,7 @@ describe "Maurograd.seed!" do
     Maurograd.seed!(42)
     b = Maurograd::Layers::Conv2D.new(2, 3, 3)
 
-    expect(a.weights.data).to be == b.weights.data
+    expect(numo(a.weights.data)).to be == numo(b.weights.data)
   end
 
   it "makes unseeded Linear weight init reproducible" do
@@ -20,7 +20,7 @@ describe "Maurograd.seed!" do
     Maurograd.seed!(7)
     b = Maurograd::Layers::Linear.new(10, 5)
 
-    expect(a.weights.data).to be == b.weights.data
+    expect(numo(a.weights.data)).to be == numo(b.weights.data)
   end
 
   it "reproduces the same sequence across multiple layers built in order" do
@@ -32,8 +32,8 @@ describe "Maurograd.seed!" do
     b1 = Maurograd::Layers::Conv2D.new(1, 4, 3)
     b2 = Maurograd::Layers::Linear.new(10, 2)
 
-    expect(a1.weights.data).to be == b1.weights.data
-    expect(a2.weights.data).to be == b2.weights.data
+    expect(numo(a1.weights.data)).to be == numo(b1.weights.data)
+    expect(numo(a2.weights.data)).to be == numo(b2.weights.data)
   end
 
   it "gives different seeds different weights" do
@@ -43,7 +43,7 @@ describe "Maurograd.seed!" do
     Maurograd.seed!(2)
     b = Maurograd::Layers::Conv2D.new(2, 3, 3)
 
-    expect(a.weights.data.ne(b.weights.data).any?).to be == true
+    expect(numo(a.weights.data).ne(numo(b.weights.data)).any?).to be == true
   end
 
   it "does not affect Datasets::Batching, which has its own independent seed" do

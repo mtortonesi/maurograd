@@ -25,10 +25,10 @@ describe Maurograd::Utils do
       expect(res.shape).to be == [4, 4]
 
       # Check the first row (first window: [[1, 2], [4, 5]]).
-      expect(res[0, true]).to be == Numo::SFloat[1, 2, 4, 5]
+      expect(numo(res)[0, true]).to be == Numo::SFloat[1, 2, 4, 5]
 
       # Check the last row (last window: [[5, 6], [8, 9]]).
-      expect(res[3, true]).to be == Numo::SFloat[5, 6, 8, 9]
+      expect(numo(res)[3, true]).to be == Numo::SFloat[5, 6, 8, 9]
     end
 
     it "correctly handles the stride" do
@@ -36,7 +36,7 @@ describe Maurograd::Utils do
       res = Maurograd::Utils.im2col(input, 2, 2, 2, 0)
 
       expect(res.shape).to be == [1, 4]
-      expect(res[0, true]).to be == Numo::SFloat[1, 2, 4, 5]
+      expect(numo(res)[0, true]).to be == Numo::SFloat[1, 2, 4, 5]
     end
   end
 
@@ -57,7 +57,7 @@ describe Maurograd::Utils do
         [2, 4, 2],
         [1, 2, 1]]]]
 
-      expect(res).to be == expected
+      expect(numo(res)).to be == expected
     end
   end
 end

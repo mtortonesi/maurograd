@@ -44,6 +44,4 @@ Gem::Specification.new do |spec|
   # may change between minor releases before 1.0.
   major, minor, = Maurograd::VERSION.split(".")
   spec.add_dependency "maurograd", "~> #{major}.#{minor}.0"
-  # Its headers are needed to compile the extension.
-  spec.add_dependency "numo-narray-alt", "~> 0.9.11"
 end

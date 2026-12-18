@@ -243,6 +243,60 @@ static VALUE cpu_conv_transpose2d(VALUE mod, VALUE vx, VALUE vw, VALUE vstride, 
     return vy;
 }
 
+/* CPU.im2col(x, kernel, stride, padding): each receptive field of x [N,
+ * C, H, W] as a row, [N * OH * OW, C * Kh * Kw] (zeros for padding). */
+static VALUE cpu_im2col(VALUE mod, VALUE vx, VALUE vkernel, VALUE vstride, VALUE vpad)
+{
+    mg_array *x = float_operand(&vx, "x", 4, 4);
+    int kh, kw;
+    pair(vkernel, "kernel", &kh, &kw);
+    mg_array w = { 0 };
+    w.ndim = 4;
+    w.shape[0] = 1;
+    w.shape[1] = x->shape[1];
+    w.shape[2] = kh;
+    w.shape[3] = kw;
+    conv_args a;
+    conv_setup(&a, x, &w, NUM2INT(vstride), NUM2INT(vpad));
+    ssize_t shape[2] = { a.rows, a.K };
+    VALUE vcol = mg_new(x->dtype, 2, shape);
+    if (x->dtype == MG_F32) im2col_f32(mg_data(x), mg_data(mg_get(vcol)), a.N, a.C, a.H, a.W, kh, kw, a.stride, a.pad, a.OH, a.OW);
+    else im2col_f64(mg_data(x), mg_data(mg_get(vcol)), a.N, a.C, a.H, a.W, kh, kw, a.stride, a.pad, a.OH, a.OW);
+    RB_GC_GUARD(vx);
+    return vcol;
+}
+
+/* CPU.col2im(col, x_shape, kernel, stride, padding): the adjoint of
+ * im2col, each row added back into its receptive field of an array of
+ * x_shape [N, C, H, W]. */
+static VALUE cpu_col2im(VALUE mod, VALUE vcol, VALUE vshape, VALUE vkernel, VALUE vstride, VALUE vpad)
+{
+    mg_array *col = float_operand(&vcol, "col", 2, 2);
+    int kh, kw;
+    pair(vkernel, "kernel", &kh, &kw);
+    ssize_t shape[MG_MAXDIM];
+    if (mg_parse_shape(vshape, shape) != 4) rb_raise(rb_eArgError, "x_shape must be [N, C, H, W]");
+    for (int i = 0; i < 4; i++) if (shape[i] <= 0) rb_raise(rb_eArgError, "x_shape entries must be positive");
+    mg_array x = { 0 };
+    x.ndim = 4;
+    memcpy(x.shape, shape, sizeof(ssize_t) * 4);
+    mg_array w = { 0 };
+    w.ndim = 4;
+    w.shape[0] = 1;
+    w.shape[1] = shape[1];
+    w.shape[2] = kh;
+    w.shape[3] = kw;
+    conv_args a;
+    conv_setup(&a, &x, &w, NUM2INT(vstride), NUM2INT(vpad));
+    if (col->shape[0] != a.rows || col->shape[1] != a.K)
+        rb_raise(rb_eArgError, "col must have shape [%d, %d] for this x_shape and window", a.rows, a.K);
+    VALUE vdx = mg_new_zeroed(col->dtype, 4, shape);
+    if (col->dtype == MG_F32) col2im_f32(mg_data(col), mg_data(mg_get(vdx)), a.N, a.C, a.H, a.W, kh, kw, a.stride, a.pad, a.OH, a.OW);
+    else col2im_f64(mg_data(col), mg_data(mg_get(vdx)), a.N, a.C, a.H, a.W, kh, kw, a.stride, a.pad, a.OH, a.OW);
+    RB_GC_GUARD(vcol);
+    return vdx;
+}
+
 /* ---------- pooling ---------- */
 
 /* CPU.maxpool2d(x, kernel, stride, padding): [y, argmax], argmax i32 of
@@ -395,6 +449,8 @@ void mg_init_nn(void)
     rb_define_module_function(mg_mCPU, "conv2d_saving", cpu_conv2d_saving, 4);
     rb_define_module_function(mg_mCPU, "conv2d_weight_grad", cpu_conv2d_weight_grad, 6);
     rb_define_module_function(mg_mCPU, "conv_transpose2d", cpu_conv_transpose2d, 5);
+    rb_define_module_function(mg_mCPU, "im2col", cpu_im2col, 4);
+    rb_define_module_function(mg_mCPU, "col2im", cpu_col2im, 5);
     rb_define_module_function(mg_mCPU, "maxpool2d", cpu_maxpool2d, 4);
     rb_define_module_function(mg_mCPU, "maxpool2d_grad", cpu_maxpool2d_grad, 3);
     rb_define_module_function(mg_mCPU, "batchnorm2d", cpu_batchnorm2d, 4);

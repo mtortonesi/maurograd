@@ -6,17 +6,17 @@ describe Maurograd::IR::Interpreter do
       s = b.add(x, y)
       [b.reduce_sum(s, axes: 0), s, x]
     end
-    x = Numo::SFloat[[1, 2, 3], [4, 5, 6]]
-    y = Numo::SFloat[10, 20, 30]
+    x = cpu(Numo::SFloat[[1, 2, 3], [4, 5, 6]])
+    y = cpu(Numo::SFloat[10, 20, 30])
     total, s, same_x = ir::Interpreter.run(f, [x, y], backend: :cpu)
-    expect(total).to be == Numo::SFloat[25, 47, 69]
-    expect(s).to be == Numo::SFloat[[11, 22, 33], [14, 25, 36]]
+    expect(numo(total)).to be == Numo::SFloat[25, 47, 69]
+    expect(numo(s)).to be == Numo::SFloat[[11, 22, 33], [14, 25, 36]]
     expect(same_x).to be(:equal?, x)
   end
 
   it "runs on the default backend" do
     f = ir::Builder.function(:f, x: ir.f64(2)) { |b, x| b.neg(x) }
-    expect(ir::Interpreter.run(f, [Numo::DFloat[1, -2]])).to be == [Numo::DFloat[-1, 2]]
+    expect(ir::Interpreter.run(f, [cpu(Numo::DFloat[1, -2])]).map { |a| numo(a) }).to be == [Numo::DFloat[-1, 2]]
   end
 
   it "passes attributes in declaration order, however the operation lists them" do
@@ -25,18 +25,18 @@ describe Maurograd::IR::Interpreter do
     op = ir.registry.fetch(:reduce_sum)
     operation = ir::Operation.new(op: op, operands: [x], attrs: {keepdims: true, axes: [0]}, results: [y])
     f = ir::Verifier.verify!(ir::Function.new(:f, [x], [operation], [y]))
-    expect(ir::Interpreter.run(f, [Numo::SFloat[[1, 2], [3, 4]]], backend: :cpu)).to be == [Numo::SFloat[[4, 6]]]
+    expect(ir::Interpreter.run(f, [cpu(Numo::SFloat[[1, 2], [3, 4]])], backend: :cpu).map { |a| numo(a) }).to be == [Numo::SFloat[[4, 6]]]
   end
 
   it "checks the arguments" do
     f = ir::Builder.function(:f, x: ir.f32(2), y: ir.f32(2)) { |b, x, y| b.add(x, y) }
-    a = Numo::SFloat[1, 2]
+    a = cpu(Numo::SFloat[1, 2])
     {
       [a] => "@f takes 2 arguments, got 1",
-      [a, Numo::DFloat[1, 2]] => "@f: argument 1 should be f32[2], got f64 of shape [2]",
-      [Numo::SFloat[1, 2, 3], a] => "@f: argument 0 should be f32[2], got f32 of shape [3]",
-      [a, Numo::UInt8[1, 2]] => "@f: argument 1 should be f32[2], got an array with no IR dtype of shape [2]",
-      [a, [1.0, 2.0]] => "@f: argument 1 should be a native array of cpu, got Array"
+      [a, cpu(Numo::DFloat[1, 2])] => "@f: argument 1 should be f32[2], got f64 of shape [2]",
+      [cpu(Numo::SFloat[1, 2, 3]), a] => "@f: argument 0 should be f32[2], got f32 of shape [3]",
+      [a, [1.0, 2.0]] => "@f: argument 1 should be a native array of cpu, got Array",
+      [a, Numo::SFloat[1, 2]] => "@f: argument 1 should be a native array of cpu, got Numo::SFloat"
     }.each do |args, message|
       expect { ir::Interpreter.run(f, args, backend: :cpu) }.to raise_exception(ArgumentError, message: be == message)
     end
@@ -49,7 +49,7 @@ describe Maurograd::IR::Interpreter do
       infer { |x| x }
     end
     f = ir::Builder.function(:f, registry: registry, x: ir.f32(2)) { |b, x| b.frobnicate(x) }
-    expect { ir::Interpreter.run(f, [Numo::SFloat[1, 2]], backend: :cpu) }.to raise_exception(
+    expect { run_cpu(f, [cpu(Numo::SFloat[1, 2])]) }.to raise_exception(
       NotImplementedError, message: be == "backend cpu has no kernel for frobnicate"
     )
   end
@@ -72,7 +72,7 @@ describe Maurograd::IR::Interpreter do
 
         def native?(x) = x.is_a?(Numo::NArray)
 
-        def ir_dtype(x) = Maurograd::Backends::CPU.ir_dtype(x)
+        def ir_dtype(x) = NumoInterop.numo_dtype(x)
       end
     end
 

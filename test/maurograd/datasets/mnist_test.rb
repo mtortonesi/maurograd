@@ -44,8 +44,8 @@ describe Maurograd::Datasets::MNIST do
 
       expect(x.shape).to be == [n, 1, 28, 28]
       expect(y.shape).to be == [n]
-      expect(x.min).to be >= 0.0
-      expect(x.max).to be <= 1.0
+      expect(numo(x).min).to be >= 0.0
+      expect(numo(x).max).to be <= 1.0
     end
   end
 
@@ -70,8 +70,8 @@ describe Maurograd::Datasets::MNIST do
       x, _y = Maurograd::Datasets::MNIST.load(root: dir, split: :test, normalize: false)
 
       expect(x.shape).to be == [n, 1, 28, 28]
-      expect(x.min).to be >= 0
-      expect(x.max).to be <= 255
+      expect(numo(x).min).to be >= 0
+      expect(numo(x).max).to be <= 255
     end
   end
 end

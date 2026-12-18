@@ -40,9 +40,9 @@ describe "IR gradient rules against finite differences" do
     f = ir::Builder.function(:f, x: ir.f64(2), unused: ir.f64(3), i: ir.i32(2)) do |bld, x, _unused, i|
       bld.mul(x, bld.cast(i, dtype: :f64))
     end
-    dx, dunused, di = ir::Interpreter.run(ir.vjp(f), [Numo::DFloat[1, 2], Numo::DFloat[1, 2, 3], Numo::Int32[3, 4], Numo::DFloat[1, 1]], backend: :cpu)
-    expect(dx).to be == Numo::DFloat[3, 4]
-    expect(dunused).to be == Numo::DFloat.zeros(3)
-    expect(di).to be == Numo::Int32.zeros(2)
+    dx, dunused, di = run_cpu(ir.vjp(f), [Numo::DFloat[1, 2], Numo::DFloat[1, 2, 3], Numo::Int32[3, 4], Numo::DFloat[1, 1]])
+    expect(numo(dx)).to be == Numo::DFloat[3, 4]
+    expect(numo(dunused)).to be == Numo::DFloat.zeros(3)
+    expect(numo(di)).to be == Numo::Int32.zeros(2)
   end
 end

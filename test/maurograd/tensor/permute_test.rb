@@ -13,7 +13,7 @@ describe "Tensor#permute and #transpose" do
     y = Maurograd::Tensor.new(xd).permute(0, 2, 3, 1)
 
     expect(y.shape).to be == [2, 4, 5, 3]
-    expect(y.data).to be == xd.transpose(0, 2, 3, 1)
+    expect(numo(y.data)).to be == xd.transpose(0, 2, 3, 1)
   end
 
   it "backpropagates through permute with the inverse permutation" do
@@ -26,7 +26,7 @@ describe "Tensor#permute and #transpose" do
     weighted_loss(y, w).backward
 
     expect(x.grad.shape).to be == [2, 3, 4, 5]
-    expect(x.grad).to be == w.transpose(0, 3, 1, 2) # NHWC -> NCHW
+    expect(numo(x.grad)).to be == w.transpose(0, 3, 1, 2) # NHWC -> NCHW
   end
 
   it "backpropagates through transpose (last two axes by default)" do
@@ -38,7 +38,7 @@ describe "Tensor#permute and #transpose" do
     weighted_loss(y, w).backward
 
     expect(y.creator.op.name).to be == :transpose
-    expect(x.grad).to be == w.transpose
+    expect(numo(x.grad)).to be == w.transpose
   end
 
   it "backpropagates through transpose of two chosen axes" do
@@ -49,12 +49,12 @@ describe "Tensor#permute and #transpose" do
 
     weighted_loss(y, w).backward
 
-    expect(x.grad).to be == w.transpose(2, 1, 0)
+    expect(numo(x.grad)).to be == w.transpose(2, 1, 0)
   end
 
   it "accepts negative axes" do
     x = Maurograd::Tensor.new(Numo::SFloat.new(2, 3, 4).seq)
-    expect(x.permute(0, -1, -2).data).to be == x.data.transpose(0, 2, 1)
+    expect(numo(x.permute(0, -1, -2).data)).to be == numo(x.data).transpose(0, 2, 1)
   end
 
   it "matches a numerical gradient when feeding a Linear layer" do
@@ -77,7 +77,7 @@ describe "Tensor#permute and #transpose" do
       minus[i, j] -= eps
       numeric = (loss_of.call(Maurograd::Tensor.new(Numo::SFloat.cast(plus))).item -
                  loss_of.call(Maurograd::Tensor.new(Numo::SFloat.cast(minus))).item) / (2 * eps)
-      expect((x.grad[i, j] - numeric).abs).to be < 1e-2
+      expect((numo(x.grad)[i, j] - numeric).abs).to be < 1e-2
     end
   end
 

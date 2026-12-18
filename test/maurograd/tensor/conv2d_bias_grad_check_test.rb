@@ -19,9 +19,9 @@ describe "Tensor#conv2d with a bias" do
     pad = 1
 
     # Random but small to keep numerics stable
-    x = Numo::SFloat.new(n, c, h, w).rand - 0.5
-    ww = (Numo::SFloat.new(cout, c, kh, kw).rand - 0.5) * 0.1
-    b = (Numo::SFloat.new(cout).rand - 0.5) * 0.1
+    x = Numo::DFloat.new(n, c, h, w).rand - 0.5
+    ww = (Numo::DFloat.new(cout, c, kh, kw).rand - 0.5) * 0.1
+    b = (Numo::DFloat.new(cout).rand - 0.5) * 0.1
 
     xt = Maurograd::Tensor.new(x, requires_grad: false)
     wt = Maurograd::Tensor.new(ww, requires_grad: false)
@@ -48,17 +48,17 @@ describe "Tensor#conv2d with a bias" do
       Maurograd::Tensor.new(b_plus, requires_grad: false),
       stride: stride, padding: pad
     )
-    loss_plus = out_plus.sum.data.to_f
+    loss_plus = out_plus.sum.item
 
     out_minus = Maurograd::Tensor.new(x, requires_grad: false).conv2d(
       Maurograd::Tensor.new(ww, requires_grad: false),
       Maurograd::Tensor.new(b_minus, requires_grad: false),
       stride: stride, padding: pad
     )
-    loss_minus = out_minus.sum.data.to_f
+    loss_minus = out_minus.sum.item
 
     g_num = (loss_plus - loss_minus) / (2.0 * eps)
-    g_aut = bt.grad[co].to_f
+    g_aut = numo(bt.grad)[co].to_f
 
     # Tolerance: for float32 + finite differences, 1e-2 is reasonable; tighten to 1e-3 if everything is very stable
     err = (g_aut - g_num).abs

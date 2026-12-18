@@ -5,12 +5,12 @@ describe "Tensor#relu" do
     x = Maurograd::Tensor.new(Numo::SFloat[-1.0, 0.0, 2.0], requires_grad: true)
     y = x.relu
 
-    expect(y.data).to be == Numo::SFloat[0.0, 0.0, 2.0]
+    expect(numo(y.data)).to be == Numo::SFloat[0.0, 0.0, 2.0]
 
     loss = y.sum
     loss.backward
 
     # d/dx sum(relu(x)) is [0,0,1] for [-1,0,2]
-    expect(x.grad).to be == Numo::SFloat[0.0, 0.0, 1.0]
+    expect(numo(x.grad)).to be == Numo::SFloat[0.0, 0.0, 1.0]
   end
 end

@@ -1,27 +1,25 @@
-require "numo/narray"
-require "numo/linalg"
 require_relative "../backends"
-require_relative "../ext"
+require_relative "../cpu_array"
 
 module Maurograd
   module Backends
-    # CPU backend: Numo::NArray storage, BLAS through Numo::Linalg and the
-    # maurograd_ext C extension (convolution, pooling, ReLU, BatchNorm).
+    # CPU backend: Maurograd::CPU::Array storage and the maurograd_cpu C
+    # extension's kernels (elementwise math, reductions, BLAS and LAPACK,
+    # convolution, pooling, normalization; BLAS from Apple's Accelerate on
+    # macOS, OpenBLAS elsewhere).
     #
     # This is the reference implementation of the backend interface: every
     # backend implements the same methods, with the same semantics, and the
     # cross-backend tests compare the others against this one.
     #
-    # Native arrays are Numo arrays, normally Numo::SFloat (float32). Integer
-    # arrays (e.g. class labels) are kept as they are. Float64 (DFloat) arrays
-    # are not created by Maurograd, but the operations that build new float
-    # arrays keep them float64 rather than rounding them to float32 (the
-    # gradient checks in the test suite rely on it); the C kernels are
-    # float32 only.
-    #
-    # Note: inside Maurograd::Backends, `Numo` must be written `::Numo`, or
-    # Ruby would look for Maurograd::Backends::Numo first.
+    # Native arrays are Maurograd::CPU::Array, of dtype :f32 (float32, the
+    # default), :f64 or :i32. Host data (Ruby numbers and Arrays) becomes
+    # :f32; Numo arrays, when the program has loaded Numo, keep their
+    # dtype.
     module CPU
+      # The extension's functions.
+      Lib = ::Maurograd::CPU
+
       module_function
 
       # The backend's name.
@@ -38,20 +36,20 @@ module Maurograd
       # @param x [Object]
       # @return [Boolean]
       def native?(x)
-        x.is_a?(::Numo::NArray)
+        x.is_a?(Lib::Array)
       end
 
-      # Converts host data (Numeric, Array, any Numo array) into a native
-      # array. Numo arrays are kept as they are; everything else becomes
-      # SFloat.
+      # Converts host data into a native array (see Maurograd::CPU.host):
+      # Ruby numbers and Arrays become :f32, CPU arrays are kept as they
+      # are, Numo arrays and other backends' arrays are copied.
       #
-      # @param x [Numeric, Array, Numo::NArray]
-      # @return [native array]
+      # @param x [Numeric, Array, Maurograd::CPU::Array, Numo::NArray, native array of another backend]
+      # @return [Maurograd::CPU::Array]
       def from(x)
-        native?(x) ? x : ::Numo::SFloat.cast(x)
+        native?(x) ? x : Lib.host(x)
       end
 
-      # Forces the computation of the given arrays. A no-op here: Numo
+      # Forces the computation of the given arrays. A no-op here: the CPU
       # computes eagerly. (Lazy backends such as MLX need it.)
       #
       # @param arrays [Array<native array>]
@@ -69,12 +67,23 @@ module Maurograd
         nil
       end
 
-      # Copies a native array to host memory, as a Numo array.
+      # A native array's values in host memory, as a CPU array (here, the
+      # array itself).
+      #
+      # @param x [native array]
+      # @return [Maurograd::CPU::Array]
+      def to_host(x)
+        x
+      end
+
+      # A Numo copy of a native array. Needs Numo, which Maurograd doesn't
+      # depend on: `require "numo/narray"` first.
       #
       # @param x [native array]
       # @return [Numo::NArray]
+      # @raise [LoadError] if Numo isn't loaded
       def to_numo(x)
-        x
+        x.to_numo
       end
 
       # The single value of a one-element array, as a Ruby Float.
@@ -85,7 +94,7 @@ module Maurograd
       def item(x)
         raise ArgumentError, "item needs a one-element array, got shape #{x.shape.inspect}" unless x.size == 1
 
-        x.to_a.flatten.first.to_f
+        x.item.to_f
       end
 
       # --- Creation and randomness --------------------------------------------
@@ -95,7 +104,7 @@ module Maurograd
       # @param shape [Array<Integer>]
       # @return [native array]
       def zeros(shape)
-        ::Numo::SFloat.zeros(*shape)
+        Lib.zeros(shape, :f32)
       end
 
       # A float32 array of ones.
@@ -103,7 +112,7 @@ module Maurograd
       # @param shape [Array<Integer>]
       # @return [native array]
       def ones(shape)
-        ::Numo::SFloat.ones(*shape)
+        Lib.full(shape, 1.0, :f32)
       end
 
       # Float 0/1 array where each element is 1 with probability keep_prob.
@@ -112,15 +121,15 @@ module Maurograd
       # @param keep_prob [Float] in [0, 1]
       # @return [native array]
       def bernoulli(shape, keep_prob)
-        ::Numo::SFloat.cast(::Numo::SFloat.new(*shape).rand >= (1.0 - keep_prob))
+        generator.bernoulli(shape, keep_prob, :f32)
       end
 
-      # Seeds this backend's random number generator.
+      # Seeds this backend's random number generator (#generator).
       #
       # @param n [Integer]
       # @return [void]
       def seed(n)
-        ::Numo::NArray.srand(n)
+        generator.seed(n)
       end
 
       # Samples of the standard normal distribution N(0, 1).
@@ -128,7 +137,7 @@ module Maurograd
       # @param shape [Array<Integer>]
       # @return [native array] float32
       def normal(shape)
-        ::Numo::SFloat.new(*shape).rand_norm
+        generator.normal(shape, :f32)
       end
 
       # Samples of the uniform distribution on [0, 1).
@@ -136,7 +145,15 @@ module Maurograd
       # @param shape [Array<Integer>]
       # @return [native array] float32
       def uniform(shape)
-        ::Numo::SFloat.new(*shape).rand
+        generator.uniform(shape, :f32)
+      end
+
+      # The backend's random number generator, which Maurograd.seed!
+      # seeds.
+      #
+      # @return [Maurograd::CPU::Generator]
+      def generator
+        Lib.generator
       end
 
       # --- Shape --------------------------------------------------------------
@@ -147,7 +164,7 @@ module Maurograd
       # @param shape [Array<Integer>] concrete dimensions (no -1)
       # @return [native array]
       def reshape(x, *shape)
-        x.reshape(*shape)
+        Lib.reshape(x, shape)
       end
 
       # Permutes axes (all of them must be given, like NumPy's transpose).
@@ -156,7 +173,7 @@ module Maurograd
       # @param axes [Array<Integer>] a permutation of 0...x.ndim
       # @return [native array]
       def transpose(x, *axes)
-        x.transpose(*axes)
+        Lib.transpose(x, axes)
       end
 
       # Elements start...stop (stop excluded) along `axis`, everything along
@@ -168,9 +185,7 @@ module Maurograd
       # @param stop [Integer]
       # @return [native array]
       def slice(x, axis, start, stop)
-        index = Array.new(x.ndim, true)
-        index[axis] = start...stop
-        x[*index]
+        Lib.slice(x, axis, start, stop)
       end
 
       # x with `before` zeros in front and `after` zeros at the end of
@@ -182,13 +197,7 @@ module Maurograd
       # @param after [Integer]
       # @return [native array]
       def pad(x, axis, before, after)
-        shape = x.shape.dup
-        shape[axis] += before + after
-        out = x.class.zeros(*shape)
-        index = Array.new(x.ndim, true)
-        index[axis] = before...(before + x.shape[axis])
-        out[*index] = x
-        out
+        Lib.pad(x, axis, before, after)
       end
 
       # Joins arrays of the same shape except along `axis`.
@@ -197,14 +206,13 @@ module Maurograd
       # @param axis [Integer] non-negative
       # @return [native array]
       def concat(arrays, axis)
-        arrays.first.concatenate(*arrays.drop(1), axis: axis)
+        Lib.concat(arrays, axis)
       end
 
       # --- Reductions ---------------------------------------------------------
       #
-      # axis: nil reduces over everything and returns a 0-dim array, and so
-      # does reducing every axis of a 1-D array (where Numo returns a Ruby
-      # Float), so backward passes always get arrays.
+      # axis: nil reduces over everything and returns a 0-dim array. Integer
+      # arrays are reduced as float32.
 
       # The sum over all elements, or over the given axes.
       #
@@ -213,9 +221,7 @@ module Maurograd
       # @param keepdims [Boolean]
       # @return [native array]
       def sum(x, axis: nil, keepdims: false)
-        return float_type(x).cast(x.sum) if axis.nil?
-
-        float_type(x).cast(x.sum(axis: axis, keepdims: keepdims))
+        Lib.reduce_sum(float(x), axis.nil? ? nil : Array(axis), keepdims)
       end
 
       # The mean over all elements, or over the given axes.
@@ -225,9 +231,9 @@ module Maurograd
       # @param keepdims [Boolean]
       # @return [native array]
       def mean(x, axis: nil, keepdims: false)
-        return float_type(x).cast(x.mean) if axis.nil?
-
-        float_type(x).cast(x.mean(axis: axis, keepdims: keepdims))
+        axes = axis.nil? ? (0...x.ndim).to_a : Array(axis)
+        count = axes.reduce(1) { |n, a| n * x.shape[a] }
+        sum(x, axis: axes, keepdims: keepdims) / count
       end
 
       # The maximum over all elements, or over the given axes.
@@ -237,9 +243,7 @@ module Maurograd
       # @param keepdims [Boolean]
       # @return [native array]
       def max(x, axis: nil, keepdims: false)
-        return float_type(x).cast(x.max) if axis.nil?
-
-        float_type(x).cast(x.max(axis: axis, keepdims: keepdims))
+        Lib.reduce_max(float(x), axis.nil? ? nil : Array(axis), keepdims)
       end
 
       # --- Elementwise math ---------------------------------------------------
@@ -249,7 +253,7 @@ module Maurograd
       # @param x [native array]
       # @return [native array]
       def exp(x)
-        ::Numo::NMath.exp(x)
+        Lib.exp(x)
       end
 
       # The natural logarithm, elementwise.
@@ -257,7 +261,7 @@ module Maurograd
       # @param x [native array]
       # @return [native array]
       def log(x)
-        ::Numo::NMath.log(x)
+        Lib.log(x)
       end
 
       # The square root, elementwise.
@@ -265,7 +269,7 @@ module Maurograd
       # @param x [native array]
       # @return [native array]
       def sqrt(x)
-        ::Numo::NMath.sqrt(x)
+        Lib.sqrt(x)
       end
 
       # log(1 + x), accurate for x near 0 (where log(1 + x) would round 1 + x).
@@ -273,7 +277,7 @@ module Maurograd
       # @param x [native array]
       # @return [native array]
       def log1p(x)
-        ::Numo::NMath.log1p(x)
+        Lib.log1p(x)
       end
 
       # |x|, elementwise.
@@ -281,7 +285,7 @@ module Maurograd
       # @param x [native array]
       # @return [native array]
       def abs(x)
-        x.abs
+        Lib.abs(x)
       end
 
       # Elementwise maximum of two arrays, or of an array and a number.
@@ -290,7 +294,7 @@ module Maurograd
       # @param b [native array, Numeric]
       # @return [native array]
       def maximum(a, b)
-        float_type(a, b).maximum(a, b)
+        Lib.maximum(a, b)
       end
 
       # Elementwise minimum of two arrays, or of an array and a number.
@@ -299,34 +303,36 @@ module Maurograd
       # @param b [native array, Numeric]
       # @return [native array]
       def minimum(a, b)
-        float_type(a, b).minimum(a, b)
+        Lib.minimum(a, b)
       end
 
-      # 1.0 where a > b, 0.0 elsewhere: a mask for gradients.
+      # 1.0 where a > b, 0.0 elsewhere: a mask for gradients, in a's float
+      # dtype (float32 for integer arrays).
       #
       # @param a [native array]
       # @param b [native array, Numeric]
-      # @return [native array] float32
+      # @return [native array]
       def greater(a, b)
-        ::Numo::SFloat.cast(a.gt(b))
+        float(Lib.greater(a, b))
       end
 
-      # 1.0 where a >= b, 0.0 elsewhere: a mask for gradients.
+      # 1.0 where a >= b, 0.0 elsewhere: a mask for gradients, in a's
+      # float dtype (float32 for integer arrays).
       #
       # @param a [native array]
       # @param b [native array, Numeric]
-      # @return [native array] float32
+      # @return [native array]
       def greater_equal(a, b)
-        ::Numo::SFloat.cast(a.ge(b))
+        float(Lib.greater_equal(a, b))
       end
 
-      # True iff every element is finite (used by Maurograd.debug checks).
+      # True iff no element is NaN or infinite (used by Maurograd.debug
+      # checks).
       #
       # @param x [native array]
       # @return [Boolean]
       def all_finite?(x)
-        flat = ::Numo::SFloat.cast(x).flatten
-        !(flat.ne(flat).any? || flat.abs.gt(1e30).any?)
+        Lib.all_finite?(x)
       end
 
       # --- Linear algebra -----------------------------------------------------
@@ -337,27 +343,26 @@ module Maurograd
       # @param b [native array] [K, N]
       # @return [native array] [M, N]
       def matmul(a, b)
-        a.dot(b)
+        Lib.matmul(a, b, false, false)
       end
 
-      # --- Linear algebra (LAPACK, through numo-linalg-alt) -------------------
-
-      # x with a x = b, for a square [n, n] and b [n] or [n, k]. `a` must be
-      # invertible: LAPACK only warns about a singular one.
+      # x with a x = b, for a square [n, n] and b [n] or [n, k].
       #
       # @param a [native array] [n, n]
       # @param b [native array] [n] or [n, k]
       # @return [native array] x, of b's shape
+      # @raise [ArgumentError] for a singular a
       def solve(a, b)
-        ::Numo::Linalg.solve(a, b)
+        Lib.solve(a, b)
       end
 
       # The inverse of a square matrix.
       #
-      # @param a [native array] [n, n], invertible
+      # @param a [native array] [n, n]
       # @return [native array] [n, n]
+      # @raise [ArgumentError] for a singular a
       def inv(a)
-        ::Numo::Linalg.inv(a)
+        Lib.inv(a)
       end
 
       # log |det a|, as a scalar array: -Infinity for a singular matrix.
@@ -365,7 +370,7 @@ module Maurograd
       # @param a [native array] [n, n]
       # @return [native array] a scalar
       def logdet(a)
-        float_type(a).cast(::Numo::Linalg.slogdet(a)[1])
+        Lib.logdet(a)
       end
 
       # --- Encoding -----------------------------------------------------------
@@ -377,35 +382,17 @@ module Maurograd
       # @return [native array] [N, C]
       # @raise [ArgumentError] for an index out of range
       def one_hot(indices, num_classes)
-        idx = ::Numo::Int32.cast(indices)
-        n = idx.size
-        if n.positive? && (idx.min.negative? || idx.max >= num_classes)
-          raise ArgumentError, "class index out of range for C=#{num_classes}"
-        end
-
-        out = ::Numo::SFloat.zeros(n, num_classes)
-        out[(::Numo::Int32.new(n).seq * num_classes) + idx] = 1.0 unless n.zero?
-        out
+        indices = native?(indices) ? Lib.cast(indices, :i32) : Lib.array(indices, :i32)
+        Lib.one_hot(indices, num_classes, :f32)
       end
 
-      # The float type for results computed from the given arrays: DFloat if
-      # any of them is DFloat, SFloat otherwise.
+      # x as a float array: integer arrays become float32.
       #
-      # @param arrays [Array<Object>] native arrays or Numerics
-      # @return [Class] Numo::SFloat or Numo::DFloat
-      def float_type(*arrays)
-        arrays.any?(::Numo::DFloat) ? ::Numo::DFloat : ::Numo::SFloat
-      end
-
-      # The C kernels read raw float32 memory, so they need contiguous
-      # SFloat arrays; arrays reaching an op may be strided views (e.g. after
-      # a transpose) or another dtype (e.g. a DFloat upstream gradient).
-      #
-      # @param a [Numo::NArray]
-      # @return [Numo::SFloat] contiguous
-      def contiguous_sfloat(a)
-        a = ::Numo::SFloat.cast(a) unless a.is_a?(::Numo::SFloat)
-        a.contiguous? ? a : a.copy
+      # @param x [native array]
+      # @return [native array]
+      # @private
+      def float(x)
+        (x.dtype == :i32) ? Lib.cast(x, :f32) : x
       end
     end
 

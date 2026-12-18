@@ -20,7 +20,7 @@ describe Maurograd::Backends do
 
   it "exposes item and to_numo" do
     t = Maurograd::Tensor.new([[1.0, 2.0], [3.0, 4.0]])
-    expect(t.to_numo).to be == Numo::SFloat[[1, 2], [3, 4]]
+    expect(numo(t.to_numo)).to be == Numo::SFloat[[1, 2], [3, 4]]
     expect(t.sum.item).to be == 10.0
     expect { t.item }.to raise_exception(ArgumentError)
   end
@@ -47,8 +47,8 @@ describe Maurograd::Backends do
 
   it "one-hot encodes class indices and rejects out-of-range ones" do
     cpu = Maurograd::Backends::CPU
-    expect(cpu.one_hot(Numo::Int32[2, 0], 3)).to be == Numo::SFloat[[0, 0, 1], [1, 0, 0]]
-    expect { cpu.one_hot(Numo::Int32[3], 3) }.to raise_exception(ArgumentError)
+    expect(numo(cpu.one_hot(cpu(Numo::Int32[2, 0]), 3))).to be == Numo::SFloat[[0, 0, 1], [1, 0, 0]]
+    expect { cpu.one_hot(cpu(Numo::Int32[3]), 3) }.to raise_exception(ArgumentError)
   end
 end
 
@@ -61,13 +61,5 @@ describe "Conv2D backward" do
     expect(x.grad).to be_nil
     expect(conv.weights.grad).not.to be_nil
     expect(conv.bias.grad).not.to be_nil
-
-    # And at the extension level: false flags yield nil gradients.
-    w = conv.weights.data
-    y = Maurograd::Ext.conv2d_forward(x.data, w, nil, 1, 0, {})
-    dx, dw, db = Maurograd::Ext.conv2d_backward(x.data, w, Numo::SFloat.ones(*y.shape), 1, 0, false, true, false, {})
-    expect(dx).to be_nil
-    expect(db).to be_nil
-    expect(dw.shape).to be == [2, 1, 3, 3]
   end
 end

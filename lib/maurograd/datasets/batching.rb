@@ -8,14 +8,16 @@ module Maurograd
       #
       #   Batching.batches(x, y, batch_size: 128).each { |xb, yb| ... }
       #
-      # @param x [Numo::NArray] images, [N, C, H, W]
-      # @param y [Numo::NArray] labels, [N]
+      # @param x [Maurograd::CPU::Array, host data] images, [N, C, H, W]
+      # @param y [Maurograd::CPU::Array, host data] labels, [N]
       # @param batch_size [Integer]
       # @param shuffle [Boolean]
       # @param seed [Integer] the shuffle's seed
       # @param drop_last [Boolean] skip a last batch smaller than batch_size
-      # @return [Enumerator<Array(Numo::NArray, Numo::NArray)>]
+      # @return [Enumerator<Array(Maurograd::CPU::Array, Maurograd::CPU::Array)>]
       def self.batches(x, y, batch_size: 64, shuffle: true, seed: 0, drop_last: false)
+        x = CPU.host(x)
+        y = CPU.host(y)
         n = x.shape[0]
         idx = (0...n).to_a
 
@@ -28,9 +30,7 @@ module Maurograd
           idx.each_slice(batch_size) do |ii|
             next if drop_last && ii.length < batch_size
 
-            xb = x[ii, true, true, true]
-            yb = y[ii]
-            enum << [xb, yb]
+            enum << [CPU.take(x, ii), CPU.take(y, ii)]
           end
         end
       end

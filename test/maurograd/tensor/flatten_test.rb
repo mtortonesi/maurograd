@@ -11,6 +11,6 @@ describe "Tensor#flatten" do
     loss.backward
 
     expect(x.grad.shape).to be == [2, 3, 4]
-    expect(x.grad).to be == Numo::SFloat.ones(2, 3, 4)
+    expect(numo(x.grad)).to be == Numo::SFloat.ones(2, 3, 4)
   end
 end

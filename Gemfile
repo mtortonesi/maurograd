@@ -2,8 +2,8 @@
 
 source "https://rubygems.org"
 
-# Runtime + development dependencies declared in the gemspec
-# (numo-narray-alt, numo-linalg-alt, sus). Named, because the repo also holds
+# Development dependencies declared in the gemspec (numo-narray-alt and
+# numo-linalg-alt, which the tests check kernels against, and sus). Named, because the repo also holds
 # maurograd-mlx.gemspec; in a checkout, the MLX extension is built by
 # bin/build_ext instead.
 gemspec name: "maurograd"

@@ -7,8 +7,8 @@ describe "Conv2D Gradient Check" do
     tolerance = 1e-5
 
     # 1. Setup: small convolution for speed.
-    conv = Maurograd::Layers::Conv2D.new(1, 1, 2, stride: 1, padding: 0)
-    input = Maurograd::Tensor.new(Numo::SFloat.new(1, 1, 3, 3).rand, requires_grad: true)
+    conv = float64!(Maurograd::Layers::Conv2D.new(1, 1, 2, stride: 1, padding: 0))
+    input = Maurograd::Tensor.new(Numo::DFloat.new(1, 1, 3, 3).rand, requires_grad: true)
 
     # 2. Analytic forward and backward.
     output = conv.forward(input)
@@ -19,20 +19,20 @@ describe "Conv2D Gradient Check" do
 
     # Save the analytic gradient computed by the framework.
     # We only check one element for brevity (e.g. weight [0,0,0,0]).
-    grad_analytic = conv.weights.grad[0, 0, 0, 0]
+    grad_analytic = numo(conv.weights.grad)[0, 0, 0, 0]
 
     # 3. Numerical gradient computation.
-    original_weight = conv.weights.data[0, 0, 0, 0]
+    original_weight = numo(conv.weights.data)[0, 0, 0, 0]
 
     # Loss(W + epsilon)
-    conv.weights.data[0, 0, 0, 0] = original_weight + epsilon
+    set_element(conv.weights, [0, 0, 0, 0], original_weight + epsilon)
     out_plus = conv.forward(input)
-    loss_plus = (out_plus**2).sum.data
+    loss_plus = (out_plus**2).sum.item
 
     # Loss(W - epsilon)
-    conv.weights.data[0, 0, 0, 0] = original_weight - epsilon
+    set_element(conv.weights, [0, 0, 0, 0], original_weight - epsilon)
     out_minus = conv.forward(input)
-    loss_minus = (out_minus**2).sum.data
+    loss_minus = (out_minus**2).sum.item
 
     grad_numeric = (loss_plus - loss_minus) / (2 * epsilon)
 

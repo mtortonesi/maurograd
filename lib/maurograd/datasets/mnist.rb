@@ -3,7 +3,7 @@ require "uri"
 require "fileutils"
 require "zlib"
 require "digest"
-require "numo/narray"
+require_relative "../cpu_array"
 
 module Maurograd
   # Datasets for the examples, and minibatching.
@@ -135,7 +135,8 @@ module Maurograd
       # @param root [String] the data directory
       # @param split [Symbol] :train or :test
       # @param normalize [Boolean] scale the pixels to [0, 1], or keep them in 0..255
-      # @return [Array(Numo::SFloat, Numo::UInt8)] the images [N, 1, 28, 28] and the labels [N]
+      # @return [Array(Maurograd::CPU::Array, Maurograd::CPU::Array)] the
+      #   images [N, 1, 28, 28], f32, and the labels [N], i32
       # @raise [ArgumentError] for an unknown split
       # @raise [RuntimeError] for a file that isn't in IDX format
       def self.load(root: "data", split: :train, normalize: true)
@@ -151,19 +152,10 @@ module Maurograd
             raise ArgumentError, "split must be :train or :test"
           end
 
-        x = read_idx_images(File.join(raw_dir, img_file)) # uint8 -> Numo::UInt8 [N,28,28]
-        y = read_idx_labels(File.join(raw_dir, lbl_file)) # uint8 -> Numo::UInt8 [N]
-
-        x = if normalize
-          Numo::SFloat.cast(x) / 255.0 # [0,1]
-        else
-          Numo::SFloat.cast(x)
-        end
-
-        # Often useful: add a channel dimension for CNNs: [N, 1, 28, 28]
-        x = x.reshape(x.shape[0], 1, 28, 28)
-
-        [x, y] # y can be left as UInt8 (class indices)
+        x = read_idx_images(File.join(raw_dir, img_file)) # [N, 1, 28, 28], 0..255
+        y = read_idx_labels(File.join(raw_dir, lbl_file)) # [N], class indices
+        x /= 255.0 if normalize # [0, 1]
+        [x, y]
       end
 
       # ------------------------------------------------------------
@@ -197,8 +189,8 @@ module Maurograd
         buf = File.binread(path)
         magic, n, rows, cols = buf[0, 16].unpack("N4")
         raise "Bad magic #{magic} in #{path}" unless magic == 2051
-        data = buf[16, n * rows * cols].bytes
-        Numo::UInt8.asarray(data).reshape(n, rows, cols)
+        # The pixels as float32 values, with a channel dimension for CNNs.
+        CPU.from_binary(buf[16, n * rows * cols].unpack("C*").pack("e*"), :f32, [n, 1, rows, cols])
       end
       private_class_method :read_idx_images
 
@@ -207,8 +199,7 @@ module Maurograd
         buf = File.binread(path)
         magic, n = buf[0, 8].unpack("N2")
         raise "Bad magic #{magic} in #{path}" unless magic == 2049
-        data = buf[8, n].bytes
-        Numo::UInt8.asarray(data)
+        CPU.array(buf[8, n].bytes, :i32)
       end
       private_class_method :read_idx_labels
     end

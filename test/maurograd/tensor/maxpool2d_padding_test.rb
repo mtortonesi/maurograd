@@ -25,7 +25,7 @@ describe "Tensor#maxpool2d" do
     y = x.maxpool2d(2, stride: 2, padding: 1)
 
     expect(y.shape).to be == [1, 1, 2, 2]
-    expect(y.data).to be == Numo::SFloat[[[[1, 2],
+    expect(numo(y.data)).to be == Numo::SFloat[[[[1, 2],
       [3, 4]]]]
   end
 end

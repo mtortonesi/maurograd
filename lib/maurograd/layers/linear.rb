@@ -20,7 +20,7 @@ module Maurograd
       # @param out_features [Integer] Out
       # @param bias [Boolean] whether the layer has a bias
       # @param seed [Integer, nil] for reproducible weight initialization.
-      #   Without it, weight init draws from Numo's global RNG, which
+      #   Without it, weight init draws from the CPU backend's generator, which
       #   Maurograd.seed!(n) can seed for a whole run at once instead of
       #   passing seed: to every layer.
       def initialize(in_features, out_features, bias: true, seed: nil)
@@ -35,7 +35,7 @@ module Maurograd
         @weights = Maurograd::Tensor.new(w, requires_grad: true)
 
         @bias = if bias
-          Maurograd::Tensor.new(Numo::SFloat.zeros(out_features), requires_grad: true)
+          Maurograd::Tensor.new(CPU.zeros([out_features], :f32), requires_grad: true)
         end
       end
 

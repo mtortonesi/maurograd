@@ -39,7 +39,7 @@ module Maurograd
         fan_in = [in_channels * kh * kw / (stride * stride).to_f, 1.0].max
         weight = Maurograd::Utils.rand_norm(in_channels, out_channels, kh, kw, std: Math.sqrt(2.0 / fan_in), seed: seed)
         @weights = Maurograd::Tensor.new(weight, requires_grad: true)
-        @bias = Maurograd::Tensor.new(Numo::SFloat.zeros(out_channels), requires_grad: true)
+        @bias = Maurograd::Tensor.new(CPU.zeros([out_channels], :f32), requires_grad: true)
       end
 
       # @param input [Tensor] [N, Cin, H, W]

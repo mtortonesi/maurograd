@@ -49,7 +49,7 @@ describe "Tensor elementwise functions" do
     nm = Numo::NMath
     {sigmoid: 1.0 / (nm.exp(-xd.transpose) + 1.0), tanh: nm.tanh(xd.transpose)}.each do |name, want|
       got = Maurograd::Tensor.new(view).public_send(name).data
-      expect(got.class).to be == Numo::SFloat
+      expect(got.dtype).to be == :f32
       expect((Numo::DFloat.cast(got) - want).abs.max).to be < 1e-6
     end
   end
@@ -63,28 +63,28 @@ describe "Tensor elementwise functions" do
       expect(x.backend.all_finite?(y.data)).to be == true
       expect(x.backend.all_finite?(x.grad)).to be == true
     end
-    expect(x.sigmoid.data.to_a).to be == [0.0, x.sigmoid.data[1], 0.5, x.sigmoid.data[3], 1.0]
-    expect(x.tanh.data.to_a.values_at(0, 2, 4)).to be == [-1.0, 0.0, 1.0]
+    expect(numo(x.sigmoid.data).to_a).to be == [0.0, numo(x.sigmoid.data)[1], 0.5, numo(x.sigmoid.data)[3], 1.0]
+    expect(numo(x.tanh.data).to_a.values_at(0, 2, 4)).to be == [-1.0, 0.0, 1.0]
     # Where the naive formulas give Infinity and -Infinity:
-    expect(x.softplus.data.to_a.values_at(0, 4)).to be == [0.0, 200.0]
-    expect(x.log_sigmoid.data.to_a.values_at(0, 4)).to be == [-200.0, 0.0]
+    expect(numo(x.softplus.data).to_a.values_at(0, 4)).to be == [0.0, 200.0]
+    expect(numo(x.log_sigmoid.data).to_a.values_at(0, 4)).to be == [-200.0, 0.0]
   end
 
   it "computes leaky_relu and its gradient, with a configurable slope" do
     x = Maurograd::Tensor.new(Numo::SFloat[-2, -0.5, 0, 3], requires_grad: true)
     y = x.leaky_relu(negative_slope: 0.2)
-    expect((y.data - Numo::SFloat[-0.4, -0.1, 0, 3]).abs.max).to be < 1e-7
+    expect((numo(y.data) - Numo::SFloat[-0.4, -0.1, 0, 3]).abs.max).to be < 1e-7
     y.sum.backward
-    expect((x.grad - Numo::SFloat[0.2, 0.2, 0.2, 1]).abs.max).to be < 1e-7
-    expect((x.leaky_relu.data - Numo::SFloat[-0.02, -0.005, 0, 3]).abs.max).to be < 1e-7
+    expect((numo(x.grad) - Numo::SFloat[0.2, 0.2, 0.2, 1]).abs.max).to be < 1e-7
+    expect((numo(x.leaky_relu.data) - Numo::SFloat[-0.02, -0.005, 0, 3]).abs.max).to be < 1e-7
   end
 
   it "clamps to either bound or both, passing the gradient only inside them" do
     x = Maurograd::Tensor.new(Numo::SFloat[-3, -1, 0, 1, 3], requires_grad: true)
     y = x.clamp(min: -1, max: 1)
-    expect(y.data.to_a).to be == [-1.0, -1.0, 0.0, 1.0, 1.0]
+    expect(numo(y.data).to_a).to be == [-1.0, -1.0, 0.0, 1.0, 1.0]
     y.sum.backward
-    expect(x.grad.to_a).to be == [0.0, 1.0, 1.0, 1.0, 0.0]
+    expect(numo(x.grad).to_a).to be == [0.0, 1.0, 1.0, 1.0, 0.0]
 
     expect(x.clamp(min: 0).data.to_a).to be == [0.0, 0.0, 0.0, 1.0, 3.0]
     expect(x.clamp(max: 0).data.to_a).to be == [-3.0, -1.0, 0.0, 0.0, 0.0]
@@ -119,12 +119,12 @@ describe "Tensor#detach" do
     x = Maurograd::Tensor.new(Numo::SFloat[1, 2], requires_grad: true)
     y = x * 3.0
     d = y.detach
-    expect(d.data).to be == y.data
+    expect(numo(d.data)).to be == numo(y.data)
     expect(d.requires_grad).to be == false
     expect(d.creator).to be_nil
 
     (y + d * d).sum.backward
-    expect(x.grad.to_a).to be == [3.0, 3.0]
+    expect(numo(x.grad).to_a).to be == [3.0, 3.0]
   end
 end
 
@@ -136,14 +136,14 @@ describe "Tensor division and negation" do
     expect((a / 2).data.to_a).to be == [1.0, 3.0]
     (a / b).sum.backward
 
-    expect((a.grad - Numo::SFloat[1.0 / 4, 1.0 / 3]).abs.max).to be < 1e-6
-    expect((b.grad - Numo::SFloat[-2.0 / 16, -6.0 / 9]).abs.max).to be < 1e-6
+    expect((numo(a.grad) - Numo::SFloat[1.0 / 4, 1.0 / 3]).abs.max).to be < 1e-6
+    expect((numo(b.grad) - Numo::SFloat[-2.0 / 16, -6.0 / 9]).abs.max).to be < 1e-6
   end
 
   it "negates, with gradient -1" do
     a = Maurograd::Tensor.new(Numo::SFloat[1, -2], requires_grad: true)
     (-a).sum.backward
     expect((-a).data.to_a).to be == [-1.0, 2.0]
-    expect(a.grad.to_a).to be == [-1.0, -1.0]
+    expect(numo(a.grad).to_a).to be == [-1.0, -1.0]
   end
 end

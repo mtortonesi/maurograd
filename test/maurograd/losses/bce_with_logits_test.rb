@@ -44,7 +44,7 @@ describe Maurograd::Losses::BCEWithLogits do
     loss = subject.apply(logits, tensor([0, 1, 1]), reduction: :sum)
     expect((loss.item - 400.0).abs).to be < 1e-3
     loss.backward
-    expect((logits.grad - Numo::SFloat[1, -1, 0]).abs.max).to be < 1e-6
+    expect((numo(logits.grad) - Numo::SFloat[1, -1, 0]).abs.max).to be < 1e-6
   end
 
   it "trains a logistic regression" do

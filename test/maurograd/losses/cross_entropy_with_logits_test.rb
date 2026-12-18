@@ -63,6 +63,6 @@ describe Maurograd::Losses::CrossEntropyWithLogits do
   end
 
   def finite_scalar?(x)
-    x.to_f if x.respond_to?(:to_f)
+    x.size == 1 && x.item.to_f.finite?
   end
 end

@@ -91,9 +91,9 @@ describe "IR kernels against the eager engine" do
     a = Numo::Int32[[1, -2, 3], [-4, 5, -6]]
     b = Numo::Int32[2, 2, -7]
     expect(run_ir(:mlx, :add, [a, b])).to be == a + b
-    expect(run_ir(:mlx, :reduce_sum, [a], {axes: 0})).to be == Numo::Int32[-3, 3, -3]
-    expect(run_ir(:mlx, :maximum, [a, b])).to be == Numo::Int32[[2, 2, 3], [2, 5, -6]]
-    expect(run_ir(:mlx, :greater, [a, b])).to be == Numo::Int32[[0, 0, 1], [0, 1, 1]]
-    expect(run_ir(:mlx, :greater_equal, [a, b])).to be == Numo::Int32[[0, 0, 1], [0, 1, 1]]
+    expect(numo(run_ir(:mlx, :reduce_sum, [a], {axes: 0}))).to be == Numo::Int32[-3, 3, -3]
+    expect(numo(run_ir(:mlx, :maximum, [a, b]))).to be == Numo::Int32[[2, 2, 3], [2, 5, -6]]
+    expect(numo(run_ir(:mlx, :greater, [a, b]))).to be == Numo::Int32[[0, 0, 1], [0, 1, 1]]
+    expect(numo(run_ir(:mlx, :greater_equal, [a, b]))).to be == Numo::Int32[[0, 0, 1], [0, 1, 1]]
   end
 end

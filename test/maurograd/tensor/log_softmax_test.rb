@@ -56,18 +56,18 @@ describe "Tensor#logsumexp, #log_softmax and #softmax" do
     Maurograd.seed!(4)
     x = Maurograd::Tensor.new(Numo::SFloat.new(2, 5, 3).rand_norm * 3)
     p = x.softmax(axis: 1)
-    expect((p.data.sum(axis: 1) - 1).abs.max).to be < 1e-6
-    expect((p.data - Numo::NMath.exp(x.log_softmax(axis: 1).data)).abs.max).to be < 1e-7
+    expect((numo(p.data).sum(axis: 1) - 1).abs.max).to be < 1e-6
+    expect((numo(p.data) - Numo::NMath.exp(numo(x.log_softmax(axis: 1).data))).abs.max).to be < 1e-7
   end
 
   it "stays finite where exp overflows or underflows" do
     x = Maurograd::Tensor.new(Numo::SFloat[[1000, 1000, -1000], [-1000, -1001, -1002]], requires_grad: true)
     lse = x.logsumexp(axis: 1)
-    expect((lse.data - Numo::SFloat[1000 + Math.log(2), -1000 + Math.log(1 + Math.exp(-1) + Math.exp(-2))]).abs.max).to be < 1e-3
+    expect((numo(lse.data) - Numo::SFloat[1000 + Math.log(2), -1000 + Math.log(1 + Math.exp(-1) + Math.exp(-2))]).abs.max).to be < 1e-3
 
     lp = x.log_softmax
     expect(x.backend.all_finite?(lp.data)).to be == true
-    expect((lp.data[0, 2] - (-2000 - Math.log(2))).abs).to be < 1e-2
+    expect((numo(lp.data)[0, 2] - (-2000 - Math.log(2))).abs).to be < 1e-2
     (lse.sum + lp.sum).backward
     expect(x.backend.all_finite?(x.grad)).to be == true
   end

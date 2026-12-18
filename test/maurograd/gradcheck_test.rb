@@ -200,8 +200,8 @@ describe "Gradient checks" do
         bn = Maurograd::Layers::BatchNorm2D.new(2).eval
         bn.gamma = gamma
         bn.beta = beta
-        bn.running_mean = Numo::SFloat[0.1, -0.2]
-        bn.running_var = Numo::SFloat[0.5, 2.0]
+        bn.running_mean = cpu(Numo::SFloat[0.1, -0.2])
+        bn.running_var = cpu(Numo::SFloat[0.5, 2.0])
         bn.call(x)
       end
     end

@@ -11,11 +11,11 @@ describe Maurograd::Layers::Dropout do
     x = input([200, 100])
     y = Maurograd::Layers::Dropout.new(p).forward(x)
 
-    dropped = y.data.eq(0).count.to_f / y.size
+    dropped = numo(y.data).eq(0).count.to_f / y.size
     expect((dropped - p).abs).to be < 0.02
 
-    kept = y.data.ne(0)
-    ratio = y.data[kept] / x.data[kept]
+    kept = numo(y.data).ne(0)
+    ratio = numo(y.data)[kept] / numo(x.data)[kept]
     expect((ratio - (1.0 / (1.0 - p))).abs.max).to be < 1e-5
   end
 
@@ -23,7 +23,7 @@ describe Maurograd::Layers::Dropout do
     Maurograd.seed!(7)
     x = Maurograd::Tensor.new(Numo::SFloat.ones(100_000))
     y = Maurograd::Layers::Dropout.new(0.5).forward(x)
-    expect((y.data.mean - 1.0).abs).to be < 0.02
+    expect((numo(y.data).mean - 1.0).abs).to be < 0.02
   end
 
   it "backpropagates through the same mask used in forward" do
@@ -34,8 +34,8 @@ describe Maurograd::Layers::Dropout do
     y.sum.backward
 
     # d(sum(x * mask))/dx = mask, and mask = y / x elementwise.
-    expect((x.grad - (y.data / x.data)).abs.max).to be < 1e-5
-    expect(x.grad.eq(0).to_a).to be == y.data.eq(0).to_a
+    expect((numo(x.grad) - (numo(y.data) / numo(x.data))).abs.max).to be < 1e-5
+    expect(numo(x.grad).eq(0).to_a).to be == numo(y.data).eq(0).to_a
   end
 
   it "is the identity in eval mode" do
@@ -50,9 +50,9 @@ describe Maurograd::Layers::Dropout do
     expect(Maurograd::Layers::Dropout.new(0.0).forward(x).data).to be == x.data
 
     y = Maurograd::Layers::Dropout.new(1.0).forward(x)
-    expect(y.data).to be == Numo::SFloat.zeros(3, 4)
+    expect(numo(y.data)).to be == Numo::SFloat.zeros(3, 4)
     y.sum.backward
-    expect(x.grad).to be == Numo::SFloat.zeros(3, 4)
+    expect(numo(x.grad)).to be == Numo::SFloat.zeros(3, 4)
   end
 
   it "switches mode through Sequential#train/#eval" do
@@ -60,10 +60,10 @@ describe Maurograd::Layers::Dropout do
     model = Maurograd::Layers::Sequential.new(Maurograd::Layers::Dropout.new(0.5))
 
     model.eval
-    expect(model.forward(x).data).to be == x.data
+    expect(numo(model.forward(x).data)).to be == numo(x.data)
 
     model.train
-    expect(model.forward(x).data.eq(0).count).to be > 0
+    expect(numo(model.forward(x).data).eq(0).count).to be > 0
   end
 
   it "draws reproducible masks under Maurograd.seed!" do

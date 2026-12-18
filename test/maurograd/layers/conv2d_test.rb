@@ -32,7 +32,7 @@ describe Maurograd::Layers::Conv2D do
       expected = Numo::SFloat[[[[12.5, 16.5], [24.5, 28.5]]]]
 
       expect(output.shape).to be == [1, 1, 2, 2]
-      expect(output.data).to be == expected
+      expect(numo(output.data)).to be == expected
     end
   end
 
@@ -72,10 +72,10 @@ describe Maurograd::Layers::Conv2D do
       expected_one_filter = Numo::SFloat[[36.5, 48.5], [72.5, 84.5]]
 
       # Check that the first of the 8 filters is correct.
-      expect(output.data[0, 0, true, true]).to be == expected_one_filter
+      expect(numo(output.data)[0, 0, true, true]).to be == expected_one_filter
 
       # Check that the last of the 8 filters is correct too (should match in this test).
-      expect(output.data[0, 7, true, true]).to be == expected_one_filter
+      expect(numo(output.data)[0, 7, true, true]).to be == expected_one_filter
     end
   end
 end

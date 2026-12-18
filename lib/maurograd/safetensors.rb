@@ -1,5 +1,5 @@
 require "json"
-require "numo/narray"
+require_relative "cpu_array"
 
 module Maurograd
   # Reads and writes the safetensors format, the common file format for
@@ -21,11 +21,14 @@ module Maurograd
   #                             "data_offsets": [0, 24]}, ...}
   #   the rest     the tensors' raw bytes, row-major, little-endian
   module SafeTensors
-    # The safetensors dtype of each Numo array class.
-    DTYPES = {
-      ::Numo::SFloat => "F32", ::Numo::DFloat => "F64",
-      ::Numo::Int8 => "I8", ::Numo::Int16 => "I16", ::Numo::Int32 => "I32", ::Numo::Int64 => "I64",
-      ::Numo::UInt8 => "U8", ::Numo::UInt16 => "U16", ::Numo::UInt32 => "U32", ::Numo::UInt64 => "U64"
+    # The safetensors dtype of each CPU array dtype.
+    DTYPES = {f32: "F32", f64: "F64", i32: "I32"}.freeze
+
+    # The other integer dtypes load as i32 arrays: their String#unpack
+    # directive and size in bytes. Values outside the i32 range raise.
+    WIDENED = {
+      "I8" => ["c*", 1], "U8" => ["C*", 1], "I16" => ["s<*", 2], "U16" => ["S<*", 2],
+      "U32" => ["L<*", 4], "I64" => ["q<*", 8], "U64" => ["Q<*", 8]
     }.freeze
 
     # Larger headers are refused when loading, so that a corrupt or hostile
@@ -33,11 +36,12 @@ module Maurograd
     MAX_HEADER_BYTES = 100 * 1024 * 1024
 
     class << self
-      # Writes `tensors`, a Hash from names to Numo arrays (or Tensors, or
-      # anything Numo can cast), to `path`. `metadata` is an optional Hash
-      # of strings, stored in the header.
+      # Writes `tensors`, a Hash from names to arrays (CPU arrays, Tensors,
+      # Ruby Arrays, or Numo arrays when Numo is loaded) to `path`, as F32,
+      # F64 or I32. `metadata` is an optional Hash of strings, stored in
+      # the header.
       #
-      # @param tensors [Hash{String, Symbol => Numo::NArray, Tensor, Array}]
+      # @param tensors [Hash{String, Symbol => Maurograd::CPU::Array, Tensor, Array, Numo::NArray}]
       # @param path [String]
       # @param metadata [Hash, nil] stored as strings
       # @return [String] path
@@ -50,7 +54,7 @@ module Maurograd
         offset = 0
         tensors.each do |name, value|
           array = host_array(value)
-          dtype = DTYPES[array.class] or raise ArgumentError, "#{name}: #{array.class} has no safetensors dtype"
+          dtype = DTYPES.fetch(array.dtype)
           bytes = array.to_binary
           header[name.to_s] = {"dtype" => dtype, "shape" => array.shape, "data_offsets" => [offset, offset + bytes.bytesize]}
           blobs << bytes
@@ -67,10 +71,12 @@ module Maurograd
         path
       end
 
-      # Reads a safetensors file into a Hash from names to Numo arrays.
+      # Reads a safetensors file into a Hash from names to CPU arrays: F32
+      # and F64 tensors as :f32 and :f64, integer ones (I8 to I64, U8 to
+      # U64) as :i32.
       #
       # @param path [String]
-      # @return [Hash{String => Numo::NArray}]
+      # @return [Hash{String => Maurograd::CPU::Array}]
       # @raise [ArgumentError] if the file is malformed
       # @raise [NotImplementedError] on a big-endian machine
       def load(path)
@@ -96,28 +102,36 @@ module Maurograd
       private
 
       def decode(path, name, info, data)
-        klass = DTYPES.key(info["dtype"]) or
-          raise ArgumentError, "#{path}: #{name} has dtype #{info["dtype"].inspect}, which Numo can't represent"
+        dtype = info["dtype"]
+        dtype_size = (DTYPES.key(dtype) && ((dtype == "F64") ? 8 : 4)) || WIDENED.dig(dtype, 1) or
+          raise ArgumentError, "#{path}: #{name} has dtype #{dtype.inspect}, which Maurograd doesn't load"
         shape = info["shape"]
         unless shape.is_a?(Array) && shape.all? { |d| d.is_a?(Integer) && d >= 0 }
           raise ArgumentError, "#{path}: #{name} has an invalid shape #{shape.inspect}"
         end
 
         from, to = info["data_offsets"]
-        expected = shape.reduce(1, :*) * klass::ELEMENT_BYTE_SIZE
+        expected = shape.reduce(1, :*) * dtype_size
         unless from.is_a?(Integer) && to.is_a?(Integer) && from >= 0 && to <= data.bytesize && to - from == expected
           raise ArgumentError, "#{path}: #{name}'s data offsets #{info["data_offsets"].inspect} don't fit its shape or the file"
         end
 
-        klass.from_binary(data.byteslice(from, expected), shape)
+        bytes = data.byteslice(from, expected)
+        return CPU.from_binary(bytes, DTYPES.key(dtype), shape) if DTYPES.key(dtype)
+
+        values = bytes.unpack(WIDENED.fetch(dtype)[0])
+        bad = values.find { |v| v < -(2**31) || v >= 2**31 }
+        raise ArgumentError, "#{path}: #{name} has the value #{bad}, out of the i32 range" if bad
+
+        CPU.reshape(CPU.array(values, :i32), shape)
       end
 
       def host_array(value)
-        value = value.to_numo if value.is_a?(Tensor)
-        value.is_a?(::Numo::NArray) ? value : ::Numo::SFloat.cast(value)
+        value = value.to_host if value.is_a?(Tensor)
+        CPU.host(value)
       end
 
-      # Numo reads and writes memory in the machine's byte order, and the
+      # CPU arrays are in the machine's byte order, and the
       # format is little-endian, as are x86 and ARM machines.
       def check_little_endian!
         raise NotImplementedError, "safetensors I/O needs a little-endian machine" unless [1].pack("L") == [1].pack("L<")

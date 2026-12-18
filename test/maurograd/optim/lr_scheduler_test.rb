@@ -43,6 +43,6 @@ describe Maurograd::Optim::LRScheduler do
     Maurograd::Optim::StepLR.new(adam, step_size: 1, gamma: 0.1).step
     w.grad = Numo::SFloat[1.0]
     adam.step
-    expect((w.data[0] + 0.01).abs).to be < 1e-6 # Adam's first step moves by lr
+    expect((numo(w.data)[0] + 0.01).abs).to be < 1e-6 # Adam's first step moves by lr
   end
 end

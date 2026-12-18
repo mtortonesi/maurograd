@@ -45,6 +45,18 @@ module Maurograd
 
       alias_method :to_s, :inspect
 
+      # The array itself: arrays are never changed, so a copy would be
+      # indistinguishable from it (as for Integer#dup).
+      #
+      # @return [Maurograd::CPU::Array] self
+      def dup = self
+
+      # The array itself (see #dup).
+      #
+      # @param freeze [Boolean, nil] ignored
+      # @return [Maurograd::CPU::Array] self
+      def clone(freeze: nil) = self
+
       # A Numo copy of the values. Needs Numo, which Maurograd doesn't
       # depend on: `require "numo/narray"` first.
       #
@@ -52,6 +64,95 @@ module Maurograd
       # @raise [LoadError] if Numo isn't loaded
       def to_numo
         CPU.numo_class(dtype).from_binary(to_binary, shape)
+      end
+    end
+
+    # A counter-based random number generator (Philox4x32-10, see
+    # CPU.random): a 64-bit key, set by the seed, and a counter that each
+    # draw advances. The same seed gives the same values on every machine
+    # and on the Ruby backend.
+    class Generator
+      # Keys and counters are 64-bit.
+      MASK = (2**64) - 1
+
+      # @return [Integer] the key, from the seed
+      attr_reader :key
+
+      # @return [Integer] the first block the next draw uses
+      attr_reader :counter
+
+      # @param seed [Integer, nil] nil for a random seed
+      def initialize(seed = nil)
+        seed(seed)
+      end
+
+      # Restarts the generator from a seed.
+      #
+      # @param n [Integer, nil] any Integer (taken modulo 2**64); nil for a
+      #   random seed
+      # @return [self]
+      def seed(n = nil)
+        @key = (n.nil? ? Random.new_seed : n) & MASK
+        @counter = 0
+        self
+      end
+
+      # Samples of the uniform distribution on [0, 1).
+      #
+      # @param shape [Array<Integer>]
+      # @param dtype [Symbol] :f32 or :f64
+      # @return [Array]
+      def uniform(shape, dtype = :f32) = draw(:uniform, shape, dtype)
+
+      # Samples of the standard normal distribution N(0, 1).
+      #
+      # @param shape [Array<Integer>]
+      # @param dtype [Symbol] :f32 or :f64
+      # @return [Array]
+      def normal(shape, dtype = :f32) = draw(:normal, shape, dtype)
+
+      # 1 with probability p, 0 otherwise.
+      #
+      # @param shape [Array<Integer>]
+      # @param p [Numeric] in [0, 1]
+      # @param dtype [Symbol] :f32 or :f64
+      # @return [Array]
+      def bernoulli(shape, p, dtype = :f32) = draw(:bernoulli, shape, dtype, p)
+
+      private
+
+      def draw(kind, shape, dtype, p = nil)
+        values, @counter = CPU.random(kind, shape, dtype, @key, @counter, p)
+        @counter &= MASK
+        values
+      end
+    end
+
+    # The CPU backend's generator (Maurograd.seed! seeds it), random
+    # unless seeded.
+    #
+    # @return [Generator]
+    def self.generator
+      @generator ||= Generator.new
+    end
+
+    # Host data as a CPU array: a CPU array is returned as it is; Ruby
+    # numbers and (nested) Arrays become :f32; Numo arrays (see
+    # .from_numo) and other backends' arrays (anything with #to_host) are
+    # copied.
+    #
+    # @param x [Array, Numeric, ::Array, Numo::NArray, #to_host]
+    # @return [Array]
+    # @raise [TypeError] for anything else
+    def self.host(x)
+      case x
+      when Array then x
+      when Numeric, ::Array then array(x, :f32)
+      else
+        return from_numo(x) if defined?(::Numo::NArray) && x.is_a?(::Numo::NArray)
+        return x.to_host if x.respond_to?(:to_host)
+
+        raise TypeError, "can't make a CPU array of #{x.class}"
       end
     end
 

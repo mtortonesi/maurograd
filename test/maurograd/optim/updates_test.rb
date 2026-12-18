@@ -58,7 +58,7 @@ describe Maurograd::Optim::Updates do
     lr, beta1, beta2, eps, t = 0.01, 0.9, 0.999, 1e-8, 3
     scalars = u.adam_scalars(lr: lr, beta1: beta1, beta2: beta2, eps: eps, t: t)
     e = Maurograd::Eager.emitter(:cpu)
-    out = u.adam(e, *[p, g, m, v].map { |a| Maurograd::Tensor.new(a) }, **scalars, beta1: beta1, beta2: beta2).map(&:data)
+    out = u.adam(e, *[p, g, m, v].map { |a| Maurograd::Tensor.new(a) }, **scalars, beta1: beta1, beta2: beta2).map { |t| numo(t.data) }
 
     m2 = (m * beta1) + (g * (1 - beta1))
     v2 = (v * beta2) + (g * g * (1 - beta2))
@@ -74,7 +74,7 @@ describe Maurograd::Optim::Updates do
         w.grad = Numo::DFloat[0.5, -0.5]
         opt.step
       end
-      expect(w.data).to be_a(Numo::DFloat)
+      expect(w.dtype).to be == :f64
     end
   end
 
@@ -82,10 +82,10 @@ describe Maurograd::Optim::Updates do
     [Maurograd::Optim::SGD.new([], momentum: 0.9, weight_decay: 0.1), Maurograd::Optim::Adam.new([], weight_decay: 0.1)].each do |opt|
       ws = [Numo::SFloat, Numo::DFloat, Numo::SFloat].map { |k| Maurograd::Tensor.new(k[1.0, 2.0], requires_grad: true) }
       opt.params.concat(ws)
-      ws.each { |w| w.grad = w.data.class[0.5, -0.5] }
+      ws.each { |w| w.grad = Maurograd::CPU.cast(cpu([0.5, -0.5]), w.dtype) }
       opt.step
-      expect(ws.map { |w| w.data.class }).to be == [Numo::SFloat, Numo::DFloat, Numo::SFloat]
-      expect((ws[0].data - ws[1].data).abs.max).to be < 1e-6
+      expect(ws.map(&:dtype)).to be == [:f32, :f64, :f32]
+      expect((numo(ws[0].data) - numo(ws[1].data)).abs.max).to be < 1e-6
     end
   end
 

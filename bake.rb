@@ -8,7 +8,7 @@
 ROOT = File.expand_path(__dir__)
 BUILD_EXT = File.join(ROOT, "bin", "build_ext")
 
-# Build the maurograd_ext native extension (extconf.rb + make).
+# Build the native extensions (bin/build_ext: extconf.rb + make).
 def build_ext
   run_build_ext("build")
 end

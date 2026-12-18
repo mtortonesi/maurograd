@@ -1,4 +1,3 @@
-require "numo/narray"
 # A plain require, not require_relative: installed as a gem, this file is in
 # maurograd-mlx while backends.rb is in maurograd.
 require "maurograd/backends"
@@ -11,7 +10,7 @@ require "maurograd/backends"
 ENV["MLX_ENABLE_TF32"] ||= "0"
 
 # Load the optional maurograd_mlx extension (built only where mlx-c is
-# available), the same way ext.rb loads maurograd_ext.
+# available).
 begin
   require "maurograd_mlx"
 rescue LoadError
@@ -40,7 +39,7 @@ module Maurograd
     # How it differs from the CPU backend:
     #
     # - MLX is lazy: every operation records a graph node, and computation
-    #   only happens when values are needed (item/to_numo) or explicitly
+    #   only happens when values are needed (item/to_host) or explicitly
     #   evaluated (#eval, which the optimizers call after each step so the
     #   graph never grows past one training step).
     #
@@ -55,7 +54,8 @@ module Maurograd
     #
     # - Random numbers come from MLX's generator, so Dropout masks differ
     #   from the CPU backend's even with the same seed (weight init does
-    #   not: layers initialize weights on the host, with Numo).
+    #   not: layers initialize weights on the host, with the CPU backend's
+    #   generator).
     module MLX
       # The maurograd_mlx extension's bindings to mlx-c.
       Lib = Maurograd::MLX
@@ -79,29 +79,35 @@ module Maurograd
         x.is_a?(Lib::Array)
       end
 
-      # Converts host data into a native array: integer Numo arrays become
-      # int32 ones (class labels), everything else float32.
+      # Converts host data (see Backends::CPU.from) into a native array:
+      # :i32 arrays stay int32 (class labels), everything else becomes
+      # float32 (MLX's GPU has no float64).
       #
-      # @param x [Numeric, Array, Numo::NArray]
+      # @param x [Numeric, Array, Maurograd::CPU::Array, Numo::NArray]
       # @return [native array]
       def from(x)
         return x if native?(x)
 
-        x = ::Numo::SFloat.cast(x) unless x.is_a?(::Numo::NArray)
-        x = integer_type?(x) ? ::Numo::Int32.cast(x) : ::Numo::SFloat.cast(x) unless x.is_a?(::Numo::SFloat) || x.is_a?(::Numo::Int32)
-        Lib.from_numo(x.contiguous? ? x : x.copy)
+        host = ::Maurograd::CPU.host(x)
+        host = ::Maurograd::CPU.cast(host, :f32) if host.dtype == :f64
+        Lib.from_binary(host.to_binary, host.dtype, host.shape)
+      end
+
+      # (see CPU.to_host)
+      def to_host(x)
+        ::Maurograd::CPU.from_binary(*Lib.to_binary(x))
       end
 
       # (see CPU.to_numo)
       def to_numo(x)
-        Lib.to_numo(x)
+        to_host(x).to_numo
       end
 
       # (see CPU.item)
       def item(x)
         raise ArgumentError, "item needs a one-element array, got shape #{x.shape.inspect}" unless x.size == 1
 
-        to_numo(x).to_a.flatten.first.to_f
+        to_host(x).item.to_f
       end
 
       # (see CPU.eval)
@@ -245,7 +251,7 @@ module Maurograd
 
       # (see CPU.all_finite?)
       def all_finite?(x)
-        CPU.all_finite?(to_numo(x))
+        ::Maurograd::CPU.all_finite?(to_host(x))
       end
 
       # --- Linear algebra -----------------------------------------------------
@@ -277,8 +283,8 @@ module Maurograd
       # (see CPU.one_hot)
       def one_hot(indices, num_classes)
         # Range check on the host: MLX can't raise from inside a kernel.
-        idx = to_numo(indices)
-        if idx.size.positive? && (idx.min.negative? || idx.max >= num_classes)
+        idx = native?(indices) ? to_host(indices).to_a.flatten : indices.to_a.flatten
+        if idx.any? { |i| i.negative? || i >= num_classes }
           raise ArgumentError, "class index out of range for C=#{num_classes}"
         end
 
@@ -513,15 +519,6 @@ module Maurograd
           end
         end
         Lib.stack(windows)
-      end
-
-      # Whether x is an integer Numo array.
-      #
-      # @param x [Numo::NArray]
-      # @return [Boolean]
-      def integer_type?(x)
-        x.is_a?(::Numo::Int8) || x.is_a?(::Numo::Int16) || x.is_a?(::Numo::Int32) || x.is_a?(::Numo::Int64) ||
-          x.is_a?(::Numo::UInt8) || x.is_a?(::Numo::UInt16) || x.is_a?(::Numo::UInt32) || x.is_a?(::Numo::UInt64)
       end
     end
 
@@ -782,5 +779,26 @@ module Maurograd
     end
 
     register(:mlx, MLX)
+  end
+end
+
+module Maurograd
+  # The maurograd_mlx extension: a thin binding to mlx-c, which the MLX
+  # backend (Backends::MLX) is built on.
+  module MLX
+    # One MLX array (defined by the extension), with conversions to host
+    # data.
+    class Array
+      # The values in host memory, as a CPU array (evaluating them).
+      #
+      # @return [Maurograd::CPU::Array] f32 or i32
+      def to_host = Backends::MLX.to_host(self)
+
+      # A Numo copy of the values (needs Numo loaded).
+      #
+      # @return [Numo::NArray]
+      # @raise [LoadError] if Numo isn't loaded
+      def to_numo = to_host.to_numo
+    end
   end
 end

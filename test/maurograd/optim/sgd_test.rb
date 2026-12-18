@@ -10,16 +10,16 @@ describe Maurograd::Optim::SGD do
     loss = (w**2).sum
     loss.backward
 
-    expect(w.grad).to be == Numo::SFloat[4.0]
+    expect(numo(w.grad)).to be == Numo::SFloat[4.0]
 
     opt = Maurograd::Optim::SGD.new([w], lr: 0.1)
     opt.step
 
     # w_new = 2.0 - 0.1 * 4.0 = 1.6
-    expect(w.data).to be == Numo::SFloat[1.6]
+    expect(numo(w.data)).to be == Numo::SFloat[1.6]
 
     opt.zero_grad
-    expect(w.grad).to be == Numo::SFloat[0.0]
+    expect(numo(w.grad)).to be == Numo::SFloat[0.0]
   end
 
   it "skips params with nil grad" do
@@ -29,6 +29,6 @@ describe Maurograd::Optim::SGD do
     opt = Maurograd::Optim::SGD.new([w], lr: 0.1)
     opt.step
 
-    expect(w.data).to be == Numo::SFloat[2.0]
+    expect(numo(w.data)).to be == Numo::SFloat[2.0]
   end
 end

@@ -82,10 +82,13 @@ module IRGradCheck
     cotangents = function.returns.each_with_index.map do |value, i|
       ir_input(value.shape, :normal, value.dtype, seed + i)
     end
-    analytic = Maurograd::IR::Interpreter.run(Maurograd::IR.vjp(function), inputs + cotangents, backend: :cpu)
+    run = lambda do |f, arrays|
+      Maurograd::IR::Interpreter.run(f, arrays.map { |a| Maurograd::CPU.from_numo(a) }, backend: :cpu).map(&:to_numo)
+    end
+    analytic = run.call(Maurograd::IR.vjp(function), inputs + cotangents)
 
     loss = lambda do |arrays|
-      outs = Maurograd::IR::Interpreter.run(function, arrays, backend: :cpu)
+      outs = run.call(function, arrays)
       outs.zip(cotangents).sum { |out, ct| (Numo::DFloat.cast(out) * Numo::DFloat.cast(ct)).sum.to_f }
     end
 

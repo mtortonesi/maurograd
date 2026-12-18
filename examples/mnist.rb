@@ -12,7 +12,6 @@ seed = 1
 Maurograd::Datasets::MNIST.download(root: root)
 x_train, y_train = Maurograd::Datasets::MNIST.load(root: root, split: :train, normalize: true)
 x_test, y_test = Maurograd::Datasets::MNIST.load(root: root, split: :test, normalize: true)
-y_train = Numo::Int32.cast(y_train)
 
 model = Maurograd::Layers::Sequential.new(
   Maurograd::Layers::Conv2D.new(1, 6, 5, padding: 2),
@@ -50,17 +49,8 @@ def train_epoch(model, x, y, optimizer, batch_size:, seed:, epoch:)
       loader.each do |xb, yb|
         optimizer.zero_grad
 
-        # Make sure tensors are contiguous for better performance, as Maurograd
-        # expects contiguous data for efficient access patterns. If not contiguous,
-        # we create a copy which will be contiguous.
-        xb_t = Maurograd::Tensor.new(
-          xb.contiguous? ? xb : xb.copy,
-          requires_grad: false
-        )
-        yb_t = Maurograd::Tensor.new(
-          yb.contiguous? ? yb : yb.copy,
-          requires_grad: false
-        )
+        xb_t = Maurograd::Tensor.new(xb)
+        yb_t = Maurograd::Tensor.new(yb)
 
         logits = model.forward(xb_t)
         loss = Maurograd::Losses::CrossEntropyWithLogits.apply(logits, yb_t)
@@ -82,17 +72,8 @@ def train_epoch(model, x, y, optimizer, batch_size:, seed:, epoch:)
     loader.each do |xb, yb|
       optimizer.zero_grad
 
-      # Make sure tensors are contiguous for better performance, as Maurograd
-      # expects contiguous data for efficient access patterns. If not contiguous,
-      # we create a copy which will be contiguous.
-      xb_t = Maurograd::Tensor.new(
-        xb.contiguous? ? xb : xb.copy,
-        requires_grad: false
-      )
-      yb_t = Maurograd::Tensor.new(
-        yb.contiguous? ? yb : yb.copy,
-        requires_grad: false
-      )
+      xb_t = Maurograd::Tensor.new(xb)
+      yb_t = Maurograd::Tensor.new(yb)
 
       logits = model.forward(xb_t)
       loss = Maurograd::Losses::CrossEntropyWithLogits.apply(logits, yb_t)
@@ -118,21 +99,11 @@ def evaluate(model, x, y, batch_size:)
   total = 0
 
   loader.each do |xb, yb|
-    # Make sure tensors are contiguous for better performance, as Maurograd
-    # expects contiguous data for efficient access patterns. If not contiguous,
-    # we create a copy which will be contiguous.
-    xb_e = Maurograd::Tensor.new(
-      xb.contiguous? ? xb : xb.copy,
-      requires_grad: false
-    )
-    yb_e = Maurograd::Tensor.new(
-      yb.contiguous? ? yb : yb.copy,
-      requires_grad: false
-    )
+    xb_e = Maurograd::Tensor.new(xb)
+    yb_e = Maurograd::Tensor.new(yb)
     logits = model.forward(xb_e)
-    pred = logits.to_numo.max_index(axis: 1) % 10
-
-    correct += pred.eq(yb_e.to_numo).count_true
+    pred = logits.to_host.to_a.map { |row| row.each_with_index.max[1] }
+    correct += pred.zip(yb_e.to_host.to_a).count { |p, t| p == t }
     total += yb_e.shape[0]
   end
 

@@ -8,6 +8,9 @@
 # nothing added since 0.3.0.
 #
 # Data is synthetic (seeded random tensors), so nothing needs downloading.
+# It is drawn with Numo, a development dependency since 0.4.
+require "numo/narray"
+
 module BenchWorkloads
   # name => [description, needs maurograd-dgm, warmup steps, timed steps]
   # (the step counts are defaults for one run, on the CPU; enough steps for

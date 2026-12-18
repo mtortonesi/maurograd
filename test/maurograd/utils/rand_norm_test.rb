@@ -10,7 +10,7 @@ describe "Maurograd::Utils.rand_norm" do
   it "produces different arrays for different seeds" do
     a = Maurograd::Utils.rand_norm(4, 5, mean: 0.0, std: 1.0, seed: 1)
     b = Maurograd::Utils.rand_norm(4, 5, mean: 0.0, std: 1.0, seed: 2)
-    expect(a.ne(b).any?).to be == true
+    expect(a).not.to be == b
   end
 
   it "returns the requested shape" do
@@ -19,15 +19,18 @@ describe "Maurograd::Utils.rand_norm" do
   end
 
   it "approximates the requested mean and standard deviation" do
-    a = Maurograd::Utils.rand_norm(200_000, mean: 3.0, std: 2.0, seed: 7)
+    a = numo(Maurograd::Utils.rand_norm(200_000, mean: 3.0, std: 2.0, seed: 7))
     mean = a.mean
     variance = ((a - mean)**2).mean
     expect((mean - 3.0).abs).to be < 0.05
     expect((Math.sqrt(variance) - 2.0).abs).to be < 0.05
   end
 
-  it "falls back to Numo's own rand_norm when no seed is given" do
+  it "draws from the CPU backend's generator when no seed is given" do
+    Maurograd.seed!(3)
     a = Maurograd::Utils.rand_norm(3, 3, mean: 0.0, std: 1.0)
     expect(a.shape).to be == [3, 3]
+    Maurograd.seed!(3)
+    expect(Maurograd::Utils.rand_norm(3, 3, mean: 0.0, std: 1.0)).to be == a
   end
 end

@@ -6,13 +6,13 @@ describe "Conv2D Input Gradient Check" do
     epsilon = 1e-4
     tolerance = 1e-5
 
-    conv = Maurograd::Layers::Conv2D.new(1, 1, 2, stride: 1, padding: 0)
+    conv = float64!(Maurograd::Layers::Conv2D.new(1, 1, 2, stride: 1, padding: 0))
 
     # Make everything deterministic and well-conditioned
-    conv.weights.data = Numo::SFloat.ones(1, 1, 2, 2)
-    conv.bias.data = Numo::SFloat.zeros(1)
+    conv.weights.data = cpu(Numo::DFloat.ones(1, 1, 2, 2))
+    conv.bias.data = cpu(Numo::DFloat.zeros(1))
 
-    x_data = Numo::SFloat.new(1, 1, 3, 3).rand
+    x_data = Numo::DFloat.new(1, 1, 3, 3).rand
     x = Maurograd::Tensor.new(x_data, requires_grad: true)
 
     # --- Analytic gradient ---
@@ -22,23 +22,23 @@ describe "Conv2D Input Gradient Check" do
 
     # Pick one input element to check (e.g. x[0,0,1,1])
     idx = [0, 0, 1, 1]
-    grad_analytic = x.grad[*idx]
+    grad_analytic = numo(x.grad)[*idx]
 
     # --- Numerical gradient ---
-    original = x.data[*idx]
+    original = numo(x.data)[*idx]
 
     # L(x + eps)
-    x.data[*idx] = original + epsilon
+    set_element(x, [*idx], original + epsilon)
     out_plus = conv.forward(x)
-    loss_plus = (out_plus**2).sum.data
+    loss_plus = (out_plus**2).sum.item
 
     # L(x - eps)
-    x.data[*idx] = original - epsilon
+    set_element(x, [*idx], original - epsilon)
     out_minus = conv.forward(x)
-    loss_minus = (out_minus**2).sum.data
+    loss_minus = (out_minus**2).sum.item
 
     # restore
-    x.data[*idx] = original
+    set_element(x, [*idx], original)
 
     grad_numeric = (loss_plus - loss_minus) / (2 * epsilon)
 

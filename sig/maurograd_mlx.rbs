@@ -16,13 +16,14 @@ module Maurograd
 
       def coerce: (Numeric other) -> [Array, Array]
       def dtype: () -> (:float32 | :int32 | :bool | :other)
+      def to_host: () -> Maurograd::CPU::Array
       def to_numo: () -> Numo::NArray
     end
 
     type axes = ::Array[Integer]
 
-    def self.from_numo: (Numo::NArray x) -> Array
-    def self.to_numo: (Array x) -> Numo::NArray
+    def self.from_binary: (String bytes, :f32 | :i32 dtype, axes shape) -> Array
+    def self.to_binary: (Array x) -> [String, :f32 | :i32, axes]
 
     def self.zeros: (axes shape) -> Array
     def self.ones: (axes shape) -> Array
@@ -30,7 +31,7 @@ module Maurograd
     def self.bernoulli: (axes shape, Float keep_prob) -> Array
     def self.normal: (axes shape) -> Array
     def self.uniform: (axes shape) -> Array
-    def self.seed: (Integer n) -> nil
+    def self.seed: (Integer n) -> Integer
 
     def self.reshape: (Array x, axes shape) -> Array
     def self.transpose: (Array x, axes axes) -> Array
@@ -166,7 +167,6 @@ module Maurograd
       def self.conv2d_nchw: (Maurograd::MLX::Array x, Maurograd::MLX::Array w, Integer stride, Integer padding) -> Maurograd::MLX::Array
       def self.conv_transpose2d_nchw: (Maurograd::MLX::Array x, Maurograd::MLX::Array w, Integer stride, Integer padding, Integer | ::Array[Integer] output_padding) -> Maurograd::MLX::Array
       def self.pool_windows: (Maurograd::MLX::Array x, Integer kh, Integer kw, Integer stride, Integer padding) -> Maurograd::MLX::Array
-      def self.integer_type?: (Numo::NArray x) -> bool
     end
   end
 end

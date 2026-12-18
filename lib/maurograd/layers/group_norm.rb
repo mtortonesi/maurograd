@@ -37,8 +37,8 @@ module Maurograd
         @eps = eps
         return unless affine
 
-        @gamma = Tensor.new(::Numo::SFloat.ones(num_channels), requires_grad: true)
-        @beta = Tensor.new(::Numo::SFloat.zeros(num_channels), requires_grad: true)
+        @gamma = Tensor.new(CPU.full([num_channels], 1.0, :f32), requires_grad: true)
+        @beta = Tensor.new(CPU.zeros([num_channels], :f32), requires_grad: true)
       end
 
       # @param input [Tensor] [N, C, ...]

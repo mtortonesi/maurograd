@@ -14,13 +14,16 @@ describe "IR extension ops" do
 
       g, x, gamma = ts
       x, gamma = [x, gamma].map { |t| Maurograd::Tensor.new(t.data, requires_grad: true, backend: t.backend) }
-      beta = Maurograd::Tensor.new(gamma.data * 0, requires_grad: true, backend: gamma.backend)
+      beta = Maurograd::Tensor.new(numo(gamma.data) * 0, requires_grad: true, backend: gamma.backend)
       f.call(x, gamma, beta).backward(g.data)
       [x.grad, gamma.grad, beta.grad]
     end
   end
   batchnorm = lambda do |x, gamma, beta|
-    Maurograd::Layers::BatchNorm2D.new(x.shape[1], eps: 1e-3).to(x.backend).tap { |bn| bn.gamma, bn.beta = gamma, beta }.call(x)
+    bn = Maurograd::Layers::BatchNorm2D.new(x.shape[1], eps: 1e-3).to(x.backend)
+    float64!(bn) if x.dtype == :f64
+    bn.gamma, bn.beta = gamma, beta
+    bn.call(x)
   end
   group_norm = ->(x, gamma, beta) { Maurograd::Eager.emitter(x.backend).group_norm(x, gamma, beta, groups: 2, eps: 1e-3) }
   image = [[2, 4, 3, 5], :normal]

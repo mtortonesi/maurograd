@@ -1,4 +1,4 @@
-# Maurograd (Tensor/Numo autograd) - default entrypoint.
+# Maurograd (tensor autograd) - default entrypoint.
 #
 # This file intentionally requires an explicit, minimal set of files
 # (rather than a directory-wide Dir[...] require) to keep the public API
@@ -10,9 +10,6 @@
 require_relative "maurograd/bootstrap"
 
 Maurograd::Bootstrap.limit_blas_threads!
-
-require "numo/narray"
-require "numo/linalg"
 
 # Tensors with reverse-mode automatic differentiation, neural network layers,
 # losses and optimizers, on pluggable backends (Backends), built on an
@@ -27,14 +24,13 @@ module Maurograd
   # Maurograd.no_grad { ... }: switches gradient recording off.
   require_relative "maurograd/grad_mode"
 
-  # Maurograd.seed! for reproducible runs (also re-randomizes Numo's global
-  # RNG at load time, so unseeded weight init is genuinely random).
+  # Maurograd.seed! for reproducible runs.
   require_relative "maurograd/seed"
 
   # Compute backends (where tensor data lives): the CPU one is always
   # loaded; optional ones (MLX) load on first use.
   require_relative "maurograd/backends"
-  # The CPU backend's own arrays and kernels (no Numo); not used yet.
+  # The CPU backend's arrays and kernels (the maurograd_cpu extension).
   require_relative "maurograd/cpu_array"
   require_relative "maurograd/backends/cpu"
   require_relative "maurograd/backends/cpu_kernels"

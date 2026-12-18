@@ -6,8 +6,8 @@ describe "BatchNorm2D input gradient (training mode)" do
     epsilon = 1e-3
     tolerance = 1e-3
 
-    bn = Maurograd::Layers::BatchNorm2D.new(3)
-    input = Maurograd::Tensor.new(Numo::SFloat.new(2, 3, 4, 4).rand + 0.1, requires_grad: true)
+    bn = float64!(Maurograd::Layers::BatchNorm2D.new(3))
+    input = Maurograd::Tensor.new(Numo::DFloat.new(2, 3, 4, 4).rand + 0.1, requires_grad: true)
 
     output = bn.forward(input)
     loss = (output**2).sum
@@ -17,17 +17,17 @@ describe "BatchNorm2D input gradient (training mode)" do
     # every element in a channel together, so this exercises more of the
     # dvar/dmu cross terms than a single-element check would.
     [[0, 0, 0, 0], [1, 1, 2, 3], [0, 2, 3, 1]].each do |idx|
-      grad_analytic = input.grad[*idx]
+      grad_analytic = numo(input.grad)[*idx]
 
-      original = input.data[*idx]
+      original = numo(input.data)[*idx]
 
-      input.data[*idx] = original + epsilon
-      loss_plus = (bn.forward(input)**2).sum.data
+      set_element(input, [*idx], original + epsilon)
+      loss_plus = (bn.forward(input)**2).sum.item
 
-      input.data[*idx] = original - epsilon
-      loss_minus = (bn.forward(input)**2).sum.data
+      set_element(input, [*idx], original - epsilon)
+      loss_minus = (bn.forward(input)**2).sum.item
 
-      input.data[*idx] = original
+      set_element(input, [*idx], original)
 
       grad_numeric = (loss_plus - loss_minus) / (2 * epsilon)
 

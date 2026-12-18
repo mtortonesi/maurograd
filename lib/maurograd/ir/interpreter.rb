@@ -6,7 +6,7 @@ module Maurograd
     # alive until the function returns.
     #
     #   f = IR::Builder.function(:f, x: IR.f32(2, 3)) { |b, x| b.tanh(x) }
-    #   y, = IR::Interpreter.run(f, [Numo::SFloat.new(2, 3).rand], backend: :cpu)
+    #   y, = IR::Interpreter.run(f, [Maurograd::CPU.array([[1, 2, 3], [4, 5, 6]], :f32)], backend: :cpu)
     #
     # A backend that runs IR provides:
     # - ir_kernels: a module with one method per op, named after it, taking

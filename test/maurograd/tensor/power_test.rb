@@ -7,11 +7,11 @@ describe "Tensor#**" do
     x_squared = x**2
     loss = x_squared.sum
 
-    expect(loss.data).to be == 13.0
+    expect(numo(loss.data)).to be == 13.0
 
     # Backward pass
     loss.backward
 
-    expect(x.grad).to be == Numo::SFloat[4.0, 6.0]
+    expect(numo(x.grad)).to be == Numo::SFloat[4.0, 6.0]
   end
 end

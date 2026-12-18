@@ -35,7 +35,7 @@ describe "Maurograd.grad" do
           end
 
           float = ->(t) { t.type.float? }
-          xs = arrays.map { |a| Maurograd::Tensor.new(a, requires_grad: Maurograd::Backends::CPU.ir_dtype(a) != :i32, backend: backend) }
+          xs = arrays.map { |a| Maurograd::Tensor.new(a, requires_grad: numo_dtype(a) != :i32, backend: backend) }
           ct_tensors = cts.map { |a| Maurograd::Tensor.new(a, requires_grad: true, backend: backend) }
           second = lambda do
             e = Maurograd::Eager.emitter(backend)
@@ -99,7 +99,7 @@ describe "Maurograd.grad" do
     it "gives x^3's derivatives, leaving .grad alone" do
       x = tensor([1.0, 2.0])
       dx = Maurograd.grad((x * x * x).sum, x, create_graph: true)
-      expect(dx.data.to_a).to be == [3.0, 12.0]
+      expect(numo(dx.data).to_a).to be == [3.0, 12.0]
       expect(dx.requires_grad).to be == true
       expect(Maurograd.grad(dx.sum, x).data.to_a).to be == [6.0, 12.0]
       expect(x.grad).to be_nil
@@ -113,7 +113,7 @@ describe "Maurograd.grad" do
       expect(dx.creator).to be_nil
       expect(Maurograd.grad(y, x).data.to_a).to be == [2.0, 4.0]
       y.backward
-      expect(x.grad.to_a).to be == [2.0, 4.0]
+      expect(numo(x.grad).to_a).to be == [2.0, 4.0]
     end
 
     it "takes Arrays of outputs and inputs, and grad_outputs" do
@@ -122,8 +122,8 @@ describe "Maurograd.grad" do
       y1 = x * w
       y2 = (x * x).sum
       dx, dw = Maurograd.grad([y1, y2], [x, w], grad_outputs: [Numo::DFloat[1.0, -1.0], nil])
-      expect(dx.data.to_a).to be == [3.0 + 2.0, -3.0 + 4.0]
-      expect(dw.data.to_a).to be == [1.0 - 2.0]
+      expect(numo(dx.data).to_a).to be == [3.0 + 2.0, -3.0 + 4.0]
+      expect(numo(dw.data).to_a).to be == [1.0 - 2.0]
     end
 
     it "differentiates through a Tensor given as grad_output" do
@@ -131,7 +131,7 @@ describe "Maurograd.grad" do
       v = tensor([0.5, 2.0])
       g = Maurograd.grad(x * x, x, grad_outputs: v, create_graph: true)   # 2 x v
       dv = Maurograd.grad(g.sum, v)
-      expect(dv.data.to_a).to be == [2.0, 4.0]
+      expect(numo(dv.data).to_a).to be == [2.0, 4.0]
     end
 
     it "differentiates with respect to intermediate tensors, and an output itself" do
@@ -139,15 +139,15 @@ describe "Maurograd.grad" do
       h = x * 3.0
       y = (h * h).sum
       dh, dy = Maurograd.grad(y, [h, y])
-      expect(dh.data.to_a).to be == [6.0, 12.0]
-      expect(dy.data.to_f).to be == 1.0
+      expect(numo(dh.data).to_a).to be == [6.0, 12.0]
+      expect(dy.item).to be == 1.0
     end
 
     it "adds up the gradients of a tensor's several uses" do
       x = tensor([1.0, 2.0, 3.0, 4.0])
       a, b = x.chunk(2)
       dx = Maurograd.grad((a * b).sum + b.sum, x)
-      expect(dx.data.to_a).to be == [3.0, 4.0, 2.0, 3.0]
+      expect(numo(dx.data).to_a).to be == [3.0, 4.0, 2.0, 3.0]
     end
 
     it "records under create_graph even inside no_grad, and restores it" do

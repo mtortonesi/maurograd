@@ -16,7 +16,7 @@ describe Maurograd::Optim::Adam do
     opt.step
 
     expected = Numo::SFloat[-0.01, -0.01, 0.01]
-    expect((w.data - expected).abs.max).to be < 1e-5
+    expect((numo(w.data) - expected).abs.max).to be < 1e-5
   end
 
   it "matches the bias-corrected update rule over several steps" do
@@ -43,7 +43,7 @@ describe Maurograd::Optim::Adam do
 
       w.grad = Numo::SFloat[g]
       opt.step
-      expect((w.data[0] - expected_w).abs).to be < 1e-5
+      expect((numo(w.data)[0] - expected_w).abs).to be < 1e-5
     end
 
     expect(opt.t).to be == 3
@@ -57,7 +57,7 @@ describe Maurograd::Optim::Adam do
 
     w.grad = Numo::SFloat[1.0]
     opt.step
-    expect((w.data[0] - 1.9).abs).to be < 1e-5
+    expect((numo(w.data)[0] - 1.9).abs).to be < 1e-5
 
     # Second step, gradient -1.0 -> effective -1.0 + 1.9 = 0.9; compare with
     # an Adam fed those effective gradients directly.
@@ -70,21 +70,21 @@ describe Maurograd::Optim::Adam do
 
     w.grad = Numo::SFloat[-1.0]
     opt.step
-    expect((w.data[0] - ref.data[0]).abs).to be < 1e-5
+    expect((numo(w.data)[0] - numo(ref.data)[0]).abs).to be < 1e-5
   end
 
   it "skips params with nil grad" do
     w = param(2.0)
     opt = Maurograd::Optim::Adam.new([w])
     opt.step
-    expect(w.data).to be == Numo::SFloat[2.0]
+    expect(numo(w.data)).to be == Numo::SFloat[2.0]
   end
 
   it "can zero gradients" do
     w = param(2.0)
     w.grad = Numo::SFloat[5.0]
     Maurograd::Optim::Adam.new([w]).zero_grad
-    expect(w.grad).to be == Numo::SFloat[0.0]
+    expect(numo(w.grad)).to be == Numo::SFloat[0.0]
   end
 
   it "rejects invalid hyperparameters" do
@@ -104,6 +104,6 @@ describe Maurograd::Optim::Adam do
       opt.step
     end
 
-    expect((w.data - target.data).abs.max).to be < 1e-2
+    expect((numo(w.data) - numo(target.data)).abs.max).to be < 1e-2
   end
 end

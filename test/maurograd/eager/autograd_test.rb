@@ -87,7 +87,7 @@ describe "Eager autograd" do
     it "makes Ruby numbers constants of the tensor's dtype" do
       y = (2.0 - x) * 3
       y.sum.backward
-      expect(x.grad).to be == Numo::SFloat.new(2, 2).fill(-3)
+      expect(numo(x.grad)).to be == Numo::SFloat.new(2, 2).fill(-3)
     end
   end
 
@@ -126,10 +126,10 @@ describe "Eager autograd" do
       backend = Maurograd::Backends::CPU.dup
       backend.define_singleton_method(:ir_kernels) { kernels }
       em = Maurograd::Eager::Emitter.new(backend)
-      a = Maurograd::Tensor.wrap(Numo::SFloat[[1, 2], [3, 4]], backend)
+      a = Maurograd::Tensor.wrap(cpu(Numo::SFloat[[1, 2], [3, 4]]), backend)
       w = Maurograd::Tensor.new(Numo::SFloat[[1], [-1]], requires_grad: true, backend: backend)
       em.reduce_sum(em.matmul(a, w)).backward
-      expect(w.grad).to be == Numo::SFloat[[4], [6]]
+      expect(numo(w.grad)).to be == Numo::SFloat[[4], [6]]
       expect(a.grad).to be_nil
       expect(calls).to be == [:matmul, :matmul]
     end
@@ -138,16 +138,16 @@ describe "Eager autograd" do
       x = Maurograd::Tensor.new(Numo::SFloat[1, 2], requires_grad: true)
       i = Maurograd::Tensor.new(Numo::Int32[3, 4])
       e.reduce_sum(e.mul(x, e.cast(i, dtype: :f32))).backward
-      expect(x.grad).to be == Numo::SFloat[3, 4]
+      expect(numo(x.grad)).to be == Numo::SFloat[3, 4]
     end
 
     it "starts from a gradient of the tensor's dtype, and checks its shape" do
       x = Maurograd::Tensor.new(Numo::DFloat[1, 2], requires_grad: true)
       e.reduce_sum(e.mul(x, x)).backward
-      expect(x.grad).to be == Numo::DFloat[2, 4]
+      expect(numo(x.grad)).to be == Numo::DFloat[2, 4]
       x.grad = nil
       e.mul(x, x).backward(Numo::SFloat[1, 1])
-      expect(x.grad).to be == Numo::DFloat[2, 4]
+      expect(numo(x.grad)).to be == Numo::DFloat[2, 4]
       expect { e.mul(x, x).backward(Numo::DFloat[1, 1, 1]) }
         .to raise_exception(ArgumentError, message: be == "the gradient has shape [3], the tensor [2]")
     end
@@ -155,14 +155,14 @@ describe "Eager autograd" do
     it "accumulates into .grad over several backward passes" do
       x = Maurograd::Tensor.new(Numo::SFloat[1, 2], requires_grad: true)
       2.times { e.reduce_sum(e.mul(x, x)).backward }
-      expect(x.grad).to be == Numo::SFloat[4, 8]
+      expect(numo(x.grad)).to be == Numo::SFloat[4, 8]
     end
 
     it "runs the rules with recording off" do
       x = Maurograd::Tensor.new(Numo::SFloat[1, 2], requires_grad: true)
       y = e.exp(x)
       e.reduce_sum(y).backward
-      expect(y.grad).to be_a(Numo::SFloat)
+      expect(y.grad).to be_a(Maurograd::CPU::Array)
       expect(Maurograd.grad_enabled?).to be == true
     end
 
@@ -171,7 +171,7 @@ describe "Eager autograd" do
       y = x
       20_000.times { y = e.neg(y) }
       e.reduce_sum(y).backward
-      expect(x.grad).to be == Numo::SFloat[1, 1]
+      expect(numo(x.grad)).to be == Numo::SFloat[1, 1]
     end
 
     it "raises for a differentiable op with no gradient rule, on the gradient's path" do
@@ -216,20 +216,20 @@ describe "Eager autograd" do
       expect(a.creator).to be(:equal?, b.creator)
       expect(a.creator.outputs).to be == [a, b]
       e.reduce_sum(e.add(e.mul(a, a), b)).backward
-      expect(x.grad).to be == Numo::SFloat[9, 17]   # d(4x^2 + x)/dx = 8x + 1
+      expect(numo(x.grad)).to be == Numo::SFloat[9, 17]   # d(4x^2 + x)/dx = 8x + 1
     end
 
     it "gives zeros to the results no gradient reached" do
       _, b = e.twins(x)
       e.reduce_sum(b).backward
-      expect(x.grad).to be == Numo::SFloat[1, 1]
+      expect(numo(x.grad)).to be == Numo::SFloat[1, 1]
     end
 
     it "gives Maurograd.grad zeros for the results no gradient reached" do
       _, b = e.twins(x)
-      expect(Maurograd.grad(e.reduce_sum(b), x).data).to be == Numo::SFloat[1, 1]
+      expect(numo(Maurograd.grad(e.reduce_sum(b), x).data)).to be == Numo::SFloat[1, 1]
       a, b = e.twins(x)
-      expect(Maurograd.grad([e.reduce_sum(a), e.reduce_sum(b)], x).data).to be == Numo::SFloat[3, 3]
+      expect(numo(Maurograd.grad([e.reduce_sum(a), e.reduce_sum(b)], x).data)).to be == Numo::SFloat[3, 3]
     end
 
     it "checks the gradients a rule gives" do

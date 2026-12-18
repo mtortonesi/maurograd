@@ -4,7 +4,7 @@ describe "Maurograd.randn and Maurograd.rand" do
   it "draws tensors of the requested shape on the default backend" do
     x = Maurograd.randn(3, 4)
     expect(x.shape).to be == [3, 4]
-    expect(x.data).to be_a(Numo::SFloat)
+    expect(x.data).to be_a(Maurograd::CPU::Array)
     expect(x.requires_grad).to be == false
     expect(Maurograd.rand([2, 5]).shape).to be == [2, 5]
     expect(Maurograd.randn(4, requires_grad: true).requires_grad).to be == true
@@ -12,8 +12,8 @@ describe "Maurograd.randn and Maurograd.rand" do
 
   it "has the right distributions" do
     Maurograd.seed!(1)
-    n = Maurograd.randn(20_000).data
-    u = Maurograd.rand(20_000).data
+    n = numo(Maurograd.randn(20_000).data)
+    u = numo(Maurograd.rand(20_000).data)
     expect(n.mean.abs).to be < 0.03
     expect((n.stddev - 1).abs).to be < 0.03
     expect(u.min).to be >= 0

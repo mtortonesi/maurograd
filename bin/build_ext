@@ -2,10 +2,9 @@
 set -euo pipefail
 
 # Builds the native extensions:
-# - ext/maurograd_ext (required): CPU kernels (BLAS: Accelerate on macOS,
-#   OpenBLAS elsewhere; MAUROGRAD_BLAS=accelerate|openblas overrides).
-# - ext/maurograd_cpu (required): the CPU backend's own arrays and kernels,
-#   without Numo (same BLAS choice, and LAPACK).
+# - ext/maurograd_cpu (required): the CPU backend's arrays and kernels
+#   (BLAS and LAPACK: Accelerate on macOS, OpenBLAS elsewhere;
+#   MAUROGRAD_BLAS=accelerate|openblas overrides).
 # - ext/maurograd_mlx (optional): bindings for mlx-c, used by the MLX
 #   backend. Skipped, with a message, when mlx-c is not installed.
 
@@ -55,7 +54,6 @@ run_one() {
   )
 }
 
-run_one maurograd_ext yes
 run_one maurograd_cpu yes
 run_one maurograd_mlx no
 

@@ -65,7 +65,7 @@ module IRKernelCheck
   # A function applying one op to parameters of the inputs' types.
   def ir_function(name, inputs, attrs = {})
     params = inputs.each_with_index.to_h do |a, i|
-      [:"x#{i}", Maurograd::IR::Type.new(a.shape, Maurograd::Backends::CPU.ir_dtype(a))]
+      [:"x#{i}", Maurograd::IR::Type.new(a.shape, Maurograd::CPU.from_numo(a).dtype)]
     end
     Maurograd::IR::Builder.function(name, **params) { |b, *xs| b.emit(name, *xs, **attrs) }
   end
@@ -73,8 +73,8 @@ module IRKernelCheck
   # The largest absolute difference, relative to the reference's largest
   # magnitude (shapes must match).
   def rel_err(got, want)
-    got = Numo::DFloat.cast(got)
-    want = Numo::DFloat.cast(want)
+    got = Numo::DFloat.cast(numo(got))
+    want = Numo::DFloat.cast(numo(want))
     expect(got.shape).to be == want.shape
     return 0.0 if want.empty?
 

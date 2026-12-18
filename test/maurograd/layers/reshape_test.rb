@@ -6,11 +6,11 @@ describe Maurograd::Layers::Reshape do
     flat = Maurograd::Layers::Flatten.new.call(x)
     back = subject.new(2, 4, 4).call(flat)
     expect(back.shape).to be == [3, 2, 4, 4]
-    expect(back.data).to be == x.data
+    expect(numo(back.data)).to be == numo(x.data)
     expect(subject.new(-1, 8).call(flat).shape).to be == [3, 4, 8]
 
     back.sum.backward
-    expect(x.grad).to be == Numo::SFloat.ones(3, 2, 4, 4)
+    expect(numo(x.grad)).to be == Numo::SFloat.ones(3, 2, 4, 4)
     expect(subject.new(2, 4, 4).parameters).to be == []
   end
 end

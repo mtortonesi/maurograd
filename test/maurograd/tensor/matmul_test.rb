@@ -13,7 +13,7 @@ describe "MatMul operation" do
     it "correctly computes the forward pass (C = A . B)" do
       # Expected result: [ [1*7+2*9+3*11, 1*8+2*10+3*12], [4*7+5*9+6*11, 4*8+5*10+6*12] ]
       expected = Numo::SFloat[[58, 64], [139, 154]]
-      expect(c.data).to be == expected
+      expect(numo(c.data)).to be == expected
     end
 
     it "correctly computes the gradients (backward pass)" do
@@ -23,11 +23,11 @@ describe "MatMul operation" do
 
       # grad_a = grad_output . B^T  => [2,2] . [2,3] = [2,3]
       expected_grad_a = grad_output.dot(b_data.transpose)
-      expect(a.grad).to be == expected_grad_a
+      expect(numo(a.grad)).to be == expected_grad_a
 
       # grad_b = A^T . grad_output  => [3,2] . [2,2] = [3,2]
       expected_grad_b = a_data.transpose.dot(grad_output)
-      expect(b.grad).to be == expected_grad_b
+      expect(numo(b.grad)).to be == expected_grad_b
     end
   end
 
@@ -43,7 +43,7 @@ describe "MatMul operation" do
 
   #     # Each resulting 2x2 matrix should be [[4, 4], [4, 4]]
   #     expect(c.shape).to be == [2, 2, 2]
-  #     expect(c.data[0, true, true]).to be == Numo::SFloat[[4, 4], [4, 4]]
+  #     expect(numo((numo(c.data))[0, true, true])).to be == Numo::SFloat[[4, 4], [4, 4]]
   #   end
   # end
 end

@@ -38,7 +38,7 @@ module Maurograd
       # @param stride [Integer] convolution stride
       # @param padding [Integer] zero-padding applied to H and W
       # @param seed [Integer, nil] for reproducible weight initialization.
-      #   Without it, weight init draws from Numo's global RNG, which
+      #   Without it, weight init draws from the CPU backend's generator, which
       #   Maurograd.seed!(n) can seed for a whole run at once instead of
       #   passing seed: to every layer.
       #
@@ -97,7 +97,7 @@ module Maurograd
         # One bias value per output channel.
         # Shape: [C_out]
         @bias = Maurograd::Tensor.new(
-          Numo::SFloat.zeros(out_channels),
+          CPU.zeros([out_channels], :f32),
           requires_grad: true
         )
       end

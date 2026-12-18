@@ -113,7 +113,7 @@ describe Maurograd::Layers::Module do
     block = block_class.new(2)
     x = input(4, 2, 5, 5)
     opt = Maurograd::Optim::SGD.new(block.parameters, lr: 0.1)
-    before = block.parameters.map { |p| p.data.dup }
+    before = block.parameters.map { |p| numo(p.data).dup }
 
     (block.call(x) * block.call(x)).sum.backward
     opt.step

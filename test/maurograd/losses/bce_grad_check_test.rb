@@ -8,9 +8,9 @@ describe "BCE gradient check" do
     tol = 1e-5
 
     # pred in (0,1)
-    p_data = Numo::SFloat[[0.2, 0.7, 0.4],
+    p_data = Numo::DFloat[[0.2, 0.7, 0.4],
       [0.9, 0.1, 0.6]]
-    y_data = Numo::SFloat[[0.0, 1.0, 1.0],
+    y_data = Numo::DFloat[[0.0, 1.0, 1.0],
       [1.0, 0.0, 0.0]]
 
     pred = Maurograd::Tensor.new(p_data.copy, requires_grad: true)
@@ -22,18 +22,18 @@ describe "BCE gradient check" do
     # pick one element (i=0,j=1)
     i = 0
     j = 1
-    grad_analytic = pred.grad[i, j]
+    grad_analytic = numo(pred.grad)[i, j]
 
     # numerical gradient: (L(p+h)-L(p-h))/(2h)
-    orig = pred.data[i, j]
+    orig = numo(pred.data)[i, j]
 
-    pred.data[i, j] = orig + h
-    loss_plus = Maurograd::Losses::BCE.apply(pred, y, eps: eps).data
+    set_element(pred, [i, j], orig + h)
+    loss_plus = Maurograd::Losses::BCE.apply(pred, y, eps: eps).item
 
-    pred.data[i, j] = orig - h
-    loss_minus = Maurograd::Losses::BCE.apply(pred, y, eps: eps).data
+    set_element(pred, [i, j], orig - h)
+    loss_minus = Maurograd::Losses::BCE.apply(pred, y, eps: eps).item
 
-    pred.data[i, j] = orig # restore
+    set_element(pred, [i, j], orig) # restore
 
     grad_numeric = (loss_plus - loss_minus) / (2.0 * h)
 
@@ -44,9 +44,9 @@ describe "BCE gradient check" do
   it "raises when pred and target shapes differ" do
     # pred is [N, C] but target is [1, C]: BCE requires exact shape match,
     # it does not broadcast target over the batch.
-    p = Maurograd::Tensor.new(Numo::SFloat[[0.2, 0.7],
+    p = Maurograd::Tensor.new(Numo::DFloat[[0.2, 0.7],
       [0.9, 0.1]], requires_grad: true)
-    y = Maurograd::Tensor.new(Numo::SFloat[[0.0, 1.0]], requires_grad: true)
+    y = Maurograd::Tensor.new(Numo::DFloat[[0.0, 1.0]], requires_grad: true)
 
     expect { Maurograd::Losses::BCE.apply(p, y) }.to raise_exception
   end

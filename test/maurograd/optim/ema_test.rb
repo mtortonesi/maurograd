@@ -8,10 +8,10 @@ describe Maurograd::Optim::EMA do
     ema = subject.new([w], decay: 0.9)
     w.data = Numo::SFloat[1.0, 0.0]
     ema.update
-    expect((ema.averages.first - Numo::SFloat[0.1, 9.0]).abs.max).to be < 1e-6
+    expect((numo(ema.averages.first) - Numo::SFloat[0.1, 9.0]).abs.max).to be < 1e-6
     w.data = Numo::SFloat[2.0, 0.0]
     ema.update
-    expect((ema.averages.first - Numo::SFloat[0.29, 8.1]).abs.max).to be < 1e-6
+    expect((numo(ema.averages.first) - Numo::SFloat[0.29, 8.1]).abs.max).to be < 1e-6
     expect(ema.updates).to be == 2
   end
 
@@ -36,13 +36,13 @@ describe Maurograd::Optim::EMA do
     w.data = Numo::SFloat[4.0]
     ema.update
     seen = nil
-    ema.swap { seen = w.data[0] }
+    ema.swap { seen = numo(w.data)[0] }
     expect(seen).to be == 2.0
-    expect(w.data[0]).to be == 4.0
+    expect(numo(w.data)[0]).to be == 4.0
     expect { ema.swap { raise "boom" } }.to raise_exception(RuntimeError)
-    expect(w.data[0]).to be == 4.0
+    expect(numo(w.data)[0]).to be == 4.0
     ema.copy_to_params
-    expect(w.data[0]).to be == 2.0
+    expect(numo(w.data)[0]).to be == 2.0
   end
 
   it "rejects decays outside [0, 1)" do
