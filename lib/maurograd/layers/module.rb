@@ -90,6 +90,13 @@ module Maurograd
         named_parameters.map(&:last)
       end
 
+      # The tensors a trace with this module as state reads and changes
+      # (see Trace.capture): its parameters. Its buffers are state too.
+      #
+      # @return [Array<Tensor>]
+      # @private
+      def params_for_trace = parameters
+
       # [[name, tensor], ...], with dotted names that follow the instance
       # variables: "weights", "layers.0.bias", "blocks.1.conv1.weights".
       #

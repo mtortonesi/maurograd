@@ -50,12 +50,15 @@ module Maurograd
       # @raise [ArgumentError] for an unknown backend, or one without a kernel table
       def emitter(backend = Maurograd.backend)
         emitters = (@emitters ||= {}.compare_by_identity)
-        emitters[backend] || begin
-          emitter = (emitters[Backends.fetch(backend)] ||= Emitter.new(Backends.fetch(backend)))
-          # Backend objects and names (Symbols) are kept as keys too.
-          emitters[backend] = emitter if backend.is_a?(Module) || backend.is_a?(Symbol)
-          emitter
-        end
+        found = emitters[backend]
+        return found if found
+        # A trace's backend has its trace's emitter (not kept here).
+        return backend.trace.emitter if backend.is_a?(Trace::Backend)
+
+        emitter = (emitters[Backends.fetch(backend)] ||= Emitter.new(Backends.fetch(backend)))
+        # Backend objects and names (Symbols) are kept as keys too.
+        emitters[backend] = emitter if backend.is_a?(Module) || backend.is_a?(Symbol)
+        emitter
       end
 
       # Whether kernel results are checked against the inferred types.
@@ -117,7 +120,13 @@ module Maurograd
         i = 0
         while i < operands.size
           t = operands[i]
-          check_operand(op, t) unless t.is_a?(Tensor) && t.backend.equal?(@backend)
+          unless t.is_a?(Tensor) && t.backend.equal?(@backend)
+            # Traced Tensors mixed with others: the op is traced.
+            tracing = Trace.emitter_for(operands)
+            return tracing.emit(op, *operands, **attrs) if tracing && !tracing.equal?(self)
+
+            check_operand(op, t)
+          end
           i += 1
         end
         sig = signature(op, operands, attrs)

@@ -76,6 +76,25 @@ module Maurograd
       @type = nil
     end
 
+    # Replaces the data, backend and gradient, for a trace (see
+    # Trace.capture), which swaps a state tensor's for traced ones while it
+    # records, and back afterwards.
+    #
+    # @param data [native array]
+    # @param backend [Module]
+    # @param grad [native array, nil]
+    # @return [Array(Object, Module, Object)] the previous data, backend and gradient
+    # @private
+    def swap_for_trace(data, backend, grad)
+      previous = [@data, @backend, @grad]
+      @data = data
+      @backend = backend
+      @grad = grad
+      @type = nil
+      @eager = nil
+      previous
+    end
+
     # A Tensor around a native array of `backend`, without converting or
     # checking it: for the eager emitter (Eager::Emitter), which knows the
     # array's type from the op's type inference.

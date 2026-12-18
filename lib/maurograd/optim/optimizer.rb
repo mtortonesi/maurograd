@@ -27,6 +27,35 @@ module Maurograd
         @params = params
       end
 
+      # The tensors a trace with this optimizer as state reads and
+      # changes (see Trace.capture): its parameters.
+      #
+      # @return [Array<Tensor>]
+      # @private
+      def params_for_trace = @params
+
+      # The optimizer's instance variables, with Arrays and Hashes copied:
+      # a trace runs #step on traced values, and Trace.capture puts them
+      # back afterwards (#trace_restore).
+      #
+      # @return [Hash{Symbol => Object}]
+      # @private
+      def trace_snapshot
+        instance_variables.to_h do |ivar|
+          value = instance_variable_get(ivar)
+          [ivar, (value.is_a?(Array) || value.is_a?(Hash)) ? value.dup : value]
+        end
+      end
+
+      # Puts back the instance variables of a #trace_snapshot.
+      #
+      # @param snapshot [Hash{Symbol => Object}]
+      # @return [void]
+      # @private
+      def trace_restore(snapshot)
+        snapshot.each { |ivar, value| instance_variable_set(ivar, value) }
+      end
+
       # Reset gradients of all parameters to zero.
       #
       # This mirrors PyTorch's optimizer.zero_grad().

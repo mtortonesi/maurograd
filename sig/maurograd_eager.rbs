@@ -55,4 +55,88 @@ module Maurograd
       def check_result: (IR::OpDef op, untyped array, IR::Type type) -> void
     end
   end
+
+  class TraceError < StandardError
+  end
+
+  class Trace
+    type output = Tensor | Trace::Array | Numeric | String | Symbol | bool | nil | ::Array[output] | Hash[untyped, output]
+
+    class Input < Struct[untyped]
+      attr_accessor kind: :argument | :data | :grad | :buffer | :tensor | :array
+      attr_accessor source: untyped
+      attr_accessor type: IR::Type
+
+      def self.new: (Symbol kind, untyped source, IR::Type type) -> Input
+    end
+
+    class Update < Struct[untyped]
+      attr_accessor kind: :data | :grad | :buffer
+      attr_accessor target: untyped
+      attr_accessor index: Integer?
+
+      def self.new: (Symbol kind, untyped target, Integer? index) -> Update
+    end
+
+    THREAD_KEY: Symbol
+
+    def self.current: () -> Trace?
+    def self.capture: (*tensor_data args, ?state: ::Array[Layers::Module | Optim::Optimizer | Tensor], ?backend: backend_spec | Module | nil, ?name: Symbol) { (*Tensor) -> output } -> Trace
+    def self.emitter_for: (::Array[untyped] operands) -> Trace::Emitter?
+    def self.target_backend: (::Array[untyped] args, ::Array[untyped] state, untyped backend) -> Module
+    def self.state_tensors: (::Array[untyped] state) -> ::Array[Tensor]
+
+    attr_reader function: IR::Function
+    attr_reader inputs: ::Array[Input]
+    attr_reader updates: ::Array[Update]
+    attr_reader target: Module
+    attr_reader backend: Trace::Backend
+    attr_reader emitter: Trace::Emitter
+    attr_reader builder: IR::Builder
+
+    def initialize: (Module target) -> void
+    def open?: () -> bool
+    def call: (*tensor_data args) -> untyped
+    def to_s: () -> String
+    def inspect: () -> String
+    def wrap: (IR::Value value) -> Trace::Array
+    def emit_kernel: (IR::OpDef op, ::Array[untyped] operands, Hash[Symbol, untyped] attrs) -> (Trace::Array | ::Array[Trace::Array])
+    def value_of: (untyped x) -> IR::Value
+    def constant: (Numeric value, Symbol dtype) -> Trace::Array
+    def lift_array: (untyped x) -> Trace::Array
+    def lift_tensor: (Tensor tensor) -> Tensor
+
+    class Array
+      include Backends::_NativeArray
+
+      attr_reader value: IR::Value
+      attr_reader trace: Trace
+
+      def initialize: (IR::Value value, Trace trace) -> void
+      def ndim: () -> Integer
+      def dtype: () -> Symbol
+      def coerce: (Numeric other) -> [Trace::Array, Trace::Array]
+      def inspect: () -> String
+    end
+
+    class Kernels
+      def initialize: (Trace trace) -> void
+    end
+
+    class Backend < ::Module
+      include Backends::_Backend
+
+      attr_reader trace: Trace
+      attr_reader ir_kernels: Kernels
+
+      def initialize: (Trace trace) -> void
+      def inspect: () -> String
+      def to_s: () -> String
+      def ir_dtype: (Trace::Array x) -> Symbol
+    end
+
+    class Emitter < Eager::Emitter
+      def initialize: (Trace trace) -> void
+    end
+  end
 end

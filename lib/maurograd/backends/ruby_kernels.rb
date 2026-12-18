@@ -45,8 +45,12 @@ module Maurograd
         def logistic(x) = float_unary(:logistic, x) { |v| 1.0 / (1.0 + Math.exp(-v)) }
 
         # (see CPU::Kernels.pow): NaN for a negative base and a fractional
-        # exponent (where Ruby would give a Complex).
+        # exponent (where Ruby would give a Complex). The exponent is
+        # raised as a Float, through C's pow as the CPU kernel does:
+        # TruffleRuby computes Float ** Integer differently once compiled
+        # than interpreted, in the last bit.
         def pow(x, exponent)
+          exponent = exponent.to_f
           float_unary(:pow, x) do |v|
             r = v**exponent
             r.is_a?(Float) ? r : Float::NAN

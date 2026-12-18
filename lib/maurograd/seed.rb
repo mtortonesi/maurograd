@@ -21,6 +21,10 @@ module Maurograd
   # @param n [Integer]
   # @return [Integer] n
   def self.seed!(n)
+    if defined?(Trace) && Trace.current
+      raise TraceError, "Maurograd.seed! inside a trace: seed before running the traced code"
+    end
+
     srand(n)
     # Every loaded backend's own generator (the CPU backend is always
     # loaded).
