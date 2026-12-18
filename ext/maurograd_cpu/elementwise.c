@@ -70,6 +70,9 @@ UNARY_LOOP(log1p_f64, double, log1p(v))
 UNARY_LOOP(sqrt_f64, double, sqrt(v))
 UNARY_LOOP(tanh_f64, double, tanh(v))
 UNARY_LOOP(logistic_f64, double, 1.0 / (1.0 + exp(-v)))
+/* NaN gives 0, as the comparison is false. */
+UNARY_LOOP(relu_f32, float, v > 0.0f ? v : 0.0f)
+UNARY_LOOP(relu_f64, double, v > 0.0 ? v : 0.0)
 UNARY_LOOP(exp_f32s, float, expf(v))
 UNARY_LOOP(log_f32s, float, logf(v))
 UNARY_LOOP(log1p_f32s, float, log1pf(v))
@@ -118,6 +121,7 @@ static const mg_kernel k_log1p = { "log1p", 1, { log1p_f32, log1p_f64, NULL } };
 static const mg_kernel k_sqrt = { "sqrt", 1, { sqrt_f32, sqrt_f64, NULL } };
 static const mg_kernel k_tanh = { "tanh", 1, { tanh_f32, tanh_f64, NULL } };
 static const mg_kernel k_logistic = { "logistic", 1, { logistic_f32, logistic_f64, NULL } };
+static const mg_kernel k_relu = { "relu", 1, { relu_f32, relu_f64, NULL } };
 
 static void dtype_check(const mg_kernel *k, mg_dtype dtype)
 {
@@ -144,6 +148,7 @@ UNARY_FN(log1p)
 UNARY_FN(sqrt)
 UNARY_FN(tanh)
 UNARY_FN(logistic)
+UNARY_FN(relu)
 
 /* x ** exponent, a number: v*v for 2, else pow. */
 typedef struct { double e; } pow_aux;
@@ -197,6 +202,15 @@ BINARY_LOOP(maximum_i32, int32_t, (a > b ? a : b))
 BINARY_LOOP(minimum_f32, float, MINV(a, b))
 BINARY_LOOP(minimum_f64, double, MINV(a, b))
 BINARY_LOOP(minimum_i32, int32_t, (a < b ? a : b))
+/* The activations' gradients, a the incoming gradient: relu's from x (a
+ * select of loaded values, not a branch, so that it vectorizes), tanh's
+ * and the logistic function's from their output y. */
+BINARY_LOOP(relu_grad_f32, float, b > 0.0f ? a : 0.0f)
+BINARY_LOOP(relu_grad_f64, double, b > 0.0 ? a : 0.0)
+BINARY_LOOP(tanh_grad_f32, float, a * (1.0f - b * b))
+BINARY_LOOP(tanh_grad_f64, double, a * (1.0 - b * b))
+BINARY_LOOP(logistic_grad_f32, float, a * (b * (1.0f - b)))
+BINARY_LOOP(logistic_grad_f64, double, a * (b * (1.0 - b)))
 BINARY_LOOP(greater_f32, float, (float)(a > b))
 BINARY_LOOP(greater_f64, double, (double)(a > b))
 BINARY_LOOP(greater_i32, int32_t, (int32_t)(a > b))
@@ -210,6 +224,9 @@ static const mg_kernel k_mul = { "mul", 0, { mul_f32, mul_f64, mul_i32 } };
 static const mg_kernel k_div = { "div", 1, { div_f32, div_f64, NULL } };
 static const mg_kernel k_maximum = { "maximum", 0, { maximum_f32, maximum_f64, maximum_i32 } };
 static const mg_kernel k_minimum = { "minimum", 0, { minimum_f32, minimum_f64, minimum_i32 } };
+static const mg_kernel k_relu_grad = { "relu_grad", 1, { relu_grad_f32, relu_grad_f64, NULL } };
+static const mg_kernel k_tanh_grad = { "tanh_grad", 1, { tanh_grad_f32, tanh_grad_f64, NULL } };
+static const mg_kernel k_logistic_grad = { "logistic_grad", 1, { logistic_grad_f32, logistic_grad_f64, NULL } };
 static const mg_kernel k_greater = { "greater", 0, { greater_f32, greater_f64, greater_i32 } };
 static const mg_kernel k_greater_equal = { "greater_equal", 0, { greater_equal_f32, greater_equal_f64, greater_equal_i32 } };
 
@@ -241,6 +258,9 @@ BINARY_FN(mul)
 BINARY_FN(div)
 BINARY_FN(maximum)
 BINARY_FN(minimum)
+BINARY_FN(relu_grad)
+BINARY_FN(tanh_grad)
+BINARY_FN(logistic_grad)
 BINARY_FN(greater)
 BINARY_FN(greater_equal)
 
@@ -340,6 +360,7 @@ void mg_init_elementwise(void)
     rb_define_module_function(mg_mCPU, "sqrt", cpu_sqrt, 1);
     rb_define_module_function(mg_mCPU, "tanh", cpu_tanh, 1);
     rb_define_module_function(mg_mCPU, "logistic", cpu_logistic, 1);
+    rb_define_module_function(mg_mCPU, "relu", cpu_relu, 1);
     rb_define_module_function(mg_mCPU, "pow", cpu_pow, 2);
     rb_define_module_function(mg_mCPU, "add", cpu_add, 2);
     rb_define_module_function(mg_mCPU, "sub", cpu_sub, 2);
@@ -347,6 +368,9 @@ void mg_init_elementwise(void)
     rb_define_module_function(mg_mCPU, "div", cpu_div, 2);
     rb_define_module_function(mg_mCPU, "maximum", cpu_maximum, 2);
     rb_define_module_function(mg_mCPU, "minimum", cpu_minimum, 2);
+    rb_define_module_function(mg_mCPU, "relu_grad", cpu_relu_grad, 2);
+    rb_define_module_function(mg_mCPU, "tanh_grad", cpu_tanh_grad, 2);
+    rb_define_module_function(mg_mCPU, "logistic_grad", cpu_logistic_grad, 2);
     rb_define_module_function(mg_mCPU, "greater", cpu_greater, 2);
     rb_define_module_function(mg_mCPU, "greater_equal", cpu_greater_equal, 2);
     rb_define_module_function(mg_mCPU, "cast", cpu_cast, 2);

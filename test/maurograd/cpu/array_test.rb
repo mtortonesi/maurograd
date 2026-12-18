@@ -127,7 +127,8 @@ describe Maurograd::CPU do
       log1p: [->(x) { Numo::NMath.log1p(x) }, -0.9..4.0, %i[f32 f64]],
       sqrt: [->(x) { Numo::NMath.sqrt(x) }, 0.0..4.0, %i[f32 f64]],
       tanh: [->(x) { Numo::NMath.tanh(x) }, nil, %i[f32 f64]],
-      logistic: [->(x) { 1.0 / (Numo::NMath.exp(-x) + 1.0) }, nil, %i[f32 f64]]
+      logistic: [->(x) { 1.0 / (Numo::NMath.exp(-x) + 1.0) }, nil, %i[f32 f64]],
+      relu: [->(x) { x * x.gt(0) }, nil, %i[f32 f64]]
     }
     unary.each do |name, (ref, range, dtypes)|
       dtypes.each do |dtype|
@@ -191,6 +192,30 @@ describe Maurograd::CPU do
           end
         end
       end
+    end
+
+    activation_grads = {
+      relu_grad: ->(g, x) { g * x.gt(0) },
+      tanh_grad: ->(g, y) { g * (1 - (y * y)) },
+      logistic_grad: ->(g, y) { g * (y * (1 - y)) }
+    }
+    activation_grads.each do |name, ref|
+      %i[f32 f64].each do |dtype|
+        it "computes #{name} on #{dtype}, broadcasting, in every layout" do
+          [[[3, 4], [3, 4]], [[3, 4], [4]], [[3, 1], [1, 4]], [[300, 70], [300, 70]]].each do |sg, sx|
+            g, x = values(dtype, sg, seed: 1), values(dtype, sx, seed: 2)
+            layouts(g).each_value do |lg|
+              layouts(x).each_value { |lx| expect_close(c.public_send(name, lg, lx), ref.call(g, x), CPUArrayCheck::TOL[dtype]) }
+            end
+          end
+        end
+      end
+    end
+
+    it "gives 0 for relu of NaN, and refuses i32 activations" do
+      expect(c.relu(c.array([Float::NAN, -1, 2], :f32)).to_a).to be == [0.0, 0.0, 2.0]
+      expect { c.relu(c.array([1], :i32)) }.to raise_exception(ArgumentError, message: be =~ /relu needs/)
+      expect { c.relu_grad(c.array([1], :i32), c.array([1], :i32)) }.to raise_exception(ArgumentError, message: be =~ /relu_grad needs/)
     end
 
     it "takes Ruby numbers on either side, in the array's dtype" do

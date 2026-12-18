@@ -121,6 +121,7 @@ module Maurograd
     def self.sqrt: (Array x) -> Array
     def self.tanh: (Array x) -> Array
     def self.logistic: (Array x) -> Array
+    def self.relu: (Array x) -> Array
     def self.pow: (Array x, Numeric exponent) -> Array
     def self.add: (operand a, operand b) -> Array
     def self.sub: (operand a, operand b) -> Array
@@ -128,6 +129,9 @@ module Maurograd
     def self.div: (operand a, operand b) -> Array
     def self.maximum: (operand a, operand b) -> Array
     def self.minimum: (operand a, operand b) -> Array
+    def self.relu_grad: (Array g, Array x) -> Array
+    def self.tanh_grad: (Array g, Array y) -> Array
+    def self.logistic_grad: (Array g, Array y) -> Array
     def self.greater: (operand a, operand b) -> Array
     def self.greater_equal: (operand a, operand b) -> Array
     def self.cast: (Array x, dtype dtype) -> Array
@@ -152,6 +156,22 @@ module Maurograd
     def self.solve: (Array a, Array b) -> Array
     def self.inv: (Array a) -> Array
     def self.logdet: (Array a) -> Array
+
+    # Neural-network kernels (f32 and f64; windows as [h, w])
+    def self.conv2d: (Array x, Array w, Integer stride, Integer padding) -> Array
+    def self.conv2d_saving: (Array x, Array w, Integer stride, Integer padding) -> [Array, Array]
+    def self.conv2d_weight_grad: (Array x, Array g, axes kernel, Integer stride, Integer padding, Array? col) -> Array
+    def self.conv_transpose2d: (Array x, Array w, Integer stride, Integer padding, axes output_padding) -> Array
+    def self.maxpool2d: (Array x, axes kernel, Integer stride, Integer padding) -> [Array, Array]
+    def self.maxpool2d_grad: (Array g, Array argmax, axes x_shape) -> Array
+    def self.batchnorm2d: (Array x, Array gamma, Array? beta, Numeric eps) -> [Array, Array, Array]
+    def self.batchnorm2d_grad: (Array g, Array x_hat, Array inv_std, Array gamma) -> [Array, Array, Array]
+    def self.group_norm: (Array x, Array gamma, Array? beta, Integer groups, Numeric eps) -> [Array, Array, Array]
+    def self.group_norm_grad: (Array g, Array x_hat, Array inv_std, Array gamma, Integer groups) -> [Array, Array, Array]
+
+    # Random numbers (Philox4x32-10): [values, next counter]
+    def self.random: (:uniform | :normal | :bernoulli kind, axes shape, dtype dtype, Integer key, Integer counter, ?Numeric? p) -> [Array, Integer]
+    def self.philox4x32: (::Array[Integer] counter, ::Array[Integer] key) -> ::Array[Integer]
   end
 
   module Backends

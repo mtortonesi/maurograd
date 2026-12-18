@@ -79,5 +79,7 @@ void mg_init_elementwise(void);
 void mg_init_reduce(void);
 void mg_init_shape(void);
 void mg_init_linalg(void);
+void mg_init_nn(void);
+void mg_init_random(void);
 
 #endif

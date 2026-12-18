@@ -15,4 +15,6 @@ void Init_maurograd_cpu(void)
     mg_init_reduce();
     mg_init_shape();
     mg_init_linalg();
+    mg_init_nn();
+    mg_init_random();
 }
