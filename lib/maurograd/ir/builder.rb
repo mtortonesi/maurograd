@@ -46,6 +46,7 @@ module Maurograd
         @params = []
         @body = []
         @types = {}
+        @definitions = {}
       end
 
       # Adds a parameter.
@@ -82,9 +83,17 @@ module Maurograd
         return decomposition(op, operands, attrs, result_types) if op.decompose_rule && @decompose&.call(op)
 
         results = result_types.map { |type| new_value(type) }
-        @body << Operation.new(op: op, operands: operands, attrs: attrs, results: results)
+        operation = Operation.new(op: op, operands: operands, attrs: attrs, results: results)
+        @body << operation
+        results.each { |result| @definitions[result.id] = operation }
         (results.size == 1) ? results.first : results
       end
+
+      # The operation that computed a value of this builder.
+      #
+      # @param value [Value]
+      # @return [Operation, nil] nil for a parameter
+      def definition(value) = @definitions[value.id]
 
       # Ends the function.
       #

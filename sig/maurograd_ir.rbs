@@ -143,6 +143,27 @@ module Maurograd
       def self.decomposition: (Operation operation, Module backend, Module kernels) -> Function
     end
 
+    module Passes
+      PIPELINE: Array[Symbol]
+      FOLDABLE: Array[Symbol]
+
+      def self.optimize: (Function function, ?backend: backend_spec | Module, ?rounds: Integer) -> Function
+      def self.canonicalize: (Function function) -> Function
+      def self.fold_constants: (Function function, ?backend: backend_spec | Module) -> Function
+      def self.cse: (Function function) -> Function
+      def self.dce: (Function function) -> Function
+      def self.same?: (Function a, Function b) -> bool
+      def self.rebuild: (Function function) { (Builder b, Operation operation, Array[Value?] operands) -> (Value | Array[Value] | nil) } -> Function
+      def self.rewrite: (Function function) { (Builder b, OpDef op, Array[Value] operands, Hash[Symbol, untyped] attrs, Type type) -> Value? } -> Function
+      def self.splat: (Builder b, Value value) -> Numeric?
+      def self.splat_source: (Builder b, Value value) -> Value?
+      def self.negative_zero?: (untyped v) -> bool
+      def self.positive_zero?: (untyped v) -> bool
+      def self.canonical: (Builder b, OpDef op, Array[Value] operands, Hash[Symbol, untyped] attrs, Type type) -> Value?
+      def self.keep: (Value operand, Type type) -> Value?
+      def self.fold: (Builder b, Module backend, OpDef op, Array[Value] operands, Hash[Symbol, untyped] attrs, Type type) -> Value?
+    end
+
     class Executor
       SIDE_DATA: Hash[Symbol, Symbol]
       LITERALS: Array[Module]
@@ -249,6 +270,7 @@ module Maurograd
 
       def initialize: (?registry: Registry, ?decompose: (^(OpDef op) -> boolish)?) -> void
       def with_registry: [T] (Registry registry) { () -> T } -> T
+      def definition: (Value value) -> Operation?
       def param: (Type type) -> Value
       def emit: (Symbol | OpDef op, *Value operands, **untyped attrs) -> (Value | Array[Value])
       def finish: (Symbol | String name, Value | Array[Value] returns) -> Function

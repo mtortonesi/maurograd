@@ -199,11 +199,12 @@ module Maurograd
       rebuild(@structure, results)
     end
 
-    # The plan #call runs the function with, made on the first call.
+    # The plan #call runs the function with, made on the first call: the
+    # function, optimized for the target backend (IR::Passes.optimize).
     #
     # @return [IR::Executor]
     def executor
-      @executor ||= IR::Executor.new(@function, backend: @target)
+      @executor ||= IR::Executor.new(IR::Passes.optimize(@function, backend: @target), backend: @target)
     end
 
     # The function, in the IR's text form.
