@@ -91,7 +91,8 @@ describe Maurograd::Trace do
       # Recording leaves the state alone.
       expect(model.parameters.map(&:to_host)).to be == before
       expect(model.parameters.map(&:grad)).to be == [nil] * 4
-      expect(trace.inputs.map(&:kind)).to be == %i[argument] + %i[data] * 4
+      expect(trace.inputs.map(&:kind)).to be == %i[argument] + %i[data] * 4 + %i[hyper]
+      expect(trace.inputs.last.source).to be == [0, :lr, :f32]
       expect(trace.updates.map(&:kind)).to be == %i[data grad] * 4
 
       copy = Maurograd::Layers::Sequential.new(Maurograd::Layers::Linear.new(3, 4), Maurograd::Layers::ReLU.new, Maurograd::Layers::Linear.new(4, 2))

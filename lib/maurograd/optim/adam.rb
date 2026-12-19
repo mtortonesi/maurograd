@@ -45,6 +45,8 @@ module Maurograd
     #
     # Defaults match PyTorch's torch.optim.Adam.
     class Adam < Optimizer
+      state_arrays :m, :v
+
       attr_reader :lr, :beta1, :beta2, :eps, :weight_decay, :t
 
       # @param params [Array<Tensor>] e.g. model.parameters
@@ -74,15 +76,23 @@ module Maurograd
         @v = Array.new(params.size)
       end
 
-      # Applies one optimization step, skipping parameters without a
-      # gradient.
+      # The numbers of the next step, counting it (t): the bias-corrected
+      # step size and epsilon (Updates.adam_scalars), from the learning
+      # rate (which a scheduler may change) and t; the betas and weight
+      # decay.
       #
-      # @return [void]
-      def step
+      # @return [Hash{Symbol => Numeric}]
+      def step_hyperparameters
         @t += 1
-        hypers = Updates.adam_scalars(lr: @lr, beta1: @beta1, beta2: @beta2, eps: @eps, t: @t)
+        Updates.adam_scalars(lr: @lr, beta1: @beta1, beta2: @beta2, eps: @eps, t: @t)
           .merge(beta1: @beta1, beta2: @beta2, weight_decay: @weight_decay)
+      end
 
+      private
+
+      # One optimization step (see Optimizer#step), skipping parameters
+      # without a gradient.
+      def apply_step(hypers)
         each_update(hypers) do |p, grad, i, emitter, scalars|
           bk = p.backend
           type = p.type
@@ -91,8 +101,6 @@ module Maurograd
           ).map(&:data)
           p.data = param
         end
-
-        eval_params!
       end
     end
   end

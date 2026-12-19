@@ -31,19 +31,24 @@ module Maurograd
   # The function's inputs are, in order of first use:
   # - the arguments (Tensors, or host data converted to the target backend);
   # - the state: the data and gradients of the state's tensors (the
-  #   parameters of a Layers::Module or Optim::Optimizer given as state, or
-  #   Tensors themselves), and the modules' buffers;
+  #   parameters of a Layers::Module, Optim::Optimizer or Optim::EMA given
+  #   as state, or Tensors themselves), the modules' buffers, and the
+  #   optimizers' state arrays (momentum, moment estimates, averages);
+  # - the hyperparameters of the optimizers' steps (the learning rate,
+  #   Adam's bias-corrected step size), which #call computes again at
+  #   every call, running the optimizers' Ruby part (Adam counts its
+  #   steps; see Optim::Compilable);
   # - Tensors of another backend the block uses (closed over, made outside
   #   the trace), read again at every call;
   # - native arrays the block uses (host data turned into a Tensor during
-  #   the trace, an optimizer's state arrays): constants, with their values
-  #   at the time of the trace.
+  #   the trace): constants, with their values at the time of the trace.
   #
   # Its results are the block's Tensors (the block may return Tensors,
   # native arrays, numbers, nil, or Arrays and Hashes of them: #call gives
   # the same structure, native arrays of the target backend for the
   # traced ones), then the state the block
-  # changed: tensors' data and gradients, buffers. The state itself is
+  # changed: tensors' data and gradients, buffers, optimizers' state
+  # arrays. The state itself is
   # left as it was: tracing records the code, #call runs it.
   #
   # Ruby values the block reads (numbers, flags, shapes, its control flow)
@@ -54,12 +59,15 @@ module Maurograd
     #
     # kind is :argument (source: the argument's index), :data or :grad (a
     # state Tensor's), :buffer (source: [module, instance variable name]),
-    # :tensor (a Tensor of another backend, read by reference) or :array
-    # (a native array of the target backend: a constant).
+    # :slot (an optimizer's state array: [optimizer, instance variable
+    # name, index]), :hyper (a hyperparameter of a step: [step, name,
+    # dtype], see #hyperparameters), :tensor (a Tensor of another backend,
+    # read by reference) or :array (a native array of the target backend:
+    # a constant).
     Input = Struct.new(:kind, :source, :type)
 
     # A piece of state the function changes, written back by #call: kind
-    # is :data, :grad or :buffer (target as in Input); index is the
+    # is :data, :grad, :buffer or :slot (target as in Input); index is the
     # result's position among the function's results, or nil to set it to
     # nil (a gradient cleared).
     Update = Struct.new(:kind, :target, :index)
@@ -77,7 +85,7 @@ module Maurograd
       #
       # @param args [Array<Tensor, host data>] passed to the block as
       #   Tensors of the trace
-      # @param state [Array<Layers::Module, Optim::Optimizer, Tensor>] what
+      # @param state [Array<Layers::Module, Optim::Optimizer, Optim::EMA, Tensor>] what
       #   the block may read and change besides its arguments
       # @param backend [Symbol, Module, nil] where #call runs the function;
       #   by default the backend of the tensor arguments and state, or
@@ -128,8 +136,8 @@ module Maurograd
         state.each do |object|
           tensors = case object
           when Tensor then [object]
-          when Layers::Module, Optim::Optimizer then object.params_for_trace
-          else raise ArgumentError, "state must be Layers::Modules, Optim::Optimizers or Tensors, got #{object.class}"
+          when Layers::Module, Optim::Compilable then object.params_for_trace
+          else raise ArgumentError, "state must be Layers::Modules, Optim::Optimizers, Optim::EMAs or Tensors, got #{object.class}"
           end
           tensors.each { |t| seen[t] = true }
         end
@@ -169,6 +177,9 @@ module Maurograd
       @updates = []
       @lifted_arrays = {}.compare_by_identity
       @lifted_tensors = {}.compare_by_identity
+      @stateful = []
+      @steps = []
+      @hyper_inputs = {}
       @open = false
       @function = nil
     end
@@ -197,6 +208,12 @@ module Maurograd
     # another type than when traced (or a state array is gone), yields a
     # description of the problem, and returns the block's value.
     #
+    # Then, for the optimizers' steps the function takes, runs their Ruby
+    # part (Optim::Compilable#step_hyperparameters: Adam counts the step)
+    # once per step, in order, for the hyperparameter inputs. Where a
+    # hyperparameter became zero, or stopped being zero, which changes the
+    # update's ops, puts the optimizers' Ruby state back and yields.
+    #
     # @param args [Array<Tensor, host data, native array>]
     # @yieldparam problem [String]
     # @return [Array<native array>, Object]
@@ -206,12 +223,26 @@ module Maurograd
       i = 0
       while i < @inputs.size
         input = @inputs[i]
-        value, problem = bind(input, args)
-        problem ||= IR::Interpreter.mismatch(@target, input.type, value)&.then { |p| "#{describe(input)} #{p}" }
-        return yield(problem) if problem
+        unless input.kind == :hyper
+          value, problem = bind(input, args)
+          problem ||= IR::Interpreter.mismatch(@target, input.type, value)&.then { |p| "#{describe(input)} #{p}" }
+          return yield(problem) if problem
 
-        values[i] = value
+          values[i] = value
+        end
         i += 1
+      end
+      return values if @steps.empty?
+
+      hypers, problem = step_hyperparameters
+      return yield(problem) if problem
+
+      kernels = @target.ir_kernels
+      @inputs.each_with_index do |input, k|
+        next unless input.kind == :hyper
+
+        step, name, dtype = input.source
+        values[k] = kernels.constant(hypers[step][name].to_f, dtype)
       end
       values
     end
@@ -317,6 +348,39 @@ module Maurograd
       end
     end
 
+    # The hyperparameters of a step of an optimizer (or EMA) that is state
+    # of the trace, as the step's code will use them: zeros stay numbers,
+    # the others become Trace::Hyperparameters, inputs of the function. At
+    # every call, #bind_inputs runs the optimizer's Ruby part again
+    # (Optim::Compilable#step_hyperparameters), once per step recorded, in
+    # order, and passes the numbers in.
+    #
+    # @param object [Optim::Compilable]
+    # @param hypers [Hash{Symbol => Numeric}]
+    # @return [Hash{Symbol => Numeric, Trace::Hyperparameter}]
+    # @raise [TraceError] for an optimizer that isn't state of the trace
+    # @private
+    def hyperparameters(object, hypers)
+      raise TraceError, "a traced value used outside its trace" unless @open
+      unless @stateful.any? { |o| o.equal?(object) }
+        raise TraceError, "#{object.class} steps in traced code but isn't its state: give it as state (Maurograd.compile(model, optimizer) { ... })"
+      end
+
+      step = @steps.size
+      @steps << [object, hypers.select { |_, x| x.zero? }.keys]
+      hypers.to_h { |name, x| [name, x.zero? ? x : Hyperparameter.new(self, step, name)] }
+    end
+
+    # The input of the function for a hyperparameter of a step, as a
+    # scalar Tensor of a dtype (each once).
+    #
+    # @private
+    def hyper_input(step, name, dtype)
+      raise TraceError, "a traced value used outside its trace" unless @open
+
+      @hyper_inputs[[step, name, dtype]] ||= Tensor.wrap(new_input(:hyper, [step, name, dtype], IR::Type.intern([], dtype)), @backend)
+    end
+
     private
 
     def new_input(kind, source, type)
@@ -332,11 +396,11 @@ module Maurograd
         raise ArgumentError, "state on #{t.backend.backend_name}, the trace runs on #{@target.backend_name}" unless t.backend.equal?(@target)
       end
       modules = state.grep(Layers::Module).flat_map(&:modules).uniq(&:object_id)
-      optimizers = state.grep(Optim::Optimizer)
+      @stateful = state.grep(Optim::Compilable).uniq(&:object_id)
       default = Maurograd.backend
       saved_tensors = []
       saved_buffers = []
-      saved_optimizers = optimizers.map { |o| [o, o.trace_snapshot] }
+      saved_optimizers = @stateful.map { |o| [o, o.trace_snapshot] }
       Thread.current[THREAD_KEY] = self
       Maurograd.instance_variable_set(:@backend, @backend)
       @open = true
@@ -362,6 +426,19 @@ module Maurograd
           end
         end
 
+        slot_inputs = @stateful.flat_map do |o|
+          o.trace_array_names.filter_map do |ivar|
+            arrays = o.instance_variable_get(ivar)
+            next unless arrays.is_a?(::Array)
+
+            traced = arrays.each_with_index.map do |a, i|
+              a && new_input(:slot, [o, ivar, i], IR::Type.intern(a.shape, @target.ir_dtype(a)))
+            end
+            o.instance_variable_set(ivar, traced.dup)
+            [o, ivar, traced]
+          end
+        end
+
         result = yield(*traced_args)
         unreached = @lifted_tensors.values.select(&:grad)
         unless unreached.empty?
@@ -370,7 +447,7 @@ module Maurograd
         end
         returns = []
         @structure = structure(result, returns)
-        state_updates(state_inputs, buffer_inputs, returns)
+        state_updates(state_inputs, buffer_inputs, slot_inputs, returns)
         @function = @builder.finish(name, returns)
       ensure
         @open = false
@@ -418,13 +495,17 @@ module Maurograd
       end
     end
 
-    def state_updates(state_inputs, buffer_inputs, returns)
+    def state_updates(state_inputs, buffer_inputs, slot_inputs, returns)
       state_inputs.each do |t, data, grad|
         changed(:data, t, data, t.data, returns)
         changed(:grad, t, grad, t.grad, returns)
       end
       buffer_inputs.each do |m, ivar, traced|
         changed(:buffer, [m, ivar], traced, m.instance_variable_get(ivar), returns)
+      end
+      slot_inputs.each do |o, ivar, traced|
+        final = o.instance_variable_get(ivar)
+        traced.each_index { |i| changed(:slot, [o, ivar, i], traced[i], final[i], returns) }
       end
     end
 
@@ -446,6 +527,7 @@ module Maurograd
       when :data then state_array(input.source, input.source.data, "data")
       when :grad then state_array(input.source, input.source.grad, "gradient")
       when :buffer then [input.source[0].instance_variable_get(input.source[1])]
+      when :slot then slot(*input.source)
       when :tensor then state_array(input.source, input.source.data, "data")
       else [input.source]
       end
@@ -457,6 +539,8 @@ module Maurograd
       when :data, :tensor then "a traced tensor's data"
       when :grad then "a traced tensor's gradient"
       when :buffer then "buffer #{input.source[1]} of #{input.source[0].class}"
+      when :slot then "#{input.source[1]}[#{input.source[2]}] of #{input.source[0].class}"
+      when :hyper then "hyperparameter #{input.source[1]}"
       else "a constant"
       end
     end
@@ -468,12 +552,57 @@ module Maurograd
       [array]
     end
 
+    # The numbers of each step the function takes (see #bind_inputs), or
+    # a problem, with the optimizers' Ruby state put back.
+    def step_hyperparameters
+      snapshots = @stateful.map(&:trace_snapshot)
+      hypers = @steps.map do |object, zeros|
+        numbers = object.step_hyperparameters
+        now = numbers.select { |_, x| x.zero? }.keys
+        next numbers if now == zeros
+
+        @stateful.zip(snapshots).each { |o, snapshot| o.trace_restore(snapshot) }
+        return [nil, "#{object.class}'s zero hyperparameters changed (#{zeros.inspect} when traced, #{now.inspect} now)"]
+      end
+      [hypers]
+    end
+
+    def slot(object, ivar, index)
+      array = object.instance_variable_get(ivar)[index]
+      array ? [array] : [nil, "#{ivar}[#{index}] of #{object.class} is nil now"]
+    end
+
     def write(update, array)
       case update.kind
       when :data then update.target.data = array
       when :grad then update.target.grad = array
+      when :slot then update.target[0].instance_variable_get(update.target[1])[update.target[2]] = array
       else update.target[0].instance_variable_set(update.target[1], array)
       end
+    end
+
+    # A hyperparameter of an optimizer's step while tracing (see
+    # Trace#hyperparameters): an input of the function, which the update
+    # functions take as a scalar Tensor of their dtype.
+    class Hyperparameter
+      # @return [Symbol] e.g. :lr
+      attr_reader :name
+
+      # @param trace [Trace]
+      # @param step [Integer] the step's position among the trace's steps
+      # @param name [Symbol]
+      def initialize(trace, step, name)
+        @trace = trace
+        @step = step
+        @name = name
+      end
+
+      # @param dtype [Symbol] :f32 or :f64
+      # @return [Tensor] the input, a 0-d traced Tensor
+      def tensor(dtype) = @trace.hyper_input(@step, @name, dtype)
+
+      # @return [String]
+      def inspect = "#<#{self.class.name} #{@name} of step #{@step}>"
     end
 
     # The native array of a trace: a value of the function being built,

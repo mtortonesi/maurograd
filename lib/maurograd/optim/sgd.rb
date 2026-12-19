@@ -31,6 +31,8 @@ module Maurograd
     #
     # We keep it intentionally small and readable (didactic goal).
     class SGD < Optimizer
+      state_arrays :velocities
+
       attr_reader :lr, :momentum, :weight_decay
 
       # @param params [Array<Tensor>] e.g. model.parameters
@@ -54,16 +56,19 @@ module Maurograd
         @velocities = Array.new(params.size)
       end
 
-      # Apply one optimization step.
+      # The numbers of a step: the learning rate (which a scheduler may
+      # change), momentum and weight decay.
       #
-      # Notes:
-      # - If a parameter has no gradient yet (grad=nil), we skip it.
-      # - We replace `.data` with the updated array (like typical optimizers,
-      #   the parameter Tensor object itself stays the same).
-      #
-      # @return [void]
-      def step
-        each_update(lr: @lr, momentum: @momentum, weight_decay: @weight_decay) do |p, grad, i, emitter, scalars|
+      # @return [Hash{Symbol => Numeric}]
+      def step_hyperparameters = {lr: @lr, momentum: @momentum, weight_decay: @weight_decay}
+
+      private
+
+      # One optimization step (see Optimizer#step): parameters without a
+      # gradient yet are skipped; each parameter's .data is replaced (the
+      # Tensor object stays the same).
+      def apply_step(hypers)
+        each_update(hypers) do |p, grad, i, emitter, scalars|
           bk = p.backend
           param, velocity = Updates.sgd(
             emitter, operand(p.data, bk, p.type), operand(grad, bk), operand(@velocities[i], bk, p.type), **scalars
@@ -71,8 +76,6 @@ module Maurograd
           p.data = param.data
           @velocities[i] = velocity&.data
         end
-
-        eval_params!
       end
     end
   end

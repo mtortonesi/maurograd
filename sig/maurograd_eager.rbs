@@ -59,15 +59,15 @@ module Maurograd
   class TraceError < StandardError
   end
 
-  def self.compile: (*(Layers::Module | Optim::Optimizer | Tensor) state, ?backend: backend_spec | Module | nil, ?name: Symbol?) ?{ (*Tensor) -> Trace::output } -> Compiled
+  def self.compile: (*(Layers::Module | Optim::Optimizer | Optim::EMA | Tensor) state, ?backend: backend_spec | Module | nil, ?name: Symbol?) ?{ (*Tensor) -> Trace::output } -> Compiled
 
   class Compiled
     TRACE_WARNING: Integer
 
-    attr_reader state: ::Array[Layers::Module | Optim::Optimizer | Tensor]
+    attr_reader state: ::Array[Layers::Module | Optim::Optimizer | Optim::EMA | Tensor]
     attr_reader trace_count: Integer
 
-    def initialize: (*(Layers::Module | Optim::Optimizer | Tensor) state, ?backend: backend_spec | Module | nil, ?name: Symbol) { (*Tensor) -> Trace::output } -> void
+    def initialize: (*(Layers::Module | Optim::Optimizer | Optim::EMA | Tensor) state, ?backend: backend_spec | Module | nil, ?name: Symbol) { (*Tensor) -> Trace::output } -> void
     def call: (*tensor_data args) -> untyped
     def []: (*tensor_data args) -> untyped
     def trace: (*tensor_data args) -> Trace
@@ -100,7 +100,7 @@ module Maurograd
     THREAD_KEY: Symbol
 
     def self.current: () -> Trace?
-    def self.capture: (*tensor_data args, ?state: ::Array[Layers::Module | Optim::Optimizer | Tensor], ?backend: backend_spec | Module | nil, ?name: Symbol) { (*Tensor) -> output } -> Trace
+    def self.capture: (*tensor_data args, ?state: ::Array[Layers::Module | Optim::Optimizer | Optim::EMA | Tensor], ?backend: backend_spec | Module | nil, ?name: Symbol) { (*Tensor) -> output } -> Trace
     def self.emitter_for: (::Array[untyped] operands) -> Trace::Emitter?
     def self.target_backend: (::Array[untyped] args, ::Array[untyped] state, untyped backend) -> Module
     def self.state_tensors: (::Array[untyped] state) -> ::Array[Tensor]
@@ -127,7 +127,17 @@ module Maurograd
     def bind_inputs: [T] (::Array[untyped] args) { (String problem) -> T } -> (::Array[untyped] | T)
     def run: (::Array[untyped] values) -> untyped
     def optimized: () -> IR::Function
+    def hyperparameters: (Optim::Compilable object, Hash[Symbol, Numeric] hypers) -> Hash[Symbol, Numeric | Trace::Hyperparameter]
+    def hyper_input: (Integer step, Symbol name, Symbol dtype) -> Tensor
     def executor: () -> IR::Executor
+
+    class Hyperparameter
+      attr_reader name: Symbol
+
+      def initialize: (Trace trace, Integer step, Symbol name) -> void
+      def tensor: (Symbol dtype) -> Tensor
+      def inspect: () -> String
+    end
 
     class Array
       include Backends::_NativeArray

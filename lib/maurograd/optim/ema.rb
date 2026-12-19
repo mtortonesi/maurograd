@@ -1,4 +1,5 @@
 require_relative "updates"
+require_relative "compilable"
 
 module Maurograd
   module Optim
@@ -26,6 +27,10 @@ module Maurograd
     # The averages are native arrays, kept on each parameter's backend;
     # Module#to after creating the EMA doesn't move them.
     class EMA
+      include Compilable
+
+      state_arrays :averages
+
       attr_reader :params, :decay, :updates
 
       # @param params [Array<Tensor>] e.g. model.parameters
@@ -47,19 +52,28 @@ module Maurograd
       # @return [Float]
       def current_decay = @warmup ? [@decay, (1.0 + @updates) / (10.0 + @updates)].min : @decay
 
+      # The numbers of the next update, counting it: the decay (see
+      # #current_decay).
+      #
+      # @return [Hash{Symbol => Numeric}]
+      def step_hyperparameters
+        decay = current_decay
+        @updates += 1
+        {decay: decay}
+      end
+
       # Moves the averages toward the parameters' current values.
       #
       # @return [EMA] self
       def update
-        d = current_decay
+        d = next_hyperparameters[:decay]
         decays = {}.compare_by_identity
         @averages = @params.zip(@averages).map do |p, avg|
           bk = p.backend
           emitter = Eager.emitter(bk)
-          decay = ((decays[bk] ||= {})[p.type.dtype] ||= emitter.constant(value: d.to_f, dtype: p.type.dtype))
+          decay = ((decays[bk] ||= {})[p.type.dtype] ||= scalar(d, emitter, p.type.dtype))
           Updates.ema(emitter, Tensor.wrap(avg, bk), Tensor.wrap(p.data, bk, p.type), decay: decay).data
         end
-        @updates += 1
         # On a lazy backend each update would otherwise chain onto the
         # previous one.
         @params.zip(@averages).group_by { |p, _| p.backend }.each { |bk, pairs| bk.eval(pairs.map(&:last)) }

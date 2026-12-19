@@ -13,9 +13,12 @@ module Maurograd
   # - whether gradients are enabled (Maurograd.no_grad);
   # - the state: which Tensors it holds (the same objects), their shapes
   #   and dtypes, whether they have a gradient and its type; the modules'
-  #   training flags (train/eval) and their buffers' types.
+  #   training flags (train/eval) and their buffers' types; the
+  #   optimizers' state arrays, each nil or its shape.
   # A Tensor the code closes over (not state) whose type changes is traced
-  # again too.
+  # again too, and so is a step whose zero hyperparameters change (a
+  # learning rate scheduled down to 0.0, for which the update leaves its
+  # term out, as eager does).
   #
   # Anything else the code reads in Ruby (numbers, flags, its own control
   # flow) is baked into the trace when it's made, as JAX's jit does:
@@ -33,13 +36,13 @@ module Maurograd
     # usually arguments whose shapes keep changing.
     TRACE_WARNING = 8
 
-    # @return [Array<Layers::Module, Optim::Optimizer, Tensor>]
+    # @return [Array<Layers::Module, Optim::Optimizer, Optim::EMA, Tensor>]
     attr_reader :state
 
     # @return [Integer] how many times the code was traced
     attr_reader :trace_count
 
-    # @param state [Array<Layers::Module, Optim::Optimizer, Tensor>] what
+    # @param state [Array<Layers::Module, Optim::Optimizer, Optim::EMA, Tensor>] what
     #   the code may read and change besides its arguments (see
     #   Trace.capture)
     # @param backend [Symbol, Module, nil] where the function runs; by
@@ -128,7 +131,7 @@ module Maurograd
       @state.each do |object|
         case object
         when Layers::Module then object.collect_trace_state(seen, tensors, modules)
-        when Optim::Optimizer then object.params_for_trace.each { |t| seen[t] = tensors << t unless seen.key?(t) }
+        when Optim::Compilable then object.params_for_trace.each { |t| seen[t] = tensors << t unless seen.key?(t) }
         else seen[object] = tensors << object unless seen.key?(object)
         end
       end
@@ -154,6 +157,17 @@ module Maurograd
           elsif target.native?(value) then key << value.shape << target.ir_dtype(value)
           else key << value.shape << value.class
           end
+        end
+      end
+      @state.each do |object|
+        next unless object.is_a?(Optim::Compilable)
+
+        key << object.object_id
+        object.trace_array_names.each do |ivar|
+          arrays = object.instance_variable_get(ivar)
+          next key << nil unless arrays.is_a?(Array)
+
+          arrays.each { |a| a ? (key << a.shape << a.class) : (key << nil) }
         end
       end
       [target, natives, key]
@@ -184,7 +198,10 @@ module Maurograd
     #   probs = predict.call(x)
     #
     #   # A training step: the model and optimizer are its state, which
-    #   # each call reads and updates.
+    #   # each call reads and updates (parameters, gradients, buffers,
+    #   # the optimizer's state arrays and step count). The optimizer's
+    #   # numbers are read at every call: an LR scheduler stepped between
+    #   # calls (not inside them) changes the learning rate.
     #   step = Maurograd.compile(model, optimizer) do |x, y|
     #     optimizer.zero_grad
     #     loss = Maurograd::Losses::CrossEntropyWithLogits.apply(model.call(x), y)
@@ -197,7 +214,7 @@ module Maurograd
     #   # A module alone: its forward pass, with the module as state.
     #   forward = Maurograd.compile(model)
     #
-    # @param state [Array<Layers::Module, Optim::Optimizer, Tensor>] what
+    # @param state [Array<Layers::Module, Optim::Optimizer, Optim::EMA, Tensor>] what
     #   the code may read and change besides its arguments; with no block,
     #   one Layers::Module, whose #call is compiled
     # @param backend [Symbol, Module, nil] where the function runs

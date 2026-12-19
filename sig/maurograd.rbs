@@ -794,8 +794,25 @@ module Maurograd
   end
 
   module Optim
+    # What optimizers and EMA share for compiled code.
+    module Compilable
+      module ClassMethods
+        def state_arrays: (*Symbol names) -> Array[Symbol]
+        def state_array_names: () -> Array[Symbol]
+      end
+
+      def params_for_trace: () -> Array[Tensor]
+      def trace_array_names: () -> Array[Symbol]
+      def step_hyperparameters: () -> Hash[Symbol, Numeric]
+      def trace_snapshot: () -> Hash[Symbol, untyped]
+      def trace_restore: (Hash[Symbol, untyped] snapshot) -> void
+    end
+
     # The base class of optimizers: subclasses implement step.
     class Optimizer
+      include Compilable
+      extend Compilable::ClassMethods
+
       attr_reader params: Array[Tensor]
       attr_writer lr: Numeric
       def initialize: (Array[Tensor] params) -> void
@@ -808,6 +825,7 @@ module Maurograd
       attr_reader momentum: Numeric
       attr_reader weight_decay: Numeric
       def initialize: (Array[Tensor] params, ?lr: Numeric, ?momentum: Numeric, ?weight_decay: Numeric) -> void
+      def step_hyperparameters: () -> Hash[Symbol, Numeric]
     end
 
     class Adam < Optimizer
@@ -818,6 +836,7 @@ module Maurograd
       attr_reader weight_decay: Numeric
       attr_reader t: Integer
       def initialize: (Array[Tensor] params, ?lr: Numeric, ?betas: [Numeric, Numeric], ?eps: Numeric, ?weight_decay: Numeric) -> void
+      def step_hyperparameters: () -> Hash[Symbol, Numeric]
     end
 
     # The update rules as pure functions on an op emitter.
@@ -836,11 +855,15 @@ module Maurograd
 
     # An exponential moving average of parameters.
     class EMA
+      include Compilable
+      extend Compilable::ClassMethods
+
       attr_reader params: Array[Tensor]
       attr_reader decay: Numeric
       attr_reader updates: Integer
       def initialize: (Array[Tensor] params, ?decay: Numeric, ?warmup: bool) -> void
       def current_decay: () -> Numeric
+      def step_hyperparameters: () -> Hash[Symbol, Numeric]
       def update: () -> self
       def averages: () -> Array[Backends::_NativeArray]
       def copy_to_params: () -> self

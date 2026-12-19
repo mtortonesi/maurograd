@@ -1,3 +1,5 @@
+require_relative "compilable"
+
 module Maurograd
   # Optimizers, which update parameters from their gradients, and what
   # goes with them: learning-rate schedules and weight averaging.
@@ -15,6 +17,8 @@ module Maurograd
     # The update math itself is in Updates, pure functions that subclasses
     # run on the eager emitter of each parameter's backend.
     class Optimizer
+      include Compilable
+
       # @return [Array<Tensor>] the parameters to optimize
       attr_reader :params
 
@@ -27,35 +31,6 @@ module Maurograd
         @params = params
       end
 
-      # The tensors a trace with this optimizer as state reads and
-      # changes (see Trace.capture): its parameters.
-      #
-      # @return [Array<Tensor>]
-      # @private
-      def params_for_trace = @params
-
-      # The optimizer's instance variables, with Arrays and Hashes copied:
-      # a trace runs #step on traced values, and Trace.capture puts them
-      # back afterwards (#trace_restore).
-      #
-      # @return [Hash{Symbol => Object}]
-      # @private
-      def trace_snapshot
-        instance_variables.to_h do |ivar|
-          value = instance_variable_get(ivar)
-          [ivar, (value.is_a?(Array) || value.is_a?(Hash)) ? value.dup : value]
-        end
-      end
-
-      # Puts back the instance variables of a #trace_snapshot.
-      #
-      # @param snapshot [Hash{Symbol => Object}]
-      # @return [void]
-      # @private
-      def trace_restore(snapshot)
-        snapshot.each { |ivar, value| instance_variable_set(ivar, value) }
-      end
-
       # Reset gradients of all parameters to zero.
       #
       # This mirrors PyTorch's optimizer.zero_grad().
@@ -65,16 +40,29 @@ module Maurograd
         @params.each(&:zero_grad)
       end
 
-      # Updates the parameters from their gradients: subclasses implement
-      # it. Parameters without a gradient are skipped.
+      # Updates the parameters from their gradients. Parameters without a
+      # gradient are skipped. Subclasses implement #apply_step (and
+      # #step_hyperparameters, when they have numbers that change from step
+      # to step), or #step itself, which then isn't compiled as a step
+      # (Maurograd.compile bakes in its numbers).
       #
       # @return [void]
       # @raise [NotImplementedError] unless a subclass implements it
       def step
-        raise NotImplementedError, "#{self.class} must implement #step"
+        apply_step(next_hyperparameters)
+        eval_params!
       end
 
       private
+
+      # The array part of a step: updates the parameters with the
+      # hyperparameters of #step_hyperparameters (numbers, or traced inputs).
+      #
+      # @param _hypers [Hash{Symbol => Numeric, Trace::Hyperparameter}]
+      # @return [void]
+      def apply_step(_hypers)
+        raise NotImplementedError, "#{self.class} must implement #step"
+      end
 
       # Lazy backends (MLX) only record the update; computing the new
       # parameter values right away keeps each step's graph from being
@@ -89,7 +77,7 @@ module Maurograd
       # backend and dtype rather than once per parameter. Zeros stay
       # numbers (0.0), for which the update functions skip their term.
       #
-      # @param hypers [Hash{Symbol => Numeric}]
+      # @param hypers [Hash{Symbol => Numeric, Trace::Hyperparameter}]
       # @yieldparam param [Tensor]
       # @yieldparam grad [native array]
       # @yieldparam index [Integer]
@@ -102,7 +90,7 @@ module Maurograd
           dtype = p.type.dtype
           emitter = Eager.emitter(bk)
           scalars = ((made[bk] ||= {})[dtype] ||= hypers.transform_values do |x|
-            x.zero? ? 0.0 : emitter.constant(value: x.to_f, dtype: dtype)
+            (x.is_a?(Numeric) && x.zero?) ? 0.0 : scalar(x, emitter, dtype)
           end)
           yield p, grad, i, emitter, scalars
         end

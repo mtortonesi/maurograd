@@ -26,10 +26,15 @@ module Maurograd
       # @return [Float]
       def lr = lr_at(@step_count)
 
-      # Advances one step and updates the optimizer's lr.
+      # Advances one step and updates the optimizer's lr. Call it outside
+      # compiled code: compiled steps read the optimizer's lr at every
+      # call.
       #
       # @return [Float] the new lr
+      # @raise [TraceError] while tracing (in code given to Maurograd.compile)
       def step
+        raise TraceError, "LR schedulers step outside compiled code: compiled steps read the optimizer's lr at every call" if Trace.current
+
         @step_count += 1
         @optimizer.lr = lr
       end
