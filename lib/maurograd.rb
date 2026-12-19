@@ -81,6 +81,8 @@ module Maurograd
   require_relative "maurograd/trace"
   # Maurograd.compile: traced, optimized code, run as a plan.
   require_relative "maurograd/compiled"
+  # Maurograd.value_and_grad, and Maurograd.grad of functions.
+  require_relative "maurograd/value_and_grad"
 
   # Datasets
   # Saving and loading weights (safetensors format).

@@ -57,6 +57,8 @@ module Maurograd
   def self.grad: (Tensor outputs, Tensor inputs, ?grad_outputs: grad_output, ?create_graph: bool, ?allow_unused: bool) -> Tensor?
                | (Tensor | Array[Tensor] outputs, Array[Tensor] inputs, ?grad_outputs: grad_output | Array[grad_output], ?create_graph: bool, ?allow_unused: bool) -> Array[Tensor?]
                | (Array[Tensor] outputs, Tensor inputs, ?grad_outputs: grad_output | Array[grad_output], ?create_graph: bool, ?allow_unused: bool) -> Tensor?
+               | (?argnums: Integer | Array[Integer], ?has_aux: bool, ?backend: backend_spec | Module | nil) { (*Tensor) -> untyped } -> Compiled
+  def self.value_and_grad: (?argnums: Integer | Array[Integer], ?has_aux: bool, ?backend: backend_spec | Module | nil) { (*Tensor) -> untyped } -> Compiled
 
   def self.seed!: (Integer n) -> Integer
 

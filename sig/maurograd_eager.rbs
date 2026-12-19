@@ -61,6 +61,11 @@ module Maurograd
 
   def self.compile: (*(Layers::Module | Optim::Optimizer | Optim::EMA | Tensor) state, ?backend: backend_spec | Module | nil, ?name: Symbol?) ?{ (*Tensor) -> Trace::output } -> Compiled
 
+  module ValueAndGrad
+    def self.compile: (?argnums: Integer | Array[Integer], ?has_aux: bool, ?backend: backend_spec | Module | nil, ?value: bool) { (*Tensor) -> untyped } -> Compiled
+    def self.differentiate: (Proc block, ::Array[Tensor] args, ::Array[Integer] nums, bool has_aux) -> [::Array[Tensor], Tensor, untyped]
+  end
+
   class Compiled
     TRACE_WARNING: Integer
 

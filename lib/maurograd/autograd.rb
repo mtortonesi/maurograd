@@ -292,8 +292,25 @@ module Maurograd
     #   omitted gradient of a non-scalar output
     # @raise [NotImplementedError] through an op without a gradient rule
     #   (such as maxpool2d_grad, in second derivatives through max pooling)
-    def grad(outputs, inputs, grad_outputs: nil, create_graph: false, allow_unused: false)
-      Autograd.grad(outputs, inputs, grad_outputs: grad_outputs, create_graph: create_graph, allow_unused: allow_unused)
+    #
+    # @overload grad(argnums: 0, has_aux: false, backend: nil) { |*args| ... }
+    #   The function form: a compiled function giving the gradients of
+    #   the block's scalar result with respect to its arguments (see
+    #   Maurograd.value_and_grad, which gives the result too).
+    #
+    #     dloss = Maurograd.grad(argnums: [0, 1]) { |w, b, x| ((x.matmul(w) + b)**2).mean }
+    #     dw, db = dloss.call(w, b, x)
+    #
+    #   @return [Compiled]
+    def grad(*args, **options, &block)
+      if block
+        raise ArgumentError, "Maurograd.grad with a block takes only argnums:, has_aux: and backend:" unless args.empty?
+
+        return ValueAndGrad.compile(**options, value: false, &block)
+      end
+      raise ArgumentError, "wrong number of arguments (given #{args.size}, expected 2)" unless args.size == 2
+
+      Autograd.grad(*args, **options)
     end
   end
 end
