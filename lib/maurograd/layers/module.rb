@@ -97,6 +97,31 @@ module Maurograd
       # @private
       def params_for_trace = parameters
 
+      # Appends this module and its descendants to modules, and their
+      # parameters to tensors, each once (skipping what seen holds), in the
+      # orders of #modules and #parameters: one walk, without the names,
+      # for Maurograd.compile's cache key on every call.
+      #
+      # @param seen [Hash{Object => true}] compared by identity
+      # @param tensors [Array<Tensor>]
+      # @param modules [Array<Module>]
+      # @return [void]
+      # @private
+      def collect_trace_state(seen, tensors, modules)
+        return if seen.key?(self)
+
+        seen[self] = true
+        modules << self
+        instance_variables.each do |ivar|
+          value = instance_variable_get(ivar)
+          case value
+          when Tensor, Module then trace_state_member(value, seen, tensors, modules)
+          when Array then value.each { |v| trace_state_member(v, seen, tensors, modules) }
+          when Hash then value.each_value { |v| trace_state_member(v, seen, tensors, modules) }
+          end
+        end
+      end
+
       # [[name, tensor], ...], with dotted names that follow the instance
       # variables: "weights", "layers.0.bias", "blocks.1.conv1.weights".
       #
@@ -330,6 +355,15 @@ module Maurograd
           when Hash
             value.each { |k, v| yield "#{name}.#{k}", v if member?(v) }
           end
+        end
+      end
+
+      def trace_state_member(value, seen, tensors, modules)
+        if value.is_a?(Module)
+          value.collect_trace_state(seen, tensors, modules)
+        elsif value.is_a?(Tensor) && value.requires_grad && !seen.key?(value)
+          seen[value] = true
+          tensors << value
         end
       end
 

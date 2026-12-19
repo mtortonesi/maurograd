@@ -59,6 +59,25 @@ module Maurograd
   class TraceError < StandardError
   end
 
+  def self.compile: (*(Layers::Module | Optim::Optimizer | Tensor) state, ?backend: backend_spec | Module | nil, ?name: Symbol?) ?{ (*Tensor) -> Trace::output } -> Compiled
+
+  class Compiled
+    TRACE_WARNING: Integer
+
+    attr_reader state: ::Array[Layers::Module | Optim::Optimizer | Tensor]
+    attr_reader trace_count: Integer
+
+    def initialize: (*(Layers::Module | Optim::Optimizer | Tensor) state, ?backend: backend_spec | Module | nil, ?name: Symbol) { (*Tensor) -> Trace::output } -> void
+    def call: (*tensor_data args) -> untyped
+    def []: (*tensor_data args) -> untyped
+    def trace: (*tensor_data args) -> Trace
+    def function: (*tensor_data args) -> IR::Function
+    def traces: () -> ::Array[Trace]
+    def clear: () -> self
+    def inspect: () -> String
+    def to_s: () -> String
+  end
+
   class Trace
     type output = Tensor | Trace::Array | Numeric | String | Symbol | bool | nil | ::Array[output] | Hash[untyped, output]
 
@@ -105,6 +124,9 @@ module Maurograd
     def constant: (Numeric value, Symbol dtype) -> Trace::Array
     def lift_array: (untyped x) -> Trace::Array
     def lift_tensor: (Tensor tensor) -> Tensor
+    def bind_inputs: [T] (::Array[untyped] args) { (String problem) -> T } -> (::Array[untyped] | T)
+    def run: (::Array[untyped] values) -> untyped
+    def optimized: () -> IR::Function
     def executor: () -> IR::Executor
 
     class Array

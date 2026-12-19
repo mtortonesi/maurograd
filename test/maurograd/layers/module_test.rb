@@ -134,6 +134,25 @@ describe Maurograd::Layers::Module do
     TEXT
   end
 
+  it "collects its modules and parameters for compiled code in one walk, as #modules and #parameters" do
+    shared = Maurograd::Layers::Linear.new(2, 2)
+    frozen = Maurograd::Tensor.new([1.0, 2.0])
+    model = Class.new(Maurograd::Layers::Module) do
+      define_method(:initialize) do
+        @first = shared
+        @list = [Maurograd::Layers::Linear.new(2, 3), shared, Maurograd::Layers::BatchNorm2D.new(2)]
+        @table = {a: Maurograd::Layers::Linear.new(3, 1), b: frozen, c: Maurograd::Tensor.new([0.5], requires_grad: true)}
+        @scale = 2.0
+      end
+    end.new
+    tensors = []
+    modules = []
+    model.collect_trace_state({}.compare_by_identity, tensors, modules)
+    expect(tensors.map(&:object_id)).to be == model.parameters.map(&:object_id)
+    expect(modules.map(&:object_id)).to be == model.modules.map(&:object_id)
+    expect(tensors.map(&:object_id)).not.to be(:include?, frozen.object_id)
+  end
+
   it "raises when forward isn't implemented" do
     expect { Class.new(Maurograd::Layers::Module).new.call(input(1)) }.to raise_exception(NotImplementedError)
   end

@@ -189,22 +189,59 @@ module Maurograd
     def call(*args)
       raise ArgumentError, "the trace takes #{@arg_count} arguments, got #{args.size}" unless args.size == @arg_count
 
-      values = @inputs.map { |input| bind(input, args) }
-      @inputs.each_with_index do |input, i|
-        problem = IR::Interpreter.mismatch(@target, input.type, values[i])
-        raise ArgumentError, "#{describe(input)} #{problem}" if problem
+      run(bind_inputs(args) { |problem| raise ArgumentError, problem })
+    end
+
+    # The function's input values for a call with these arguments: the
+    # arguments, then the state's current arrays. Where an input has
+    # another type than when traced (or a state array is gone), yields a
+    # description of the problem, and returns the block's value.
+    #
+    # @param args [Array<Tensor, host data, native array>]
+    # @yieldparam problem [String]
+    # @return [Array<native array>, Object]
+    # @private
+    def bind_inputs(args)
+      values = ::Array.new(@inputs.size)
+      i = 0
+      while i < @inputs.size
+        input = @inputs[i]
+        value, problem = bind(input, args)
+        problem ||= IR::Interpreter.mismatch(@target, input.type, value)&.then { |p| "#{describe(input)} #{p}" }
+        return yield(problem) if problem
+
+        values[i] = value
+        i += 1
       end
+      values
+    end
+
+    # Runs the function on input values from #bind_inputs: writes the
+    # changed state back and returns the outputs.
+    #
+    # @param values [Array<native array>]
+    # @return [Tensor, Array, Hash, Numeric, nil]
+    # @private
+    def run(values)
       results = executor.run(values)
       @updates.each { |update| write(update, update.index && results[update.index]) }
       rebuild(@structure, results)
     end
 
+    # The function optimized for the target backend
+    # (IR::Passes.optimize), made once.
+    #
+    # @return [IR::Function]
+    def optimized
+      @optimized ||= IR::Passes.optimize(@function, backend: @target)
+    end
+
     # The plan #call runs the function with, made on the first call: the
-    # function, optimized for the target backend (IR::Passes.optimize).
+    # #optimized function's.
     #
     # @return [IR::Executor]
     def executor
-      @executor ||= IR::Executor.new(IR::Passes.optimize(@function, backend: @target), backend: @target)
+      @executor ||= IR::Executor.new(optimized, backend: @target)
     end
 
     # The function, in the IR's text form.
@@ -402,14 +439,15 @@ module Maurograd
       end
     end
 
+    # The input's value for a call, and a problem if it can't have one.
     def bind(input, args)
       case input.kind
-      when :argument then Tensor.to_native(args[input.source], @target)
+      when :argument then [Tensor.to_native(args[input.source], @target)]
       when :data then state_array(input.source, input.source.data, "data")
       when :grad then state_array(input.source, input.source.grad, "gradient")
-      when :buffer then input.source[0].instance_variable_get(input.source[1])
+      when :buffer then [input.source[0].instance_variable_get(input.source[1])]
       when :tensor then state_array(input.source, input.source.data, "data")
-      else input.source
+      else [input.source]
       end
     end
 
@@ -424,10 +462,10 @@ module Maurograd
     end
 
     def state_array(tensor, array, what)
-      raise ArgumentError, "a traced tensor is now on #{tensor.backend.backend_name}, not #{@target.backend_name}" unless tensor.backend.equal?(@target)
-      raise ArgumentError, "a traced tensor's #{what} is nil now" if array.nil?
+      return [nil, "a traced tensor is now on #{tensor.backend.backend_name}, not #{@target.backend_name}"] unless tensor.backend.equal?(@target)
+      return [nil, "a traced tensor's #{what} is nil now"] if array.nil?
 
-      array
+      [array]
     end
 
     def write(update, array)
