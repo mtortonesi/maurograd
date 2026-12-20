@@ -376,6 +376,15 @@ void mg_init_elementwise(void)
     rb_define_module_function(mg_mCPU, "cast", cpu_cast, 2);
     rb_define_module_function(mg_mCPU, "all_finite?", cpu_all_finite_p, 1);
 
+    /* Whether contiguous f32 exp, log, log1p, sqrt, tanh and logistic go
+     * through vForce (strided ones through libm), as generated kernels
+     * must know to compute what these do. */
+#ifdef MAUROGRAD_USE_ACCELERATE
+    rb_define_const(mg_mCPU, "VFORCE", Qtrue);
+#else
+    rb_define_const(mg_mCPU, "VFORCE", Qfalse);
+#endif
+
     rb_define_method(mg_cArray, "+", array_add, 1);
     rb_define_method(mg_cArray, "-", array_sub, 1);
     rb_define_method(mg_cArray, "*", array_mul, 1);

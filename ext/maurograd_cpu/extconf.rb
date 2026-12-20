@@ -14,6 +14,12 @@ abort "MAUROGRAD_BLAS=accelerate is only available on macOS" if blas == "acceler
 # Flags (keep conservative; you can add -O3 -march=native later)
 $CFLAGS << " -O3 -Wall -Wno-unused-parameter"
 $CFLAGS << " -std=c11"
+# Floating point as written: no contraction of a * b + c into a fused
+# multiply-add, which compilers do by default (clang within an expression,
+# GCC across statements), so that results don't depend on the compiler,
+# and generated kernels (Maurograd::Codegen), compiled the same way, give
+# the same results bit for bit.
+$CFLAGS << " -ffp-contract=off"
 
 if blas == "accelerate"
   # ACCELERATE_NEW_LAPACK selects Accelerate's current CBLAS/LAPACK headers

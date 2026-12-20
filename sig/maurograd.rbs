@@ -207,6 +207,9 @@ module Maurograd
     def self.random: (:uniform | :normal | :bernoulli kind, axes shape, dtype dtype, Integer key, Integer counter, ?Numeric? p) -> [Array, Integer]
     def self.philox4x32: (::Array[Integer] counter, ::Array[Integer] key) -> ::Array[Integer]
 
+    # Whether contiguous f32 vector math goes through vForce.
+    VFORCE: bool
+
     # dlopen or dlsym failed.
     class LoadError < StandardError
     end
@@ -252,6 +255,84 @@ module Maurograd
       def available?: () -> bool
       def identity: () -> String?
       def inspect: () -> String
+    end
+
+    # A chain of elementwise ops over one iteration shape (kernel IR).
+    class Kernel
+      UNARY: ::Array[Symbol]
+      BINARY: ::Array[Symbol]
+      VIEWS: ::Array[Symbol]
+      FLOAT_ONLY: ::Array[Symbol]
+      DTYPES: ::Array[CPU::dtype]
+
+      class Value < Struct[untyped]
+        attr_accessor id: Integer
+        attr_accessor kind: :view | :literal | :op
+        attr_accessor op: Symbol?
+        attr_accessor operands: ::Array[Value]
+        attr_accessor attrs: Hash[Symbol, untyped]
+        attr_accessor dtype: CPU::dtype
+        attr_accessor shape: ::Array[Integer]
+        attr_accessor input: Integer?
+        attr_accessor offset: Integer?
+        attr_accessor strides: ::Array[Integer]?
+        def size: () -> Integer
+        def inspect: () -> String
+      end
+
+      class Input < Struct[untyped]
+        attr_accessor dtype: CPU::dtype
+        attr_accessor shape: ::Array[Integer]
+        attr_accessor strides: ::Array[Integer]
+      end
+
+      attr_reader name: String
+      attr_reader shape: ::Array[Integer]
+      attr_reader inputs: ::Array[Input]
+      attr_reader values: ::Array[Value]
+      attr_reader outputs: ::Array[Value]
+
+      def initialize: (String | Symbol name, ::Array[Integer] shape) -> void
+      def size: () -> Integer
+      def input: (CPU::dtype dtype, ::Array[Integer] shape, ?::Array[Integer] strides) -> Value
+      def literal: (Numeric value, CPU::dtype dtype) -> Value
+      def apply: (Symbol op, *Value operands, **untyped attrs) -> Value
+      def output: (Value value) -> Value
+      def to_s: () -> String
+      def self.contiguous_strides: (::Array[Integer] shape) -> ::Array[Integer]
+      def self.broadcast_shape: (::Array[Integer] a, ::Array[Integer] b) -> ::Array[Integer]?
+    end
+
+    # Writes kernels as C for the CPU backend.
+    class CEmitter
+      TILE: Integer
+      VFORCE: Hash[Symbol, String]
+      CTYPES: Hash[CPU::dtype, String]
+
+      def initialize: (?vforce: bool) -> void
+      def vforce?: () -> bool
+      def emit: (::Array[Kernel] kernels) -> String
+      def vforce_for?: (Kernel kernel, Kernel::Value value) -> bool
+      def self.symbol: (Kernel kernel) -> String
+
+      # The C for one kernel (private).
+      class KernelEmitter
+        def self.vforce_for?: (Kernel kernel, Kernel::Value value) -> bool
+        def initialize: (Kernel kernel, bool vforce) -> void
+        def source: () -> String
+      end
+    end
+
+    # A compiled kernel.
+    class Runner
+      attr_reader kernel: Kernel
+      attr_reader function: CPU::Kernel
+
+      def initialize: (Kernel kernel, CPU::Kernel function) -> void
+      def accepts?: (::Array[untyped] arrays) -> bool
+      def call: (::Array[CPU::Array] arrays) -> ::Array[CPU::Array]
+      def inspect: () -> String
+      def self.build: (::Array[Kernel] kernels, ?compiler: CCompiler, ?emitter: CEmitter) -> ::Array[Runner]
     end
   end
 
