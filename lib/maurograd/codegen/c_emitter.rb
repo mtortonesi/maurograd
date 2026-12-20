@@ -7,7 +7,14 @@ module Maurograd
     # A kernel walks its iteration space in tiles of TILE elements, in
     # row-major order. Within a tile, runs of ops are one loop each, their
     # values in registers, and the vector math the backend computes with
-    # vForce is a vForce call on a tile buffer between runs.
+    # vForce is a vForce call on a tile buffer between runs. Where its views
+    # step through the iteration space other than as one flat run (a
+    # broadcast, a transpose), axes are merged where every view steps
+    # through them as one, as the backend's iterator merges them; if the
+    # innermost merged axis has at least ROW elements, the kernel loops over
+    # rows of it, each view's offset computed once a row and stepped along
+    # the row, tiles within rows; otherwise each element's offset is
+    # computed from its flat index.
     #
     # Each op computes what the backend's kernel computes, bit for bit:
     # - the same expression in the same dtype (the extension and generated
@@ -24,6 +31,9 @@ module Maurograd
     class CEmitter
       # Elements per tile.
       TILE = 512
+
+      # The fewest elements of an innermost axis to loop over rows of.
+      ROW = 32
 
       # The backend's vForce functions, by op.
       VFORCE = {exp: "vvexpf", log: "vvlogf", log1p: "vvlog1pf", sqrt: "vvsqrtf", tanh: "vvtanhf", logistic: "vvexpf"}.freeze
@@ -114,6 +124,7 @@ module Maurograd
 
           runs = runs_of(instructions(live))
           buffered = buffered(runs)
+          @rows = rows(live)
           lines = [head, "{", "    (void)sz;"]
           k.inputs.each_with_index { |input, i| lines << "    const #{CTYPES[input.dtype]} *in#{i} = (const #{CTYPES[input.dtype]} *)b[#{i}];" }
           k.outputs.each_with_index { |v, i| lines << "    #{CTYPES[v.dtype]} *restrict out#{i} = (#{CTYPES[v.dtype]} *)b[#{k.inputs.size + i}];" }
@@ -129,8 +140,16 @@ module Maurograd
             lines << "    volatile #{t} pe#{v.id}_ = #{literal(v.attrs[:exponent], v.dtype)};"
             lines << "    const #{t} pe#{v.id} = pe#{v.id}_;"
           end
-          lines << "    for (int64_t s = 0; s < #{k.size}; s += #{TILE}) {"
-          lines << "        const int n = (int)(#{k.size} - s < #{TILE} ? #{k.size} - s : #{TILE});"
+          extent = k.size
+          if @rows
+            outer, extent, = @rows
+            lines << "    for (int64_t o = 0; o < #{outer.inject(1) { |m, (d, _)| m * d }}; o++) {"
+            @row_views.each { |x| lines << "    const int64_t b#{x.id} = #{row_base(x, outer)};" }
+          else
+            lines << "    {"
+          end
+          lines << "    for (int64_t s = 0; s < #{extent}; s += #{TILE}) {"
+          lines << "        const int n = (int)(#{extent} - s < #{TILE} ? #{extent} - s : #{TILE});"
           runs.each do |run|
             if run.first[0] == :vforce
               _, fn, dst, src = run.first
@@ -138,11 +157,14 @@ module Maurograd
             else
               @local = {}
               lines << "        for (int i = 0; i < n; i++) {"
-              lines << "            const int64_t g = s + i;" if run.any? { |ins| uses_load?(ins) }
+              if run.any? { |ins| uses_load?(ins) }
+                lines << (@rows ? "            const int64_t g = o * #{extent} + s + i;" : "            const int64_t g = s + i;")
+              end
               run.each { |ins| statement(ins, buffered).each { |l| lines << "            #{l}" } }
               lines << "        }"
             end
           end
+          lines << "    }"
           lines << "    }"
           lines << "}"
           lines.join("\n") + "\n"
@@ -249,7 +271,7 @@ module Maurograd
         def ref(x)
           case x.kind
           when :literal then literal(x.attrs[:value], x.dtype)
-          when :view then "in#{x.input}[#{offset(x)}]"
+          when :view then @rows ? "in#{x.input}[#{row_offset(x)}]" : "in#{x.input}[#{offset(x)}]"
           else @local[x.id] ? "v#{x.id}" : "t#{x.id}[i]"
           end
         end
@@ -263,12 +285,74 @@ module Maurograd
           end
         end
 
-        # A view's element at the kernel's flat index g: its strides aligned
-        # to the kernel's shape (0 along broadcast axes), axes merged.
-        def offset(x)
+        # A view's strides aligned to the kernel's shape (0 along broadcast
+        # axes).
+        def aligned(x)
           shape = @k.shape
           lead = shape.size - x.shape.size
-          strides = Array.new(shape.size) { |i| (i < lead || x.shape[i - lead] == 1) ? 0 : x.strides[i - lead] }
+          Array.new(shape.size) { |i| (i < lead || x.shape[i - lead] == 1) ? 0 : x.strides[i - lead] }
+        end
+
+        # [outer axes ([extent, {view id => stride}]), the innermost axis'
+        # extent, its strides], for kernels that loop over rows; nil for
+        # flat ones. Axes merge where every view steps through them as one.
+        def rows(live)
+          views = {}
+          @k.values.each { |v| v.operands.each { |x| views[x.id] = x if x.kind == :view } if live[v.id] }
+          @row_views = views.values
+          return nil if @row_views.empty?
+
+          strides = @row_views.to_h { |x| [x.id, aligned(x)] }
+          merged = []
+          @k.shape.each_with_index do |d, axis|
+            next if d == 1
+
+            st = strides.transform_values { |s| s[axis] }
+            if !merged.empty? && merged.last[1].all? { |id, s| s == st[id] * d }
+              merged[-1] = [merged.last[0] * d, st]
+            else
+              merged << [d, st]
+            end
+          end
+          return nil unless merged.size >= 2 && merged.last[0] >= ROW
+
+          [merged[0...-1], merged.last[0], merged.last[1]]
+        end
+
+        # A view's offset at the start of row o.
+        def row_base(x, outer)
+          inner = 1
+          terms = outer.reverse.map.with_index do |(d, st), j|
+            s = st[x.id]
+            term = if s == 0
+              nil
+            else
+              index = (inner == 1) ? "o" : "(o / #{inner})"
+              index = "(#{index} % #{d})" unless j == outer.size - 1
+              (s == 1) ? index : "#{index} * #{s}"
+            end
+            inner *= d
+            term
+          end.compact
+          terms.unshift(x.offset.to_s) if x.offset != 0
+          terms.empty? ? "0" : terms.join(" + ")
+        end
+
+        # A view's element at s + i along the row.
+        def row_offset(x)
+          s = @rows[2][x.id]
+          case s
+          when 0 then "b#{x.id}"
+          when 1 then "b#{x.id} + s + i"
+          else "b#{x.id} + (s + i) * #{s}"
+          end
+        end
+
+        # A view's element at the kernel's flat index g: its strides aligned
+        # to the kernel's shape, axes merged.
+        def offset(x)
+          shape = @k.shape
+          strides = aligned(x)
           dims = shape.zip(strides).reject { |d, _| d == 1 }
           merged = dims.each_with_object([]) do |(d, s), acc|
             if !acc.empty? && acc.last[1] == s * d

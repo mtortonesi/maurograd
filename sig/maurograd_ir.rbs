@@ -177,6 +177,7 @@ module Maurograd
       @check: bool
       @constants: Array[untyped]
       @types: Array[Type]
+      @steps: Array[untyped]
 
       def initialize: (Function function, ?backend: backend_spec | Module, ?check: bool) -> void
       def call: (*untyped args) -> Array[untyped]
@@ -186,11 +187,13 @@ module Maurograd
       private
 
       def execute: (Array[untyped] args) -> Array[untyped]
+      # The plan's steps: operations, or a subclass's (#operands, #results).
+      def steps: () -> Array[untyped]
       def plan: () -> String
-      def statement: (Operation operation, Integer index, Hash[Integer, Integer] saving, Hash[Integer, Integer] using, Hash[Integer, Integer] last_use, Hash[Integer, bool] returned) -> String
-      def used?: (Value result, Hash[Integer, Integer] last_use, Hash[Integer, bool] returned) -> bool
-      def last_uses: (Array[Operation] body) -> Hash[Integer, Integer]
-      def pair_side_data: (Array[Operation] body) -> [Hash[Integer, Integer], Hash[Integer, Integer]]
+      def statement: (untyped step, Integer? index, Hash[Integer, Integer] saving, Hash[Integer, Integer] using, Hash[Integer, untyped] last_use, Hash[Integer, bool] returned) -> String
+      def used?: (Value result, Hash[Integer, untyped] last_use, Hash[Integer, bool] returned) -> bool
+      def last_uses: (Array[untyped] body) -> Hash[Integer, Integer]
+      def pair_side_data: (Array[untyped] body) -> [Hash[Integer, Integer], Hash[Integer, Integer]]
       def pairs?: (Operation forward, Operation gradient) -> bool
       def literal: (untyped value) -> String
       def type_slot: (Type type) -> Integer

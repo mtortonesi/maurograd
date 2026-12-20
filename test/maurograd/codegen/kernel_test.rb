@@ -215,10 +215,10 @@ describe Maurograd::Codegen::Kernel do
   with "chains" do
     # A random chain of ops over three inputs (one broadcast, one
     # transposed), and the same ops run by the backend.
-    def random_chain(name, dtype, seed)
+    def random_chain(name, dtype, seed, shape = [30, 50])
       r = Random.new(seed)
-      inputs = [array([30, 50], dtype, seed), array([50], dtype, seed + 1), cpu.transpose(array([50, 30], dtype, seed + 2), [1, 0])]
-      k = subject.new(name, [30, 50])
+      inputs = [array(shape, dtype, seed), array([shape[1]], dtype, seed + 1), cpu.transpose(array(shape.reverse, dtype, seed + 2), [1, 0])]
+      k = subject.new(name, shape)
       kv = inputs.map { |a| k.input(dtype, a.shape, a.strides) }
       ev = inputs.dup
       computed = []
@@ -250,6 +250,29 @@ describe Maurograd::Codegen::Kernel do
     it "computes random chains of ops bit for bit, in f32, f64 and i32" do
       cases = %i[f32 f64 i32].flat_map { |dtype| Array.new(12) { |i| random_chain("chain_#{dtype}_#{i}", dtype, 100 * i + 11) } }
       check(cases)
+    end
+
+    it "reads views by rows, and by each element's flat index where rows are short, alike" do
+      # [30, 50]: rows of 50, each view's offset computed once a row; [50,
+      # 30]: rows of 30 < ROW, offsets from the flat index.
+      rows = random_chain("rows", :f32, 7, [30, 50])
+      flat = random_chain("flat", :f32, 7, [50, 30])
+      source = Maurograd::Codegen::CEmitter.new.emit([rows.first, flat.first])
+      expect(source[/void mg_k_rows.*?\n}\n/m]).to be =~ /for \(int64_t o = 0; o < 30; o\+\+\)/
+      expect(source[/void mg_k_flat.*?\n}\n/m]).not.to be =~ /int64_t o = /
+      check([rows, flat] + Array.new(6) { |i| random_chain("flat_#{i}", %i[f32 f64 i32][i % 3], 300 + i, [50, 30]) })
+    end
+
+    it "steps through rows of several outer axes (a convolution's bias, a transpose of the inner two)" do
+      x = array([4, 6, 40], :f32, 31)
+      bias = cpu.reshape(cpu.array([0.5, -1.0, 2.0, 0.0, -0.25, 3.0], :f32), [6, 1])
+      t = array([4, 40, 6], :f32, 33)
+      k = subject.new("conv_bias", [4, 6, 40])
+      sum = k.apply(:add, k.input(:f32, [4, 6, 40]), k.apply(:broadcast_to, k.input(:f32, [6, 1]), shape: [4, 6, 40]))
+      k.output(k.apply(:tanh, k.apply(:mul, sum, k.apply(:transpose, k.input(:f32, [4, 40, 6]), perm: [0, 2, 1]))))
+      want = cpu.tanh(cpu.mul(cpu.add(x, cpu.broadcast_to(bias, [4, 6, 40])), cpu.transpose(t, [0, 2, 1])))
+      expect(Maurograd::Codegen::CEmitter.new.emit([k])).to be =~ /o < 24;/
+      check([[k, [x, bias, t], [want]]])
     end
   end
 
@@ -302,6 +325,7 @@ describe Maurograd::Codegen::Kernel do
       expect(runner.accepts?([cpu.cast(x, :f64)])).to be == false
       expect(runner.accepts?([cpu.reshape(x, [3, 2])])).to be == false
       expect(runner.accepts?([x, x])).to be == false
+      expect(runner.call([cpu.reshape(x, [3, 2])])).to be_nil
       # Strides along size-1 axes don't matter, as in the backend.
       k1 = subject.new("guard1", [1, 3])
       k1.output(k1.apply(:neg, k1.input(:f32, [1, 3])))

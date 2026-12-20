@@ -1,7 +1,7 @@
 module Maurograd
   module Codegen
     # A compiled kernel, ready to run on CPU arrays laid out as the kernel
-    # was generated for.
+    # was generated for (it checks them, in C: Maurograd::CPU::BoundKernel).
     class Runner
       # @return [Kernel]
       attr_reader :kernel
@@ -14,8 +14,7 @@ module Maurograd
       def initialize(kernel, function)
         @kernel = kernel
         @function = function
-        @layouts = kernel.inputs.map { |input| [input.dtype, input.shape, significant(input.shape, input.strides)] }
-        @outputs = kernel.outputs.map { |v| [v.dtype, kernel.shape] }
+        @bound = function.bind(kernel.inputs.map { |i| [i.dtype, i.shape, i.strides] }, kernel.outputs.map { |v| [v.dtype, kernel.shape] })
       end
 
       # Whether the arrays are what the kernel was generated for: dtypes,
@@ -23,22 +22,18 @@ module Maurograd
       #
       # @param arrays [Array<Maurograd::CPU::Array>]
       # @return [Boolean]
-      def accepts?(arrays)
-        arrays.size == @layouts.size && arrays.each_with_index.all? do |a, i|
-          dtype, shape, strides = @layouts[i]
-          a.is_a?(Maurograd::CPU::Array) && a.dtype == dtype && a.shape == shape && significant(shape, a.strides) == strides
-        end
-      end
+      def accepts?(arrays) = @bound.accepts?(arrays)
 
-      # Runs the kernel.
+      # Runs the kernel, if the arrays are what it was generated for
+      # (#accepts?).
       #
-      # @param arrays [Array<Maurograd::CPU::Array>] its inputs, as
-      #   #accepts? checks (the caller's duty: unchecked here)
-      # @return [Array<Maurograd::CPU::Array>] its outputs, fresh
-      def call(arrays) = @function.call(arrays, @outputs, EMPTY)
+      # @param arrays [Array<Maurograd::CPU::Array>] its inputs
+      # @return [Array<Maurograd::CPU::Array>, nil] its outputs, fresh, or
+      #   nil (nothing computed) for arrays it wasn't generated for
+      def call(arrays) = @bound.call(arrays)
 
       # @return [String]
-      def inspect = "#<#{self.class.name} #{@kernel.name} [#{@kernel.shape.join("x")}]: #{@kernel.inputs.size} in, #{@outputs.size} out>"
+      def inspect = "#<#{self.class.name} #{@kernel.name} [#{@kernel.shape.join("x")}]: #{@kernel.inputs.size} in, #{@kernel.outputs.size} out>"
 
       # Compiles kernels (one library) and gives a Runner for each.
       #
@@ -51,13 +46,6 @@ module Maurograd
         library = compiler.compile(emitter.emit(kernels))
         kernels.map { |k| new(k, library.kernel(CEmitter.symbol(k))) }
       end
-
-      EMPTY = [].freeze
-      private_constant :EMPTY
-
-      private
-
-      def significant(shape, strides) = shape.zip(strides).map { |d, s| (d == 1) ? nil : s }
     end
   end
 end

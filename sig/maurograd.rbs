@@ -227,6 +227,16 @@ module Maurograd
       def library: () -> Library
       # Inputs, outputs as [dtype, shape], sizes -> the fresh outputs.
       def call: (::Array[Array] inputs, ::Array[[dtype, axes]] outputs, ::Array[Integer] sizes) -> ::Array[Array]
+      # Inputs as [dtype, shape, strides], outputs as [dtype, shape].
+      def bind: (::Array[[dtype, axes, ::Array[Integer]]] inputs, ::Array[[dtype, axes]] outputs) -> BoundKernel
+    end
+
+    # A generated kernel bound to its buffers' layouts, checked at every call.
+    class BoundKernel
+      def kernel: () -> Kernel
+      def accepts?: (::Array[untyped] inputs) -> bool
+      # The fresh outputs, or nil (nothing computed) for inputs laid out otherwise.
+      def call: (::Array[untyped] inputs) -> ::Array[Array]?
     end
   end
 
@@ -306,6 +316,7 @@ module Maurograd
     # Writes kernels as C for the CPU backend.
     class CEmitter
       TILE: Integer
+      ROW: Integer
       VFORCE: Hash[Symbol, String]
       CTYPES: Hash[CPU::dtype, String]
 
@@ -328,11 +339,105 @@ module Maurograd
       attr_reader kernel: Kernel
       attr_reader function: CPU::Kernel
 
+      @bound: CPU::BoundKernel
+
       def initialize: (Kernel kernel, CPU::Kernel function) -> void
       def accepts?: (::Array[untyped] arrays) -> bool
-      def call: (::Array[CPU::Array] arrays) -> ::Array[CPU::Array]
+      def call: (::Array[untyped] arrays) -> ::Array[CPU::Array]?
       def inspect: () -> String
       def self.build: (::Array[Kernel] kernels, ?compiler: CCompiler, ?emitter: CEmitter) -> ::Array[Runner]
+    end
+
+    # Fusion groups of an IR function, and its schedule.
+    class Partitioner
+      FUSIBLE: ::Hash[Symbol, true]
+      ABSORBED: ::Hash[Symbol, true]
+      MAX_BUFFERS: Integer
+
+      class Group < Struct[untyped]
+        attr_accessor id: Integer
+        attr_accessor members: ::Array[IR::Operation]
+        attr_accessor absorbed: ::Array[IR::Operation]
+        attr_accessor inputs: ::Array[IR::Value]
+        attr_accessor outputs: ::Array[IR::Value]
+        attr_accessor operations: ::Array[IR::Operation]
+        attr_accessor kernel: Kernel
+        def self.new: (Integer id, ::Array[IR::Operation] members, ::Array[IR::Operation] absorbed, ::Array[IR::Value] inputs, ::Array[IR::Value] outputs, ::Array[IR::Operation] operations, Kernel kernel) -> Group
+        def operands: () -> ::Array[IR::Value]
+        def results: () -> ::Array[IR::Value]
+        def to_s: () -> String
+        def inspect: () -> String
+      end
+
+      class Cluster < Struct[untyped]
+        attr_accessor bits: Integer
+        attr_accessor shape: ::Array[Integer]
+        attr_accessor members: ::Array[Integer]
+        attr_accessor external: ::Hash[Integer, IR::Value]
+        attr_accessor parent: Cluster?
+        def self.new: (Integer bits, ::Array[Integer] shape, ::Array[Integer] members, ::Hash[Integer, IR::Value] external, Cluster? parent) -> Cluster
+      end
+
+      class MinHeap
+        @a: ::Array[Integer]
+        def initialize: () -> void
+        def empty?: () -> bool
+        def push: (Integer x) -> void
+        def pop: () -> Integer
+      end
+
+      type layout = ::Array[Integer] | :input | :literal
+
+      attr_reader function: IR::Function
+      attr_reader groups: ::Array[Group]
+      attr_reader steps: ::Array[IR::Operation | Group]
+
+      @body: ::Array[IR::Operation]
+      @producer: ::Hash[Integer, Integer]
+      @consumers: ::Hash[Integer, ::Array[Integer]]
+      @returned: ::Hash[Integer, bool]
+      @cluster_of: ::Hash[Integer, Cluster]
+      @map: ::Hash[Integer, Kernel::Value]
+      @inputs: ::Array[IR::Value]
+      @absorbed: ::Hash[Integer, bool]
+      @layouts: ::Hash[Integer, layout]
+
+      def initialize: (IR::Function function) -> void
+      def inspect: () -> String
+
+      private
+
+      def partition: () -> ::Array[Cluster]
+      def fusible?: (IR::Operation op) -> bool
+      def place: (IR::Operation op, Integer index, ::Array[Cluster] clusters, ::Hash[Integer, Integer] deps) -> Cluster
+      def new_cluster: (::Array[Cluster] clusters, ::Array[Integer] shape) -> Cluster
+      def convex?: (IR::Operation op, ::Array[Cluster] set, ::Hash[Integer, Integer] deps) -> bool
+      def merge: (::Array[Cluster] set) -> Cluster
+      def cluster_of: (IR::Value value) -> Cluster?
+      def group: (Cluster cluster, Integer id) -> Group?
+      def kernel_value: (Kernel kernel, IR::Value value) -> Kernel::Value
+      def absorbable?: (IR::Operation op) -> bool
+      def layout: (IR::Value value) -> layout
+      def view_layout: (IR::Operation op, layout base, IR::Value operand) -> layout
+      def contiguous?: (::Array[Integer] shape, ::Array[Integer] strides) -> bool
+      def schedule: (::Array[Group] groups) -> ::Array[IR::Operation | Group]
+      def kept_operations: (::Array[Group] groups, ::Hash[Integer, Group] in_group) -> ::Array[Integer]
+    end
+
+    # An IR::Executor running fusion groups as generated kernels.
+    class FusedExecutor < IR::Executor
+      attr_reader partition: Partitioner
+      attr_reader runners: ::Array[Runner]
+
+      @compiler: CCompiler
+      @emitter: CEmitter
+
+      def initialize: (IR::Function function, ?backend: Module, ?check: bool, ?compiler: CCompiler, ?emitter: CEmitter) -> void
+      def c_source: () -> String
+
+      private
+
+      def unfused: (Partitioner::Group group) -> String
     end
   end
 
@@ -493,6 +598,11 @@ module Maurograd
 
       def self.ir_kernels: () -> singleton(Kernels)
       def self.ir_dtype: (::Maurograd::CPU::Array x) -> ::Maurograd::CPU::dtype
+      # A plan running chains of elementwise ops as generated kernels, or
+      # unfused (MAUROGRAD_FUSE=0, no C compiler).
+      def self.compile: (IR::Function function, ?check: bool, ?compiler: Codegen::CCompiler) -> IR::Executor
+      def self.fuse?: () -> bool
+      self.@compile_warned: bool?
     end
 
     # The Ruby backend: arrays and kernels in plain Ruby, the semantic

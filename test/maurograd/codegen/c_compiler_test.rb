@@ -168,6 +168,29 @@ describe Maurograd::CPU::Library do
     expect(kernel.library.path).to be =~ /\.#{RbConfig::CONFIG["DLEXT"]}\z/
   end
 
+  it "binds a kernel to its layouts, which every call checks (CPU::BoundKernel)" do
+    add = @compiler.compile("#include <stdint.h>\nvoid add(char **b, const int64_t *n) { for (int i = 0; i < 6; i++) ((float *)b[2])[i] = ((float *)b[0])[i * 2 % 6 + i * 2 / 6] + ((float *)b[1])[0]; }\n").kernel("add")
+    # x: [2, 3] read through transposed strides [1, 2]; y: [1, 1], any strides.
+    bound = add.bind([[:f32, [2, 3], [1, 2]], [:f32, [1, 1], [0, 0]]], [[:f32, [2, 3]]])
+    expect(bound.kernel).to be_equal(add)
+    x = Maurograd::CPU.transpose(Maurograd::CPU.reshape(Maurograd::CPU.array([0.0, 1, 2, 3, 4, 5], :f32), [3, 2]), [1, 0])
+    y = Maurograd::CPU.reshape(Maurograd::CPU.array([10.0], :f32), [1, 1])
+    expect(bound.accepts?([x, y])).to be == true
+    out = bound.call([x, y])
+    expect(out.map(&:shape)).to be == [[2, 3]]
+    expect(out[0].to_a).to be == [[10.0, 12.0, 14.0], [11.0, 13.0, 15.0]]
+    contiguous = Maurograd::CPU.reshape(Maurograd::CPU.array([0.0, 1, 2, 3, 4, 5], :f32), [2, 3])
+    [[contiguous, y], [x], [x, y, y], [Maurograd::CPU.cast(x, :f64), y], [x, Maurograd::CPU.array([10.0], :f32)], [x, 1.0]].each do |inputs|
+      expect(bound.accepts?(inputs)).to be == false
+      expect(bound.call(inputs)).to be_nil
+    end
+    expect { add.bind([[:f32, [2, 3]]], []) }.to raise_exception(ArgumentError, message: be =~ /\[dtype, shape, strides\]/)
+    expect { add.bind([[:f32, [2, 3], [1]]], []) }.to raise_exception(ArgumentError, message: be =~ /strides/)
+    expect { add.bind([], [[:f32]]) }.to raise_exception(ArgumentError, message: be =~ /\[dtype, shape\]/)
+    expect { add.bind(Array.new(300) { [:f32, [1], [1]] }, []) }.to raise_exception(ArgumentError, message: be =~ /at most 256/)
+    expect { bound.call(x) }.to raise_exception(TypeError)
+  end
+
   it "checks the arguments it can" do
     kernel = @compiler.compile(source).kernel("one")
     expect { kernel.call([1.0], [[:f32, []]], []) }.to raise_exception(TypeError)
@@ -177,5 +200,6 @@ describe Maurograd::CPU::Library do
     expect { kernel.call([], Array.new(300) { [:f32, [1]] }, []) }.to raise_exception(ArgumentError, message: be =~ /at most 256/)
     # Only Library#kernel makes kernels (TypeError on CRuby, NoMethodError on TruffleRuby).
     expect { Maurograd::CPU::Kernel.new }.to raise_exception(StandardError, message: be =~ /alloc/)
+    expect { Maurograd::CPU::BoundKernel.new }.to raise_exception(StandardError, message: be =~ /alloc/)
   end
 end

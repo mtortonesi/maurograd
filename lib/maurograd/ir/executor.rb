@@ -106,9 +106,14 @@ module Maurograd
 
       private
 
+      # The steps the plan runs, in order: the function's operations. A
+      # subclass may give others (objects with #operands and #results, which
+      # its #statement writes), as Codegen::FusedExecutor gives fused groups.
+      def steps = @function.body
+
       # The plan's source: a method `execute(args)`.
       def plan
-        body = @function.body
+        body = @steps = steps
         last_use = last_uses(body)
         returned = @function.returns.to_h { |v| [v.id, true] }
         saving, using = pair_side_data(body)
@@ -171,6 +176,8 @@ module Maurograd
         using = {}
         open = [] # [forward operation, slot]
         body.each_with_index do |operation, index|
+          next unless operation.is_a?(Operation)
+
           name = operation.op.name
           if SIDE_DATA.key?(name) && @kernels.respond_to?(:"#{name}_saving")
             open << [operation, index]
@@ -221,7 +228,9 @@ module Maurograd
         problem = Interpreter.mismatch(@backend, @types[type_index], array)
         return unless problem
 
-        raise Error, "kernel #{@backend.backend_name}.#{@function.body[index].op.name} #{problem}, in `#{@function.body[index]}`"
+        step = @steps[index]
+        what = step.is_a?(Operation) ? "kernel #{@backend.backend_name}.#{step.op.name}" : step.to_s.lines.first.chomp
+        raise Error, "#{what} #{problem}, in `#{step}`"
       end
     end
   end

@@ -83,6 +83,8 @@ module Maurograd
   require_relative "maurograd/ir"
   require_relative "maurograd/eager"
   require_relative "maurograd/trace"
+  require_relative "maurograd/codegen/partitioner"
+  require_relative "maurograd/codegen/fused_executor"
   # Maurograd.compile: traced, optimized code, run as a plan.
   require_relative "maurograd/compiled"
   # Maurograd.value_and_grad, and Maurograd.grad of functions.
