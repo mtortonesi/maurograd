@@ -3,6 +3,11 @@ require "maurograd/layers/conv2d"
 require "maurograd/layers/linear"
 
 describe "Maurograd.seed!" do
+  it "remembers the seed, for backends loaded later" do
+    Maurograd.seed!(1234)
+    expect(Maurograd.initial_seed).to be == 1234
+  end
+
   it "makes unseeded Conv2D weight init reproducible" do
     Maurograd.seed!(42)
     a = Maurograd::Layers::Conv2D.new(2, 3, 3)

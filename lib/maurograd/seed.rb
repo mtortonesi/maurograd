@@ -26,9 +26,17 @@ module Maurograd
     end
 
     srand(n)
+    @initial_seed = n
     # Every loaded backend's own generator (the CPU backend is always
-    # loaded).
+    # loaded). Backends loaded later start from n (see initial_seed).
     Backends.loaded.each { |b| b.seed(n) } if defined?(Backends)
     n
   end
+
+  # The seed Maurograd.seed! was last given, if any: a backend loaded after
+  # it (MLX) starts its generator from it, so that seeding before the
+  # backend is first used still makes its draws reproducible.
+  #
+  # @return [Integer, nil]
+  def self.initial_seed = @initial_seed
 end

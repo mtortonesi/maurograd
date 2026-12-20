@@ -306,17 +306,30 @@ static VALUE filled(VALUE vshape, int ones)
 static VALUE mlx_zeros_rb(VALUE self, VALUE shape) { return filled(shape, 0); }
 static VALUE mlx_ones_rb(VALUE self, VALUE shape) { return filled(shape, 1); }
 
-static VALUE mlx_bernoulli_rb(VALUE self, VALUE vshape, VALUE vp)
+/* The key of a draw: an MLX::Array, or nil for MLX's global key (see
+ * seed), which a compiled function would bake in. */
+static mlx_array key_of(VALUE vkey)
 {
+    mlx_array key = { 0 };
+    if (!NIL_P(vkey)) key = get(vkey);
+    return key;
+}
+
+/* MLX.bernoulli(shape, p, key = nil) */
+static VALUE mlx_bernoulli_rb(int argc, VALUE *argv, VALUE self)
+{
+    VALUE vshape, vp, vkey;
+    rb_scan_args(argc, argv, "21", &vshape, &vp, &vkey);
     int shape[16];
     size_t n = int_list(vshape, shape, 16, "dimensions");
+    mlx_array key = key_of(vkey);
     mlx_array p = mlx_array_new_float((float)NUM2DBL(vp));
-    mlx_array key = { 0 }; /* null: use the global key (see seed) */
     mlx_array r = mlx_array_new();
     int rc = mlx_random_bernoulli(&r, p, shape, n, key, g_stream);
     mlx_array_free(p);
     if (rc) { mlx_array_free(r); raise_mlx("bernoulli"); }
     VALUE b = wrap(r);
+    RB_GC_GUARD(vkey);
     return astype(get(b), MLX_FLOAT32);
 }
 
@@ -326,30 +339,54 @@ static VALUE mlx_seed_rb(VALUE self, VALUE n)
     return n;
 }
 
-/* Float32 samples of the standard normal distribution N(0, 1). */
-static VALUE mlx_normal_rb(VALUE self, VALUE vshape)
+/* MLX.random_key(seed): a key (uint32 [2]) made from a seed. */
+static VALUE mlx_random_key_rb(VALUE self, VALUE seed)
 {
-    int shape[16];
-    size_t n = int_list(vshape, shape, 16, "dimensions");
-    mlx_array key = { 0 }; /* null: use the global key (see seed) */
     mlx_array r = mlx_array_new();
-    if (mlx_random_normal(&r, shape, n, MLX_FLOAT32, 0.0f, 1.0f, key, g_stream)) { mlx_array_free(r); raise_mlx("normal"); }
+    if (mlx_random_key(&r, NUM2ULL(seed))) { mlx_array_free(r); raise_mlx("random_key"); }
     return wrap(r);
 }
 
-/* Float32 samples of the uniform distribution on [0, 1). */
-static VALUE mlx_uniform_rb(VALUE self, VALUE vshape)
+/* MLX.random_split(key) -> [key, key]: two new keys from a key. */
+static VALUE mlx_random_split_rb(VALUE self, VALUE vkey)
 {
+    mlx_array a = mlx_array_new(), b = mlx_array_new();
+    if (mlx_random_split(&a, &b, get(vkey), g_stream)) { mlx_array_free(a); mlx_array_free(b); raise_mlx("random_split"); }
+    return rb_assoc_new(wrap(a), wrap(b));
+}
+
+/* MLX.normal(shape, key = nil): float32 samples of the standard normal
+ * distribution N(0, 1). */
+static VALUE mlx_normal_rb(int argc, VALUE *argv, VALUE self)
+{
+    VALUE vshape, vkey;
+    rb_scan_args(argc, argv, "11", &vshape, &vkey);
+    int shape[16];
+    size_t n = int_list(vshape, shape, 16, "dimensions");
+    mlx_array key = key_of(vkey);
+    mlx_array r = mlx_array_new();
+    if (mlx_random_normal(&r, shape, n, MLX_FLOAT32, 0.0f, 1.0f, key, g_stream)) { mlx_array_free(r); raise_mlx("normal"); }
+    RB_GC_GUARD(vkey);
+    return wrap(r);
+}
+
+/* MLX.uniform(shape, key = nil): float32 samples of the uniform
+ * distribution on [0, 1). */
+static VALUE mlx_uniform_rb(int argc, VALUE *argv, VALUE self)
+{
+    VALUE vshape, vkey;
+    rb_scan_args(argc, argv, "11", &vshape, &vkey);
     int shape[16];
     size_t n = int_list(vshape, shape, 16, "dimensions");
     mlx_array low = mlx_array_new_float(0.0f);
     mlx_array high = mlx_array_new_float(1.0f);
-    mlx_array key = { 0 };
+    mlx_array key = key_of(vkey);
     mlx_array r = mlx_array_new();
     int rc = mlx_random_uniform(&r, low, high, shape, n, MLX_FLOAT32, key, g_stream);
     mlx_array_free(low);
     mlx_array_free(high);
     if (rc) { mlx_array_free(r); raise_mlx("uniform"); }
+    RB_GC_GUARD(vkey);
     return wrap(r);
 }
 
@@ -869,14 +906,16 @@ void Init_maurograd_mlx(void)
     rb_define_module_function(mMLX, "to_binary", mlx_to_binary, 1);
     rb_define_module_function(mMLX, "zeros", mlx_zeros_rb, 1);
     rb_define_module_function(mMLX, "ones", mlx_ones_rb, 1);
-    rb_define_module_function(mMLX, "bernoulli", mlx_bernoulli_rb, 2);
+    rb_define_module_function(mMLX, "bernoulli", mlx_bernoulli_rb, -1);
     rb_define_module_function(mMLX, "seed", mlx_seed_rb, 1);
     rb_define_module_function(mMLX, "compile", mlx_compile_rb, 0);
     cFunction = rb_define_class_under(mMLX, "Function", rb_cObject);
     rb_undef_alloc_func(cFunction);
     rb_define_method(cFunction, "call", function_call, 1);
-    rb_define_module_function(mMLX, "normal", mlx_normal_rb, 1);
-    rb_define_module_function(mMLX, "uniform", mlx_uniform_rb, 1);
+    rb_define_module_function(mMLX, "normal", mlx_normal_rb, -1);
+    rb_define_module_function(mMLX, "random_key", mlx_random_key_rb, 1);
+    rb_define_module_function(mMLX, "random_split", mlx_random_split_rb, 1);
+    rb_define_module_function(mMLX, "uniform", mlx_uniform_rb, -1);
     rb_define_module_function(mMLX, "reshape", mlx_reshape_rb, 2);
     rb_define_module_function(mMLX, "transpose", mlx_transpose_rb, 2);
     rb_define_module_function(mMLX, "slice", mlx_slice_rb, 4);

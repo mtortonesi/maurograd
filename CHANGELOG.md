@@ -174,6 +174,9 @@ TruffleRuby, on the CPU and Ruby backends (and on MLX).
 
   Every op has second derivatives except max pooling: those raise
   `NotImplementedError`.
+- `Maurograd.initial_seed`: the seed `Maurograd.seed!` was last given. A
+  backend loaded after seeding (MLX) starts from it, so its draws are
+  reproducible too.
 - `Maurograd.enable_grad { ... }` records the graph again inside
   `Maurograd.no_grad`, as `torch.enable_grad` does.
 - Dtype methods on `Tensor`: `dtype` (`:f32`, `:f64` or `:i32`), `type`
@@ -227,6 +230,11 @@ TruffleRuby, on the CPU and Ruby backends (and on MLX).
 - Breaking: random numbers come from the Philox generator, so the same
   seed gives different values than before, and `Maurograd.seed!` no
   longer seeds Numo's generator.
+- Breaking: the MLX backend draws random numbers with a key of its own
+  (`Backends::MLX.random_key`), which `Maurograd.seed!` sets and every
+  draw splits, instead of MLX's global key, so a seed gives other numbers
+  on MLX than in 0.3.0. An explicit key is what lets compiled code on MLX
+  draw new numbers at every call.
 - Breaking: `Maurograd::Ext` and its extension, `maurograd_ext`, are gone;
   the CPU backend's kernels are the functions of `Maurograd::CPU`.
 - `Tensor#data=` and `#grad=` take host data (CPU arrays, Ruby Arrays or

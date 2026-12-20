@@ -61,6 +61,7 @@ module Maurograd
   def self.value_and_grad: (?argnums: Integer | Array[Integer], ?has_aux: bool, ?backend: backend_spec | Module | nil) { (*Tensor) -> untyped } -> Compiled
 
   def self.seed!: (Integer n) -> Integer
+  def self.initial_seed: () -> Integer?
 
   def self.randn: (*Integer | Array[Integer] shape, ?backend: backend_spec?, ?requires_grad: bool) -> Tensor
   def self.rand: (*Integer | Array[Integer] shape, ?backend: backend_spec?, ?requires_grad: bool) -> Tensor

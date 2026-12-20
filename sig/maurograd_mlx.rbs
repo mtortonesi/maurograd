@@ -28,9 +28,15 @@ module Maurograd
     def self.zeros: (axes shape) -> Array
     def self.ones: (axes shape) -> Array
     def self.arange: (Integer n) -> Array
-    def self.bernoulli: (axes shape, Float keep_prob) -> Array
-    def self.normal: (axes shape) -> Array
-    def self.uniform: (axes shape) -> Array
+    # The draws take a key (MLX.random_key, random_split), or nil for
+    # MLX's global key.
+    def self.bernoulli: (axes shape, Float keep_prob, ?Array? key) -> Array
+    def self.normal: (axes shape, ?Array? key) -> Array
+    def self.uniform: (axes shape, ?Array? key) -> Array
+    # A key (uint32 [2]) made from a seed.
+    def self.random_key: (Integer seed) -> Array
+    # Two new keys from a key.
+    def self.random_split: (Array key) -> [Array, Array]
     def self.seed: (Integer n) -> Integer
 
     def self.reshape: (Array x, axes shape) -> Array
@@ -103,6 +109,12 @@ module Maurograd
       extend _Backend
 
       Lib: singleton(Maurograd::MLX)
+
+      # The key the next draw splits (see MLX's random_split).
+      def self.random_key: () -> Maurograd::MLX::Array
+      def self.random_key=: (Maurograd::MLX::Array key) -> Maurograd::MLX::Array
+      # Splits the key: one half for a draw, the other kept as the key.
+      def self.next_random_key: () -> Maurograd::MLX::Array
 
       # The IR kernels (see CPU::Kernels).
       module Kernels

@@ -52,10 +52,14 @@ module Maurograd
     # - MLX convolutions are channels-last (NHWC), while Maurograd tensors
     #   are NCHW: conv2d transposes at its boundaries.
     #
-    # - Random numbers come from MLX's generator, so Dropout masks differ
-    #   from the CPU backend's even with the same seed (weight init does
-    #   not: layers initialize weights on the host, with the CPU backend's
-    #   generator).
+    # - Random numbers come from MLX's generator, with the backend's own
+    #   key (#random_key), which Maurograd.seed! sets and every draw
+    #   splits: a draw takes one half and the key becomes the other. So
+    #   Dropout masks differ from the CPU backend's even with the same seed
+    #   (weight init does not: layers initialize weights on the host, with
+    #   the CPU backend's generator). An explicit key, rather than MLX's
+    #   global one, is what lets a compiled function draw new numbers at
+    #   every call: it takes the key as an input and returns the new one.
     module MLX
       # The maurograd_mlx extension's bindings to mlx-c.
       Lib = Maurograd::MLX
@@ -136,22 +140,56 @@ module Maurograd
 
       # (see CPU.bernoulli)
       def bernoulli(shape, keep_prob)
-        Lib.bernoulli(shape, keep_prob)
+        Lib.bernoulli(shape, keep_prob, next_random_key)
       end
 
-      # (see CPU.seed)
+      # Seeds this backend's random key (#random_key), and MLX's global
+      # one.
+      #
+      # @param n [Integer]
+      # @return [void]
       def seed(n)
         Lib.seed(n)
+        @random_key = Lib.random_key(n)
       end
 
       # (see CPU.normal)
       def normal(shape)
-        Lib.normal(shape)
+        Lib.normal(shape, next_random_key)
       end
 
       # (see CPU.uniform)
       def uniform(shape)
-        Lib.uniform(shape)
+        Lib.uniform(shape, next_random_key)
+      end
+
+      # The key the next draw splits: MLX's uint32 [2] key array, made by
+      # #seed, or on first use from Maurograd.initial_seed (a seed given
+      # before the backend was loaded), or else from a random seed.
+      #
+      # @return [Maurograd::MLX::Array]
+      def random_key
+        @random_key ||= Lib.random_key(Maurograd.initial_seed || (Random.new_seed & 0xFFFF_FFFF_FFFF_FFFF))
+      end
+
+      # Sets the key the next draw splits (one of #random_key's earlier
+      # values, to draw the same numbers again).
+      #
+      # @param key [Maurograd::MLX::Array]
+      # @return [Maurograd::MLX::Array] key
+      def random_key=(key)
+        raise TypeError, "a random key is an MLX array, got #{key.class}" unless key.is_a?(Lib::Array)
+
+        @random_key = key
+      end
+
+      # Splits the key: returns one half, for a draw, and keeps the other
+      # as the key.
+      #
+      # @return [Maurograd::MLX::Array]
+      def next_random_key
+        @random_key, key = Lib.random_split(random_key)
+        key
       end
 
       # --- Shape --------------------------------------------------------------
@@ -737,7 +775,7 @@ module Maurograd
         # (see CPU::Kernels.cast)
         def cast(x, dtype) = Lib.astype(x, MLX_DTYPES.fetch(supported(dtype)))
 
-        # --- Random (MLX's generator) -------------------------------------------
+        # --- Random (MLX's generator, the backend's key: see MLX.random_key) ----
 
         # (see CPU::Kernels.random_normal)
         def random_normal(shape, dtype) = MLX.normal(shape.tap { supported(dtype) })
