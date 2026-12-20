@@ -81,6 +81,18 @@ module Maurograd
     # @returns the gradient of each primal.
     def self.vjp: (::Array[Array] primals, ::Array[Array] cotangents) { (*Array) -> ::Array[Array] } -> ::Array[Array]
 
+    # The function the block defines, compiled by MLX: the block runs when
+    # MLX traces it, once per input shapes and dtypes.
+    def self.compile: () { (*Array) -> ::Array[Array] } -> Function
+
+    # A function compiled by MLX (MLX.compile).
+    class Function
+      # Runs the compiled function.
+      # @parameter arrays one per input of the block.
+      # @returns its results, lazy.
+      def call: (::Array[Array] arrays) -> ::Array[Array]
+    end
+
     def self.device: () -> (:gpu | :cpu)
     def self.device=: (:gpu | :cpu) -> (:gpu | :cpu)
   end

@@ -9,7 +9,8 @@
  * - Module functions on Maurograd::MLX expose the MLX primitives used by
  *   lib/maurograd/backends/mlx.rb, plus conversion to and from binary
  *   strings (how host arrays, Maurograd::CPU::Array, cross over),
- *   evaluation, and vjp (vector-Jacobian product) of a Ruby block.
+ *   evaluation, vjp (vector-Jacobian product) of a Ruby block, and
+ *   compile, which compiles a Ruby block with MLX (Maurograd::MLX::Function).
  *
  * MLX is lazy: operations only record a graph, and computation happens
  * when an array is evaluated (MLX.eval, or reading it back with to_binary).
@@ -670,6 +671,107 @@ static VALUE mlx_vjp_rb(VALUE self, VALUE vprimals, VALUE vcotangents)
     return result;
 }
 
+
+/* ---------- compile ----------
+ *
+ * Maurograd::MLX::Function: a Ruby block compiled with MLX's compile
+ * (mlx_detail_compile). The block receives one MLX::Array per input and
+ * returns an Array of MLX::Arrays. MLX calls it, synchronously, on this
+ * thread, when it traces the function: on the first call, and again for
+ * inputs of shapes or dtypes it hasn't seen. Other calls run MLX's
+ * compiled graph (fused kernels) without calling Ruby. While MLX traces,
+ * the arrays are placeholders: reading their values raises.
+ *
+ * MLX caches what it compiled per thread, by an id: the Function's own
+ * address, erased from the cache it was compiled in when the Function is
+ * freed.
+ */
+typedef struct {
+    VALUE block;
+    int state;            /* Ruby exception state from the block, if any */
+    int bad;              /* block returned something that isn't Array of MLX::Array */
+    mlx_closure fn;       /* the block as a closure */
+    mlx_closure compiled; /* its compiled form */
+    mlx_compile_cache cache;
+} mg_function;
+
+static void function_mark(void *p) { rb_gc_mark(((mg_function *)p)->block); }
+
+static void function_free(void *p)
+{
+    mg_function *f = (mg_function *)p;
+    if (f->compiled.ctx) mlx_closure_free(f->compiled);
+    if (f->fn.ctx) mlx_closure_free(f->fn);
+    if (f->cache.ctx) {
+        mlx_detail_compile_erase(f->cache, (uintptr_t)f);
+        mlx_compile_cache_free(f->cache);
+    }
+    xfree(f);
+}
+
+static const rb_data_type_t function_type = {
+    "Maurograd::MLX::Function",
+    { function_mark, function_free, 0, },
+    0, 0, RUBY_TYPED_FREE_IMMEDIATELY
+};
+
+static VALUE cFunction;
+
+static int function_closure(mlx_vector_array *res, const mlx_vector_array in, void *payload)
+{
+    mg_function *f = (mg_function *)payload;
+    vjp_payload p = { f->block, 0, 0 };
+    int rc = vjp_closure(res, in, &p);
+    f->state = p.state;
+    f->bad = p.bad;
+    return rc;
+}
+
+/* MLX.compile { |*arrays| [...] } -> MLX::Function */
+static VALUE mlx_compile_rb(VALUE self)
+{
+    if (!rb_block_given_p()) rb_raise(rb_eArgError, "compile needs a block");
+    mg_function *f;
+    VALUE obj = TypedData_Make_Struct(cFunction, mg_function, &function_type, f);
+    f->block = rb_block_proc();
+    f->fn = mlx_closure_new_func_payload(function_closure, f, NULL);
+    f->compiled = mlx_closure_new();
+    f->cache = mlx_compile_cache_new();
+    if (mlx_detail_compile_cache(&f->cache)) raise_mlx("compile");
+    if (mlx_detail_compile(&f->compiled, f->fn, (uintptr_t)f, false, NULL, 0)) raise_mlx("compile");
+    return obj;
+}
+
+/* function.call(arrays) -> Array of MLX::Array (lazy: not evaluated) */
+static VALUE function_call(VALUE self, VALUE list)
+{
+    mg_function *f;
+    TypedData_Get_Struct(self, mg_function, &function_type, f);
+    Check_Type(list, T_ARRAY);
+    for (long i = 0; i < RARRAY_LEN(list); i++) {
+        if (!is_array(rb_ary_entry(list, i))) rb_raise(rb_eTypeError, "compiled functions take Maurograd::MLX::Arrays");
+    }
+    mlx_vector_array in = vector_of(list);
+    mlx_vector_array out = mlx_vector_array_new();
+    f->state = 0;
+    f->bad = 0;
+    int rc = mlx_closure_apply(&out, f->compiled, in);
+    mlx_vector_array_free(in);
+    if (f->state) { mlx_vector_array_free(out); g_err_set = 0; rb_jump_tag(f->state); }
+    if (f->bad) { mlx_vector_array_free(out); g_err_set = 0; rb_raise(rb_eTypeError, "a compiled block must return an Array of Maurograd::MLX::Array"); }
+    if (rc) { mlx_vector_array_free(out); raise_mlx("compiled function"); }
+    size_t n = mlx_vector_array_size(out);
+    VALUE result = rb_ary_new_capa((long)n);
+    for (size_t i = 0; i < n; i++) {
+        mlx_array a = mlx_array_new();
+        mlx_vector_array_get(&a, out, i);
+        rb_ary_push(result, wrap(a));
+    }
+    mlx_vector_array_free(out);
+    RB_GC_GUARD(list);
+    return result;
+}
+
 /* ---------- linear algebra ----------
  *
  * MLX implements its linalg routines (LAPACK) on the CPU only, even when
@@ -769,6 +871,10 @@ void Init_maurograd_mlx(void)
     rb_define_module_function(mMLX, "ones", mlx_ones_rb, 1);
     rb_define_module_function(mMLX, "bernoulli", mlx_bernoulli_rb, 2);
     rb_define_module_function(mMLX, "seed", mlx_seed_rb, 1);
+    rb_define_module_function(mMLX, "compile", mlx_compile_rb, 0);
+    cFunction = rb_define_class_under(mMLX, "Function", rb_cObject);
+    rb_undef_alloc_func(cFunction);
+    rb_define_method(cFunction, "call", function_call, 1);
     rb_define_module_function(mMLX, "normal", mlx_normal_rb, 1);
     rb_define_module_function(mMLX, "uniform", mlx_uniform_rb, 1);
     rb_define_module_function(mMLX, "reshape", mlx_reshape_rb, 2);
