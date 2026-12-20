@@ -88,7 +88,8 @@ couple of examples under `examples/` that should explain how to use the
 framework:
 
 - [`mnist.rb`](examples/mnist.rb): a multi-class classifier for digit
-  recognition on the MNIST dataset, based on the LeNet CNN architecture.
+  recognition on the MNIST dataset, based on the LeNet CNN architecture
+  (`--compile` runs it compiled; see below).
 - [`mnist_batchnorm.rb`](examples/mnist_batchnorm.rb): the same LeNet-style
   CNN, trained twice - once as-is, once with a `BatchNorm2D` layer after
   every `Conv2D` - so you can see what BatchNorm actually changes about
@@ -159,6 +160,64 @@ Maurograd.grad(dx.sum, x)                     # 6x
 (An MLP classifier for the two moons dataset also exists, but it's built on
 the scalar-valued engine, so it now lives in
 [maurograd_scalar](https://github.com/mtortonesi/maurograd_scalar) instead.)
+
+
+## Compiling
+
+Code on tensors can be compiled with `Maurograd.compile`, from a model's
+forward pass to a whole training step. The arguments before the block are
+the state the code reads and changes:
+
+```ruby
+step = Maurograd.compile(model, optimizer) do |x, y|
+  optimizer.zero_grad
+  loss = Maurograd::Losses::CrossEntropyWithLogits.apply(model.call(x), y)
+  loss.backward
+  optimizer.step
+  loss
+end
+
+loss = step.call(x, y)             # traces the code, then runs it
+predict = Maurograd.compile(model) # a model's forward pass
+```
+
+The first call traces the code: it runs it once to record the operations
+it performs, backward pass and optimizer update included, as an IR
+function, which it then optimizes. Later calls run that function directly,
+without running the Ruby code again, recording a graph or checking each
+operation. The results are eager mode's, bit for bit. The optimizers'
+state (momentum, Adam's moments and step count, EMA's averages) carries
+over from call to call, and an LR scheduler stepped between calls changes
+the learning rate.
+
+A call traces again when something the trace depends on changes: the
+arguments' shapes or dtypes, the backend, `no_grad`, the model's
+`train`/`eval` mode, or whether the parameters have gradients (so a
+training step traces twice). Other Ruby values the code reads (numbers,
+flags, `if`s) are fixed when it is traced, as with JAX's `jit`. Pass
+values that change as arguments: a number passed as an argument is an
+input, not fixed. That includes random numbers: those drawn by Maurograd
+(`Maurograd.randn`, `rand`, `Dropout`) are drawn again at every call, but
+those drawn with Numo or Ruby's `Random` are drawn once, when the code is
+traced, and fixed. Code that reads tensor values while it is traced
+(`item`, `to_host`) raises `Maurograd::TraceError`: keep that outside.
+
+Compiling pays off where the time goes to Ruby rather than to the kernels:
+small tensors and many operations. On an M5's CPU, a flow-matching
+training step on 2D data takes 0.56 of eager mode's time, and sampling
+from it 0.46, while a LeNet step, whose time goes to its convolutions,
+takes 0.94.
+
+`Maurograd.value_and_grad` compiles a function's value and its gradients
+with respect to some of its arguments (`Maurograd.grad` with a block gives
+the gradients only):
+
+```ruby
+loss_and_grads = Maurograd.value_and_grad(argnums: [0, 1]) do |w, b, x, y|
+  ((x.matmul(w) + b - y)**2).mean
+end
+loss, (dw, db) = loss_and_grads.call(w, b, x, y)
+```
 
 
 ## Backends

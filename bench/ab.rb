@@ -5,7 +5,10 @@
 #   bundle exec ruby bench/ab.rb [options]
 #
 #   --base REF        the version to compare against (default: HEAD)
-#   --head REF        the version to judge (default: the working tree)
+#   --head REF        the version to judge (default: the working tree,
+#                     which either option also names as "worktree")
+#   --compile SIDES   run the workloads compiled (Maurograd.compile) on
+#                     base, head or both (default: neither)
 #   --only a,b        workloads (default: ops,mlp,lenet,toy2d,toy2d_sample)
 #   --backends a,b    backends (default: cpu)
 #   --rounds N        runs of each workload per version (default: 10)
@@ -31,7 +34,12 @@
 #   (rerun with more rounds). The exit status is 1 if any is OVER.
 #
 # Every version must have the API the workloads use (see workloads.rb):
-# anything since 0.3.0 does. maurograd-dgm (DGM=path/to/its/lib, default
+# anything since 0.3.0 does, and Maurograd.compile, to run them compiled.
+# The two sides may be the same version, one of them compiled:
+#
+#   bundle exec ruby bench/ab.rb --base worktree --compile head
+#
+# says whether the compiled steps are within the budget of eager ones. maurograd-dgm (DGM=path/to/its/lib, default
 # ../maurograd-dgm/lib) is the same for both versions.
 
 require "json"
@@ -44,12 +52,13 @@ require_relative "workloads"
 ROOT = File.realpath(File.expand_path("..", __dir__))
 WORKTREE = "working tree"
 
-options = {base: "HEAD", head: WORKTREE, only: %w[ops mlp lenet toy2d toy2d_sample], backends: %w[cpu],
+options = {base: "HEAD", head: WORKTREE, compile: [], only: %w[ops mlp lenet toy2d toy2d_sample], backends: %w[cpu],
            rounds: 10, steps: nil, budget: 0.10, out: nil}
 OptionParser.new do |o|
   o.banner = "usage: bundle exec ruby bench/ab.rb [options]"
   o.on("--base REF") { |v| options[:base] = v }
   o.on("--head REF") { |v| options[:head] = v }
+  o.on("--compile SIDES", %w[base head both]) { |v| options[:compile] = (v == "both") ? %i[base head] : [v.to_sym] }
   o.on("--only LIST", Array) { |v| options[:only] = v }
   o.on("--backends LIST", Array) { |v| options[:backends] = v }
   o.on("--rounds N", Integer) { |v| options[:rounds] = v }
@@ -61,6 +70,7 @@ end.parse!
 unknown = options[:only] - BenchWorkloads::CATALOG.keys
 abort "unknown workloads: #{unknown.join(", ")} (#{BenchWorkloads::CATALOG.keys.join(", ")})" unless unknown.empty?
 abort "--rounds must be at least 3" if options[:rounds] < 3
+%i[base head].each { |side| options[side] = WORKTREE if options[side] == "worktree" }
 
 def git(*args)
   out, status = Open3.capture2e("git", "-C", ROOT, *args)
@@ -96,9 +106,10 @@ def prepare(ref)
 end
 
 # The step times (ms) of one run, in a fresh process on the given tree.
-def run(tree, workload, backend, warmup, steps)
+def run(tree, workload, backend, warmup, steps, compile)
   worker = File.join(__dir__, "ab_worker.rb")
-  out, err, status = Open3.capture3(RbConfig.ruby, worker, tree, workload, backend, warmup.to_s, steps.to_s)
+  mode = compile ? "compiled" : "eager"
+  out, err, status = Open3.capture3(RbConfig.ruby, worker, tree, workload, backend, warmup.to_s, steps.to_s, mode)
   abort "#{workload}/#{backend} on #{tree} failed:\n#{err}" unless status.success?
 
   result = JSON.parse(out.lines.last)
@@ -131,7 +142,9 @@ end
 
 base_label, base_tree = prepare(options[:base])
 head_label, head_tree = prepare(options[:head])
-abort "base and head are the same tree" if base_tree == head_tree && options[:base] == options[:head]
+base_label += ", compiled" if options[:compile].include?(:base)
+head_label += ", compiled" if options[:compile].include?(:head)
+abort "base and head are the same" if base_label == head_label
 puts "base: #{base_label}\nhead: #{head_label}"
 puts "#{options[:rounds]} rounds; budget: #{(options[:budget] * 100).round(1)}% slower at most"
 
@@ -142,10 +155,11 @@ trees = {base: base_tree, head: head_tree}
 
 options[:rounds].times do |round|
   cases.each do |workload, backend|
-    _, _, warmup, steps = BenchWorkloads::CATALOG.fetch(workload)
-    steps = options[:steps] || steps
+    steps = options[:steps] || BenchWorkloads::CATALOG.fetch(workload)[3]
     %i[base head].shuffle(random: rng).each do |side|
-      runs[[workload, backend]][side] << run(trees[side], workload, backend, warmup, steps)
+      compile = options[:compile].include?(side)
+      warmup = BenchWorkloads.warmup(workload, compile)
+      runs[[workload, backend]][side] << run(trees[side], workload, backend, warmup, steps, compile)
     end
   end
   warn "round #{round + 1}/#{options[:rounds]} done"

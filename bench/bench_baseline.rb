@@ -13,6 +13,7 @@
 #                      mlp, lenet, toy2d, toy2d_sample, unet)
 #   DGM=path/to/lib    maurograd-dgm's lib/ folder, for toy2d, toy2d_sample
 #                      and unet (default: ../maurograd-dgm/lib, skipped if missing)
+#   COMPILE=1          run the workloads compiled (Maurograd.compile)
 #   OUT=file.json      also write the results there, as JSON
 #
 # Each result is the median of the workload's timed steps, in ms; for ops
@@ -43,15 +44,17 @@ if workloads.any? { |w| BenchWorkloads::CATALOG.fetch(w)[1] } && !BenchWorkloads
   workloads -= skipped
 end
 
+compile = ENV["COMPILE"] == "1"
 git = `git -C #{__dir__} rev-parse --short HEAD 2>/dev/null`.strip
-results = {git: git, ruby: RUBY_DESCRIPTION, time: Time.now.utc.iso8601, results: {}}
+results = {git: git, ruby: RUBY_DESCRIPTION, time: Time.now.utc.iso8601, compiled: compile, results: {}}
 
 workloads.each do |name|
-  _, _, warmup, steps = BenchWorkloads::CATALOG.fetch(name)
+  steps = BenchWorkloads::CATALOG.fetch(name)[3]
+  warmup = BenchWorkloads.warmup(name, compile)
   backends.each do |backend|
     # The MLX backend is fast enough for more steps of the slow workloads.
     steps *= 3 if backend == :mlx && steps < 10
-    times = BenchWorkloads.time_steps(BenchWorkloads.step(name, backend), warmup: warmup, steps: steps).sort
+    times = BenchWorkloads.time_steps(BenchWorkloads.step(name, backend, compile: compile), warmup: warmup, steps: steps).sort
     r = {step_ms: times[times.size / 2]}
     r[:us_per_op] = r[:step_ms] * 1000.0 / 301 if name.start_with?("ops")
     results[:results]["#{name}/#{backend}"] = r

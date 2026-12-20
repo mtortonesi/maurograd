@@ -99,7 +99,15 @@ median of several steps after a warmup.
 bundle exec ruby bench/bench_baseline.rb
 BACKENDS=cpu ONLY=ops,mlp bundle exec ruby bench/bench_baseline.rb
 DGM=../maurograd-dgm/lib OUT=baseline.json bundle exec ruby bench/bench_baseline.rb
+COMPILE=1 bundle exec ruby bench/bench_baseline.rb   # the workloads compiled
 ```
+
+With `COMPILE=1`, each workload's step runs compiled (`Maurograd.compile`,
+with the model and optimizer as its state), after at least three warm-up
+steps: a training step traces twice, before and after its parameters
+have gradients. maurograd-dgm draws the times of `toy2d`'s and `unet`'s
+steps with Numo, which compiled code draws once, while tracing, so those
+two compiled steps run the same ops on fixed times.
 
 ## Comparing two versions: `ab.rb`
 
@@ -112,7 +120,13 @@ instead, and says whether the second is within a slowdown budget:
 bundle exec ruby bench/ab.rb                         # HEAD vs the working tree
 bundle exec ruby bench/ab.rb --base v0.3.0 --backends cpu,mlx
 bundle exec ruby bench/ab.rb --base HEAD~3 --head HEAD --only toy2d --rounds 30
+bundle exec ruby bench/ab.rb --base worktree --compile head    # compiled vs eager
 ```
+
+`--compile base`, `head` or `both` runs that side's workloads compiled
+(the version must have `Maurograd.compile`), and `worktree` names the
+working tree as either side: the last line compares the working tree's
+compiled steps with its eager ones.
 
 - Each version runs from a source tree of its own: the working tree, or a
   commit exported into `tmp/ab/<sha>` (kept for later runs) with its native

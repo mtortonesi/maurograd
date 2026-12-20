@@ -24,7 +24,11 @@ module Maurograd
   # flow) is baked into the trace when it's made, as JAX's jit does:
   # changing it later doesn't change what calls compute. Pass values that
   # change as arguments (a Tensor, or a number, which becomes a 0-d
-  # array), or make a new Compiled.
+  # array), or make a new Compiled. That includes random numbers:
+  # Maurograd's random ops (Maurograd.randn, Maurograd.rand, dropout) draw
+  # again at every call, from Maurograd's generator, in the order eager
+  # mode draws them; numbers drawn with Numo or Ruby's Random are drawn
+  # once, while tracing, and become constants.
   #
   # Calls return Tensors on the function's backend that don't require
   # grad: compiled functions aren't differentiated through.

@@ -15,8 +15,14 @@ backend's kernel table, and backward runs the same gradient rules that
 differentiate IR functions. The old `Ops` classes and the losses'
 hand-written backward passes are gone. The public API of tensors, layers,
 losses and optimizers is unchanged, apart from the changes listed below
-(mostly stricter dtypes). This is the groundwork for tracing and compiling
-models in later releases.
+(mostly stricter dtypes).
+
+On that IR, code can now be compiled: `Maurograd.compile` traces Ruby code
+on Tensors (a model's forward pass, or a whole training step with its
+optimizer) into an IR function once, optimizes it, and from then on runs
+it as a plan of kernel calls, without running the Ruby code, recording
+autograd graphs or checking ops again, with the same results as eager
+mode, bit for bit. Eager mode stays the default and is unchanged.
 
 Maurograd no longer depends on Numo. The CPU backend has its own arrays,
 `Maurograd::CPU::Array`, and kernels, in the `maurograd_cpu` C extension,
@@ -70,6 +76,89 @@ TruffleRuby, on the CPU and Ruby backends (and on MLX).
   - `IR::Compositions`, the operations with no op of their own (mean,
     sigmoid, silu, softplus, clamp, softmax, linear, the losses and
     others), written once for both eager execution and IR functions.
+- `Maurograd.compile`, which compiles Ruby code on Tensors:
+
+  ```ruby
+  step = Maurograd.compile(model, optimizer) do |x, y|
+    optimizer.zero_grad
+    loss = Maurograd::Losses::CrossEntropyWithLogits.apply(model.call(x), y)
+    loss.backward
+    optimizer.step
+    loss
+  end
+  loss = step.call(x, y)
+  ```
+
+  The arguments before the block are the code's state: modules,
+  optimizers, `Optim::EMA`s and Tensors it may read and change.
+  `Maurograd.compile(model)` compiles a module's forward pass. The result,
+  a `Maurograd::Compiled`, traces the code on its first call and runs the
+  trace from then on, with eager mode's results, bit for bit, on the CPU,
+  Ruby and MLX backends:
+  - Calls look up a cache of traces by what a trace depends on (the
+    arguments' shapes and dtypes, the backend, `no_grad`, the state's
+    tensors and their gradients, the modules' training flags and buffers,
+    the optimizers' state), and trace again on a miss. A training step
+    traces twice: before its parameters have gradients and after. Past 8
+    traces, a warning says to keep shapes fixed.
+  - Optimizers carry their state from call to call: SGD's momentum,
+    Adam's moment estimates and step count, EMA's averages and warmup.
+    Their per-step numbers (the learning rate, Adam's bias correction)
+    are computed at every call, so an LR scheduler stepped between calls
+    changes the learning rate without tracing again.
+  - Other Ruby values the code reads (numbers, flags, its control flow)
+    are baked into the trace, as with JAX's `jit`. Numbers passed as
+    arguments are inputs, not baked in. Maurograd's random ops draw again
+    at every call, but random numbers drawn with Numo or Ruby's `Random`
+    are drawn once, while tracing. Code that reads a traced tensor's
+    values (`item`, `to_host`) raises `Maurograd::TraceError`, and so does
+    an LR scheduler stepping inside compiled code.
+  - Calls return Tensors that don't require grad: compiled code isn't
+    differentiated through.
+  - `Compiled#trace` and `#function` show the trace and the optimized IR
+    function a call runs.
+
+  Compiled code runs faster where Ruby's per-op overhead dominates, and
+  about as fast as eager where the kernels' time does. Its time as a
+  fraction of eager's (`bench/ab.rb`, M5, CRuby, CPU):
+
+  | Workload | Compiled / eager |
+  |---|---|
+  | A chain of 301 small ops, forward and backward | 0.08 |
+  | maurograd-dgm's flow matching on 2D toy data, training step | 0.56 |
+  | The same model, sampling | 0.46 |
+  | MLP 784-256-256-10, batch 128, training step | 0.78 |
+  | LeNet-5, batch 128, training step | 0.94 |
+  | maurograd-dgm's DDPM UNet, training step | 0.98 |
+- `Maurograd.value_and_grad` and a function form of `Maurograd.grad`,
+  which compile the gradients of a function of Tensors with respect to
+  some of its arguments:
+
+  ```ruby
+  loss_and_grads = Maurograd.value_and_grad(argnums: [0, 1]) { |w, b, x, y| loss(w, b, x, y) }
+  loss, (dw, db) = loss_and_grads.call(w, b, x, y)
+  dw, db = Maurograd.grad(argnums: [0, 1]) { |w, b, x, y| loss(w, b, x, y) }.call(w, b, x, y)
+  ```
+
+  An Integer `argnums` gives one gradient, an Array an Array of them; with
+  `has_aux: true` the block returns `[value, aux]`, and `aux` is passed
+  through. The gradients are eager mode's, bit for bit.
+- What compilation is built on:
+  - `Maurograd::Trace` (`Trace.capture`) records the ops Ruby code runs
+    into an IR function, by running it on a tracing backend. Autograd and
+    the optimizers' updates are traced as they are.
+  - `IR::Executor` runs an IR function as a plan generated once as a Ruby
+    method that calls the backend's kernels directly. It frees each value
+    after its last use, and hands the forward op's side data (im2col,
+    argmax, normalization statistics) to its gradient, as eager mode does.
+  - `IR::Passes`: `canonicalize`, `fold_constants`, `cse`, `dce` and
+    `optimize`. Every rewrite is exact, so an optimized function gives the
+    original's results bit for bit, and passes never touch random ops.
+  - `Optim::Compilable`, included in `Optimizer` and `EMA`, splits a step
+    into its Ruby part, `#step_hyperparameters` (this step's numbers; it
+    advances the counters), and its array part, and declares the
+    per-parameter state arrays (`state_arrays :m, :v`), so compiled code
+    can carry them.
 - `Maurograd::Eager`, the op emitter that runs the IR's ops on Tensors.
   Each call is checked as `IR::Builder` checks it, with the checks memoized
   per call signature, and the emitter records the autograd graph.
@@ -120,6 +209,8 @@ TruffleRuby, on the CPU and Ruby backends (and on MLX).
   training steps on every available backend. `bench/ab.rb` compares two
   versions (two commits, or a commit and the working tree) in alternating
   fresh processes, and gives the ratio with a 95% confidence interval.
+  Both run the workloads compiled too (`COMPILE=1`, `--compile`), and
+  `ab.rb` compares compiled and eager steps of one version.
 
 ### Changed
 
@@ -214,6 +305,12 @@ TruffleRuby, on the CPU and Ruby backends (and on MLX).
   models are slower: each op costs more Ruby to dispatch, and the
   optimizers run several ops per parameter. Models need about 25 steps to
   reach full speed, where 6 sufficed before.
+
+- Optimizers split `step` in two: `#step_hyperparameters`, which gives
+  this step's numbers and advances counters such as Adam's step count, and
+  the private `apply_step`, which updates the parameters. A custom
+  optimizer may still override `step` itself; compiled, its numbers are
+  then baked into the trace.
 
 ### Removed
 
