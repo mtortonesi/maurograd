@@ -59,6 +59,10 @@ else
   have_library("openblas") or abort "libopenblas not found"
 end
 
+# dlopen, for generated kernels (Maurograd::CPU::Library): in libc on
+# macOS and recent glibc, in libdl on older Linux.
+have_func("dlopen", "dlfcn.h") || have_library("dl", "dlopen") or abort "dlopen not found"
+
 warn "[extconf] BLAS backend: #{blas}"
 
 create_makefile(extension_name)

@@ -34,6 +34,7 @@ module Maurograd
   require_relative "maurograd/cpu_array"
   require_relative "maurograd/backends/cpu"
   require_relative "maurograd/backends/cpu_kernels"
+  require_relative "maurograd/codegen/c_compiler"
 
   # Core tensor type (autograd graph node).
   require_relative "maurograd/tensor"

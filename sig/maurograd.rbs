@@ -206,6 +206,53 @@ module Maurograd
     # Random numbers (Philox4x32-10): [values, next counter]
     def self.random: (:uniform | :normal | :bernoulli kind, axes shape, dtype dtype, Integer key, Integer counter, ?Numeric? p) -> [Array, Integer]
     def self.philox4x32: (::Array[Integer] counter, ::Array[Integer] key) -> ::Array[Integer]
+
+    # dlopen or dlsym failed.
+    class LoadError < StandardError
+    end
+
+    # A shared library of generated kernels (dlopen).
+    class Library
+      def self.open: (String | _ToPath path) -> Library
+      def path: () -> String
+      def kernel: (String | Symbol name) -> Kernel
+    end
+
+    # A generated kernel: void k(char **buffers, const int64_t *sizes).
+    class Kernel
+      def name: () -> String
+      def library: () -> Library
+      # Inputs, outputs as [dtype, shape], sizes -> the fresh outputs.
+      def call: (::Array[Array] inputs, ::Array[[dtype, axes]] outputs, ::Array[Integer] sizes) -> ::Array[Array]
+    end
+  end
+
+  # Generated code: kernels as C source, compiled at runtime.
+  module Codegen
+    class CompileError < StandardError
+    end
+
+    # Compiles C source into a CPU::Library, cached on disk.
+    class CCompiler
+      FLAGS: ::Array[String]
+
+      def self.default: () -> CCompiler
+      def self.default_command: () -> ::Array[String]
+      def self.default_libs: () -> ::Array[String]
+      def self.default_cache_dir: () -> String
+
+      attr_reader command: ::Array[String]
+      attr_reader flags: ::Array[String]
+      attr_reader libs: ::Array[String]
+      attr_reader cache_dir: String
+
+      def initialize: (?command: ::Array[String] | String, ?flags: ::Array[String], ?libs: ::Array[String], ?cache_dir: String) -> void
+      def compile: (String source) -> CPU::Library
+      def path_for: (String source) -> String
+      def available?: () -> bool
+      def identity: () -> String?
+      def inspect: () -> String
+    end
   end
 
   module Backends
