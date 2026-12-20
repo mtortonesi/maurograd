@@ -118,4 +118,36 @@ module IRGradCheck
     values[k] += delta
     host_array(values, x.shape, x.dtype)
   end
+
+  # Ops whose results MLX computes differently, in the last bits, inside a
+  # compiled function (Backends::MLX::Compiled) than eagerly: pow, which
+  # MLX's compiled kernels evaluate with other math than its precompiled
+  # ones.
+  MLX_INEXACT_OPS = %i[pow].freeze
+
+  # Whether a trace runs lowered to MLX with ops of MLX_INEXACT_OPS, whose
+  # results then match eager mode's only up to a few float32 ulps.
+  #
+  # @param trace [Maurograd::Trace]
+  def mlx_inexact?(trace)
+    executor = trace.executor
+    executor.is_a?(Maurograd::Backends::MLX::Compiled) && executor.function.body.any? { |o| MLX_INEXACT_OPS.include?(o.op.name) } if defined?(Maurograd::Backends::MLX::Compiled)
+  end
+
+  # got against want, nested Arrays of host arrays (or nil): equal, or with
+  # inexact, within a few float32 ulps (relative 1e-5, absolute 1e-6).
+  def expect_matching(got, want, inexact: false)
+    return expect(got).to(be == want) unless inexact
+
+    flat = ->(v) { Array(v).flat_map { |e| e.is_a?(Array) ? flat.call(e) : [e] } }
+    g = flat.call(got)
+    w = flat.call(want)
+    expect(g.map { |a| a&.shape }).to be == w.map { |a| a&.shape }
+    worst = g.zip(w).flat_map do |a, b|
+      next [] if a.nil? && b.nil?
+
+      host_values(a).zip(host_values(b)).map { |x, y| (x.nan? && y.nan?) ? 0.0 : (x - y).abs / (1e-6 + (1e-5 * [x.abs, y.abs].max)) }
+    end.max || 0.0
+    expect(worst).to be <= 1.0
+  end
 end

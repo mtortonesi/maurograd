@@ -34,7 +34,7 @@ Gem::Specification.new do |spec|
   # maurograd-mlx.gemspec).
   spec.files = Dir.chdir(__dir__) do
     `git ls-files -z`.split("\x0").select do |f|
-      next false if f == "lib/maurograd/backends/mlx.rb" || f == "lib/maurograd-mlx.rb"
+      next false if %w[lib/maurograd/backends/mlx.rb lib/maurograd/backends/mlx_compiled.rb lib/maurograd-mlx.rb].include?(f)
 
       f.start_with?("lib/", "ext/maurograd_cpu/", "examples/") ||
         %w[sig/maurograd.rbs sig/maurograd_ir.rbs sig/maurograd_eager.rbs README.md LICENSE CHANGELOG.md].include?(f)

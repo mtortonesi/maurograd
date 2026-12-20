@@ -1,7 +1,8 @@
 require "ir_gradcheck"
 
 # Every op traced (forward and backward) and run, against eager on the same
-# backend: the same results and gradients, bit for bit. The cases are the
+# backend: the same results and gradients, bit for bit (on MLX, where the
+# trace is lowered, within a few ulps for pow: see IRGradCheck#mlx_inexact?). The cases are the
 # gradient rules' (IRGradCheck.cases), plus the ops without gradients.
 describe "Tracing every op" do
   include IRGradCheck
@@ -27,8 +28,9 @@ describe "Tracing every op" do
       terms.reduce { |a, b| e.add(a, b) }&.backward
       results
     end
-    results = traced ? Maurograd::Trace.capture(state: xs, &body).call : body.call
-    [results.map(&:to_host), xs.map { |t| t.grad && t.backend.to_host(t.grad) }]
+    trace = Maurograd::Trace.capture(state: xs, &body) if traced
+    results = traced ? trace.call : body.call
+    [[results.map(&:to_host), xs.map { |t| t.grad && t.backend.to_host(t.grad) }], trace]
   end
 
   cases.each_with_index do |(name, inputs, attrs, dtype), i|
@@ -40,9 +42,9 @@ describe "Tracing every op" do
         arrays = inputs.each_with_index.map { |(shape, kind), j| ir_input(shape, kind, dt, (100 * i) + j) }
         f = ir_function(name, arrays, attrs)
         cotangents = f.returns.each_with_index.map { |v, k| v.type.float? ? ir_input(v.shape, :normal, v.dtype, (100 * i) + 50 + k) : nil }
-        eager = run.call(backend, name, arrays, attrs, cotangents, false)
-        traced = run.call(backend, name, arrays, attrs, cotangents, true)
-        expect(traced).to be == eager
+        eager, = run.call(backend, name, arrays, attrs, cotangents, false)
+        traced, trace = run.call(backend, name, arrays, attrs, cotangents, true)
+        expect_matching(traced, eager, inexact: mlx_inexact?(trace))
       end
     end
   end

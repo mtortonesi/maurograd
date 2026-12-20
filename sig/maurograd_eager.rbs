@@ -134,7 +134,14 @@ module Maurograd
     def optimized: () -> IR::Function
     def hyperparameters: (Optim::Compilable object, Hash[Symbol, Numeric] hypers) -> Hash[Symbol, Numeric | Trace::Hyperparameter]
     def hyper_input: (Integer step, Symbol name, Symbol dtype) -> Tensor
-    def executor: () -> IR::Executor
+    def executor: () -> _Plan
+
+    # What runs a trace's function: an IR::Executor, or the backend's
+    # lowering of it (Backends::MLX::Compiled).
+    interface _Plan
+      def function: () -> IR::Function
+      def run: (::Array[untyped] args) -> ::Array[untyped]
+    end
 
     class Hyperparameter
       attr_reader name: Symbol

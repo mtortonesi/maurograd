@@ -320,6 +320,8 @@ module Maurograd
 
       # (see CPU.one_hot)
       def one_hot(indices, num_classes)
+        return lowered_one_hot(indices, num_classes) if lowering?
+
         # Range check on the host: MLX can't raise from inside a kernel.
         idx = native?(indices) ? to_host(indices).to_a.flatten : indices.to_a.flatten
         if idx.any? { |i| i.negative? || i >= num_classes }
@@ -328,6 +330,17 @@ module Maurograd
 
         Lib.one_hot(indices, num_classes)
       end
+
+      # one_hot in a function MLX is tracing (see Compiled): no check on
+      # the host; with checks on, a flag of indices out of range.
+      def lowered_one_hot(indices, num_classes)
+        if @lowering.is_a?(::Array)
+          out = Kernels.cast(Lib.greater_equal(indices, num_classes), :f32) + Kernels.cast(Lib.greater(-indices, 0), :f32)
+          @lowering << [Lib.max(out, nil, false), "class index out of range for C=#{num_classes}"]
+        end
+        Lib.one_hot(indices, num_classes)
+      end
+      private_class_method :lowered_one_hot
 
       # --- Fused NN kernels ---------------------------------------------------
 
@@ -460,7 +473,10 @@ module Maurograd
         axes = [0, 2, 3]
         if mean.nil?
           mu = Lib.mean(x, axes, true)
-          var4 = Lib.mean((x - mu)**2, axes, true)
+          # d * d, not d**2: MLX computes pow differently in compiled
+          # functions (see Compiled), while a product is exact in both.
+          d = x - mu
+          var4 = Lib.mean(d * d, axes, true)
         else
           mu = reshape(mean, 1, c, 1, 1)
           var4 = reshape(var, 1, c, 1, 1)
@@ -776,15 +792,16 @@ module Maurograd
         def cast(x, dtype) = Lib.astype(x, MLX_DTYPES.fetch(supported(dtype)))
 
         # --- Random (MLX's generator, the backend's key: see MLX.random_key) ----
+        # (In a lowered function, the draws made before it runs: see Compiled.)
 
         # (see CPU::Kernels.random_normal)
-        def random_normal(shape, dtype) = MLX.normal(shape.tap { supported(dtype) })
+        def random_normal(shape, dtype) = MLX.lowering? ? MLX.lowered_draw : MLX.normal(shape.tap { supported(dtype) })
 
         # (see CPU::Kernels.random_uniform)
-        def random_uniform(shape, dtype) = MLX.uniform(shape.tap { supported(dtype) })
+        def random_uniform(shape, dtype) = MLX.lowering? ? MLX.lowered_draw : MLX.uniform(shape.tap { supported(dtype) })
 
         # (see CPU::Kernels.random_bernoulli)
-        def random_bernoulli(shape, p, dtype) = MLX.bernoulli(shape.tap { supported(dtype) }, p)
+        def random_bernoulli(shape, p, dtype) = MLX.lowering? ? MLX.lowered_draw : MLX.bernoulli(shape.tap { supported(dtype) }, p)
 
         # A comparison: MLX gives float32 0/1, cast back to the operands'
         # dtype.
@@ -840,3 +857,5 @@ module Maurograd
     end
   end
 end
+
+require_relative "mlx_compiled"

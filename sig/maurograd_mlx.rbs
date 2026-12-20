@@ -116,6 +116,28 @@ module Maurograd
       # Splits the key: one half for a draw, the other kept as the key.
       def self.next_random_key: () -> Maurograd::MLX::Array
 
+      # Lowers an IR function to MLX.
+      def self.compile: (IR::Function function, ?check: bool) -> Compiled
+      # Runs the block as a function MLX is tracing.
+      def self.lowering: [T] (::Array[[Maurograd::MLX::Array, String]] | true flags, ?::Array[Maurograd::MLX::Array] draws) { () -> T } -> T
+      def self.lowering?: () -> bool
+      def self.lowered_draw: () -> Maurograd::MLX::Array
+
+      # An IR function lowered to MLX: its plan run inside a function MLX
+      # compiles.
+      class Compiled
+        include Trace::_Plan
+
+        RANDOM_OPS: ::Array[Symbol]
+
+        attr_reader executor: IR::Executor
+        attr_reader traces: Integer
+
+        def initialize: (IR::Function function, ?check: bool) -> void
+        def call: (::Array[Maurograd::MLX::Array] args) -> ::Array[Maurograd::MLX::Array]
+        def inspect: () -> String
+      end
+
       # The IR kernels (see CPU::Kernels).
       module Kernels
         IR_DTYPES: Hash[Symbol, Symbol]

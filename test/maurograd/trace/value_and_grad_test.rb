@@ -2,7 +2,7 @@ require "ir_gradcheck"
 
 # Maurograd.value_and_grad and Maurograd.grad's function form: the
 # gradients of functions, compiled, against eager Maurograd.grad, bit for
-# bit.
+# bit (on MLX, within a few ulps for pow: see IRGradCheck#mlx_inexact?).
 describe "Maurograd.value_and_grad" do
   include IRGradCheck
 
@@ -45,8 +45,9 @@ describe "Maurograd.value_and_grad" do
           cts = xs.drop(n)
           results.select { |r| r.dtype != :i32 }.zip(cts).map { |r, ct| e.reduce_sum(e.mul(r, ct)) }.reduce { |s, t| e.add(s, t) }
         end
-        value, grads = Maurograd.value_and_grad(argnums: nums, &body).call(*args)
-        expect([value.to_host, grads.map(&:to_host)]).to be == eager(body, args, nums)
+        compiled = Maurograd.value_and_grad(argnums: nums, &body)
+        value, grads = compiled.call(*args)
+        expect_matching([value.to_host, grads.map(&:to_host)], eager(body, args, nums), inexact: mlx_inexact?(compiled.traces.last))
       end
     end
   end

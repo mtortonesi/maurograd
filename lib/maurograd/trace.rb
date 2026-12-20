@@ -268,11 +268,13 @@ module Maurograd
     end
 
     # The plan #call runs the function with, made on the first call: the
-    # #optimized function's.
+    # #optimized function's, lowered by the target backend where it
+    # compiles functions (Backends::MLX.compile), an IR::Executor
+    # otherwise.
     #
-    # @return [IR::Executor]
+    # @return [IR::Executor, Backends::MLX::Compiled]
     def executor
-      @executor ||= IR::Executor.new(optimized, backend: @target)
+      @executor ||= @target.respond_to?(:compile) ? @target.compile(optimized) : IR::Executor.new(optimized, backend: @target)
     end
 
     # The function, in the IR's text form.
