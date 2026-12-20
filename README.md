@@ -208,6 +208,13 @@ training step on 2D data takes 0.56 of eager mode's time, and sampling
 from it 0.46, while a LeNet step, whose time goes to its convolutions,
 takes 0.94.
 
+On the MLX backend, compiled code goes further: MLX compiles the whole
+function itself, fusing elementwise operations into GPU kernels. There a
+LeNet step takes 0.48 of eager mode's time, sampling the flow-matching
+model 0.14, and a DDPM UNet training step 0.70. Results are eager mode's,
+bit for bit, except where `**` is involved, which MLX's compiled kernels
+compute a few ulps differently.
+
 `Maurograd.value_and_grad` compiles a function's value and its gradients
 with respect to some of its arguments (`Maurograd.grad` with a block gives
 the gradients only):

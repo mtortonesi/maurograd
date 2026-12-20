@@ -22,7 +22,9 @@ on Tensors (a model's forward pass, or a whole training step with its
 optimizer) into an IR function once, optimizes it, and from then on runs
 it as a plan of kernel calls, without running the Ruby code, recording
 autograd graphs or checking ops again, with the same results as eager
-mode, bit for bit. Eager mode stays the default and is unchanged.
+mode, bit for bit. On the MLX backend, the plan runs inside a function
+compiled by MLX itself, which fuses elementwise operations into GPU
+kernels. Eager mode stays the default and is unchanged.
 
 Maurograd no longer depends on Numo. The CPU backend has its own arrays,
 `Maurograd::CPU::Array`, and kernels, in the `maurograd_cpu` C extension,
@@ -130,6 +132,27 @@ TruffleRuby, on the CPU and Ruby backends (and on MLX).
   | MLP 784-256-256-10, batch 128, training step | 0.78 |
   | LeNet-5, batch 128, training step | 0.94 |
   | maurograd-dgm's DDPM UNet, training step | 0.98 |
+
+  On the MLX backend, compiled code is lowered to MLX: the plan runs
+  inside a function compiled by MLX (`Maurograd::MLX.compile`, new), which
+  runs a whole step as one graph and fuses elementwise operations into
+  Metal kernels. Ruby runs the plan only when MLX traces it. The results
+  are eager mode's, bit for bit, random draws included (they are drawn
+  before each call, in order, and passed in), except for `pow` (`**`),
+  which MLX's compiled kernels compute a few float32 ulps away from its
+  precompiled ones. `one_hot` can't check its class indices inside MLX's
+  compiled code: with `MAUROGRAD_CHECK=1` the call still raises for an
+  index out of range, after the fact; without it, such an index gives a
+  row of zeros. Its time as a fraction of eager's (`bench/ab.rb`, M5):
+
+  | Workload (MLX) | Compiled / eager |
+  |---|---|
+  | A chain of 301 small ops, forward and backward | 0.26 |
+  | maurograd-dgm's flow matching on 2D toy data, training step | 0.40 |
+  | The same model, sampling | 0.14 |
+  | MLP 784-256-256-10, batch 128, training step | 0.45 |
+  | LeNet-5, batch 128, training step | 0.48 |
+  | maurograd-dgm's DDPM UNet, training step | 0.70 (164 ms against 232) |
 - `Maurograd.value_and_grad` and a function form of `Maurograd.grad`,
   which compile the gradients of a function of Tensors with respect to
   some of its arguments:
@@ -314,6 +337,8 @@ TruffleRuby, on the CPU and Ruby backends (and on MLX).
   optimizers run several ops per parameter. Models need about 25 steps to
   reach full speed, where 6 sufficed before.
 
+- On MLX, batch normalization computes its batch variance as a product
+  rather than a power, which changes its results in the last bits.
 - Optimizers split `step` in two: `#step_hyperparameters`, which gives
   this step's numbers and advances counters such as Adam's step count, and
   the private `apply_step`, which updates the parameters. A custom

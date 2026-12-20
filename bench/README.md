@@ -121,6 +121,7 @@ bundle exec ruby bench/ab.rb                         # HEAD vs the working tree
 bundle exec ruby bench/ab.rb --base v0.3.0 --backends cpu,mlx
 bundle exec ruby bench/ab.rb --base HEAD~3 --head HEAD --only toy2d --rounds 30
 bundle exec ruby bench/ab.rb --base worktree --compile head    # compiled vs eager
+bundle exec ruby bench/ab.rb --base worktree --compile head --backends mlx --only unet --rounds 5
 ```
 
 `--compile base`, `head` or `both` runs that side's workloads compiled
