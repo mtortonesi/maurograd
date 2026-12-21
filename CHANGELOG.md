@@ -270,8 +270,9 @@ TruffleRuby, on the CPU and Ruby backends (and on MLX).
 - `bake documentation` (every public object documented, no YARD warnings),
   `bake signatures` (`rbs validate`, and a signature for every public
   method) and `bake signatures_test` (the test suite with every call
-  checked against its signature, through `rbs/test`). CI runs all three;
-  RBS is a development dependency.
+  checked against its signature, through `rbs/test`). CI runs the first
+  two on every push, and the third weekly (the Signatures workflow, which
+  can also be started by hand); RBS is a development dependency.
 - Benchmarks: `bench/bench_baseline.rb` times per-op overhead and whole
   training steps on every available backend. `bench/ab.rb` compares two
   versions (two commits, or a commit and the working tree) in alternating

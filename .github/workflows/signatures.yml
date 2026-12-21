@@ -1,0 +1,50 @@
+name: Signatures
+
+# The test suite with every call to a method the signatures declare checked
+# against its types (bake signatures_test, through rbs/test). The checks
+# make the suite some 7 to 20 times slower (24 minutes against 3.5 on
+# GitHub's macOS runners), so this runs weekly and on demand (Actions >
+# Signatures > Run workflow, say before a release), not on every push. CI
+# checks on every push that the signatures are well-formed and that every
+# public method has one.
+on:
+  schedule:
+    # Mondays at 04:00 UTC.
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  signatures:
+    # On macOS, where both the CPU and the MLX backend run.
+    runs-on: macos-latest
+    timeout-minutes: 180
+    env:
+      BUNDLE_WITHOUT: bench:examples
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install mlx-c
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+        run: brew install mlx-c
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "4.0"
+          bundler-cache: true
+          # As in ci.yml, to share its cached bundles.
+          cache-version: 3
+
+      - name: Build the extensions
+        run: bundle exec bake build_ext
+
+      - name: Check the signatures at runtime
+        env:
+          # The MLX tests must run: fail rather than skip if the backend
+          # doesn't build or load.
+          MAUROGRAD_REQUIRE_MLX: "1"
+        run: bundle exec bake signatures_test
