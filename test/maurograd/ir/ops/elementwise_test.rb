@@ -7,7 +7,7 @@ describe "IR elementwise ops" do
   end
 
   it "gives unary ops the operand's type" do
-    %i[neg abs exp log log1p sqrt tanh logistic].each do |name|
+    %i[neg abs exp log log1p sqrt tanh logistic sin cos].each do |name|
       expect(infer(name, [ir.f32(2, 3)])).to be == [ir.f32(2, 3)]
       expect(infer(name, [ir.f64])).to be == [ir.f64]
     end
@@ -18,7 +18,7 @@ describe "IR elementwise ops" do
   it "lets neg and abs take integers, but not the math functions" do
     expect(infer(:neg, [ir.i32(3)])).to be == [ir.i32(3)]
     expect(infer(:abs, [ir.i32(3)])).to be == [ir.i32(3)]
-    %i[exp log log1p sqrt tanh logistic].each do |name|
+    %i[exp log log1p sqrt tanh logistic sin cos].each do |name|
       expect { infer(name, [ir.i32(3)]) }.to raise_exception(ArgumentError, message: be == "#{name}: expects floating-point operands, got i32[3]")
     end
   end

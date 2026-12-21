@@ -21,7 +21,8 @@ module IRGradCheck
     cases = [
       [:neg, normal.call([2, 3]), {}], [:abs, normal.call([2, 3]), {}], [:exp, normal.call([2, 3]), {}],
       [:log, [[[2, 3], :positive]], {}], [:log1p, [[[2, 3], :positive]], {}], [:sqrt, [[[2, 3], :positive]], {}],
-      [:tanh, normal.call([2, 3]), {}], [:logistic, normal.call([2, 3]), {}], [:tanh, normal.call([]), {}]
+      [:tanh, normal.call([2, 3]), {}], [:logistic, normal.call([2, 3]), {}], [:tanh, normal.call([]), {}],
+      [:sin, normal.call([2, 3]), {}], [:cos, normal.call([2, 3]), {}]
     ]
     [2, 3, 0.5, -1.5].each { |e| cases << [:pow, [[[2, 3], :positive]], {exponent: e}] }
     binary_shapes.each do |shapes|

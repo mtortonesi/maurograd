@@ -91,7 +91,7 @@ describe Maurograd::Backends::Ruby do
       it "computes the unary functions in #{dtype}" do
         x = host([3, 4], dtype, 1)
         positive = host([3, 4], dtype, 2, :positive)
-        %i[neg abs exp tanh logistic relu].each { |name| expect_kernel(name, [x]) }
+        %i[neg abs exp tanh logistic sin cos relu].each { |name| expect_kernel(name, [x]) }
         %i[log log1p sqrt].each { |name| expect_kernel(name, [positive]) }
         [2, 3, 0.5, -1.5, 0].each { |e| expect_kernel(:pow, [positive], e) }
         expect_kernel(:exp, [host([], dtype, 3)])

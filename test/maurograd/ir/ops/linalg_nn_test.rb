@@ -109,7 +109,7 @@ describe "IR creation and random ops" do
     end
   end
 
-  it "has the 40 core ops of the design" do
-    expect(ir.registry.count { |op| !op.trait?(:extension) }).to be == 40
+  it "has the 42 core ops of the design (its 40, sin and cos)" do
+    expect(ir.registry.count { |op| !op.trait?(:extension) }).to be == 42
   end
 end

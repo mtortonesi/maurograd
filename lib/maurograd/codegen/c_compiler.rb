@@ -31,7 +31,12 @@ module Maurograd
       # Flags for every kernel: optimized, position independent, and
       # computing floating point exactly as written (no contraction into
       # fused multiply-adds, no fast math), as the extension's kernels do.
-      FLAGS = %w[-O2 -std=c11 -fPIC -shared -ffp-contract=off -fno-fast-math -w].freeze
+      # sin and cos stay calls of their own: compilers merge a sin and a cos
+      # of one value into one sincos call (clang into macOS's
+      # __sincosf_stret), whose results can differ in the last bit from
+      # the extension's sinf and cosf.
+      FLAGS = %w[-O2 -std=c11 -fPIC -shared -ffp-contract=off -fno-fast-math
+        -fno-builtin-sin -fno-builtin-sinf -fno-builtin-cos -fno-builtin-cosf -w].freeze
 
       # The compiler Maurograd uses unless told otherwise.
       #

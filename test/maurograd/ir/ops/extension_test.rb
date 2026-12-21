@@ -9,7 +9,7 @@ describe "IR extension ops" do
     extension = ir.registry.select { |op| op.trait?(:extension) }
     expect(extension.map(&:name)).to be == %i[relu relu_grad tanh_grad logistic_grad logsumexp log_softmax batchnorm2d batchnorm2d_grad group_norm group_norm_grad]
     expect(extension.all?(&:decompose_rule)).to be == true
-    expect(ir.registry.count { |op| !op.trait?(:extension) }).to be == 40
+    expect(ir.registry.count { |op| !op.trait?(:extension) }).to be == 42
   end
 
   it "infers relu, logsumexp and log_softmax types" do

@@ -128,6 +128,8 @@ describe Maurograd::CPU do
       sqrt: [->(x) { Numo::NMath.sqrt(x) }, 0.0..4.0, %i[f32 f64]],
       tanh: [->(x) { Numo::NMath.tanh(x) }, nil, %i[f32 f64]],
       logistic: [->(x) { 1.0 / (Numo::NMath.exp(-x) + 1.0) }, nil, %i[f32 f64]],
+      sin: [->(x) { Numo::NMath.sin(x) }, nil, %i[f32 f64]],
+      cos: [->(x) { Numo::NMath.cos(x) }, nil, %i[f32 f64]],
       relu: [->(x) { x * x.gt(0) }, nil, %i[f32 f64]]
     }
     unary.each do |name, (ref, range, dtypes)|

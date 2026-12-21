@@ -30,7 +30,7 @@ module Maurograd
     #   k.output(k.apply(:exp, k.apply(:add, k.apply(:mul, x, w), b)))
     class Kernel
       # Ops of one operand.
-      UNARY = %i[neg abs exp log log1p sqrt tanh logistic relu pow cast].freeze
+      UNARY = %i[neg abs exp log log1p sqrt tanh logistic sin cos relu pow cast].freeze
 
       # Ops of two operands, broadcasting.
       BINARY = %i[add sub mul div maximum minimum greater greater_equal relu_grad tanh_grad logistic_grad].freeze
@@ -42,7 +42,7 @@ module Maurograd
       REDUCTIONS = %i[reduce_sum reduce_max].freeze
 
       # Ops defined for f32 and f64 only, as in the backend.
-      FLOAT_ONLY = %i[exp log log1p sqrt tanh logistic relu pow div relu_grad tanh_grad logistic_grad].freeze
+      FLOAT_ONLY = %i[exp log log1p sqrt tanh logistic sin cos relu pow div relu_grad tanh_grad logistic_grad].freeze
 
       # The dtypes.
       DTYPES = %i[f32 f64 i32].freeze

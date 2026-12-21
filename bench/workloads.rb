@@ -8,9 +8,8 @@
 # nothing added since 0.3.0. Each can also run compiled (compile: true):
 # the same step, the model and optimizer as its state, through
 # Maurograd.compile (added in 0.4), which traces it in its first calls, the
-# warm-up. Compiled, toy2d's and unet's steps run the same ops as eager
-# ones, but not quite the same computation: maurograd-dgm draws their
-# times with Numo, which compiled code draws once, while tracing.
+# warm-up. Compiled, toy2d's and unet's steps compute what eager ones do,
+# drawing their times on the backend at every call.
 #
 # Data is synthetic (seeded random tensors), so nothing needs downloading.
 # It is drawn with Numo, a development dependency since 0.4.

@@ -356,6 +356,12 @@ module Maurograd
       # (see CPU.log1p)
       def log1p(x) = Kernels.log1p(x)
 
+      # (see CPU.sin)
+      def sin(x) = Kernels.sin(x)
+
+      # (see CPU.cos)
+      def cos(x) = Kernels.cos(x)
+
       # (see CPU.abs)
       def abs(x) = Kernels.abs(x)
 

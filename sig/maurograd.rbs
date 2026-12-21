@@ -150,6 +150,8 @@ module Maurograd
     def self.exp: (Array x) -> Array
     def self.log: (Array x) -> Array
     def self.log1p: (Array x) -> Array
+    def self.sin: (Array x) -> Array
+    def self.cos: (Array x) -> Array
     def self.sqrt: (Array x) -> Array
     def self.tanh: (Array x) -> Array
     def self.logistic: (Array x) -> Array
@@ -507,6 +509,8 @@ module Maurograd
       def log: (_NativeArray x) -> _NativeArray
       def sqrt: (_NativeArray x) -> _NativeArray
       def log1p: (_NativeArray x) -> _NativeArray
+      def sin: (_NativeArray x) -> _NativeArray
+      def cos: (_NativeArray x) -> _NativeArray
       def abs: (_NativeArray x) -> _NativeArray
       def maximum: (_NativeArray a, _NativeArray | Numeric b) -> _NativeArray
       def minimum: (_NativeArray a, _NativeArray | Numeric b) -> _NativeArray
@@ -549,6 +553,8 @@ module Maurograd
         def self.exp: (array x) -> array
         def self.log: (array x) -> array
         def self.log1p: (array x) -> array
+        def self.sin: (array x) -> array
+        def self.cos: (array x) -> array
         def self.sqrt: (array x) -> array
         def self.tanh: (array x) -> array
         def self.logistic: (array x) -> array
@@ -671,6 +677,8 @@ module Maurograd
         def self.exp: (array x) -> array
         def self.log: (array x) -> array
         def self.log1p: (array x) -> array
+        def self.sin: (array x) -> array
+        def self.cos: (array x) -> array
         def self.sqrt: (array x) -> array
         def self.tanh: (array x) -> array
         def self.logistic: (array x) -> array

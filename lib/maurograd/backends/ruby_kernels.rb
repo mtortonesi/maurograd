@@ -34,6 +34,12 @@ module Maurograd
         # (see CPU::Kernels.log1p): NaN below -1.
         def log1p(x) = float_unary(:log1p, x) { |v| (v < -1) ? Float::NAN : Math.log1p(v) }
 
+        # (see CPU::Kernels.sin)
+        def sin(x) = float_unary(:sin, x) { |v| Math.sin(v) }
+
+        # (see CPU::Kernels.cos)
+        def cos(x) = float_unary(:cos, x) { |v| Math.cos(v) }
+
         # (see CPU::Kernels.sqrt): NaN for negative values; -0 for -0
         # (Ruby's Math.sqrt would give +0).
         def sqrt(x) = float_unary(:sqrt, x) { |v| sqrt_value(v) }

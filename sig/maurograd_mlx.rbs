@@ -55,6 +55,8 @@ module Maurograd
     def self.log: (Array x) -> Array
     def self.sqrt: (Array x) -> Array
     def self.log1p: (Array x) -> Array
+    def self.sin: (Array x) -> Array
+    def self.cos: (Array x) -> Array
     def self.abs: (Array x) -> Array
     def self.tanh: (Array x) -> Array
     def self.sigmoid: (Array x) -> Array
@@ -148,6 +150,8 @@ module Maurograd
         def self.exp: (Maurograd::MLX::Array x) -> Maurograd::MLX::Array
         def self.log: (Maurograd::MLX::Array x) -> Maurograd::MLX::Array
         def self.log1p: (Maurograd::MLX::Array x) -> Maurograd::MLX::Array
+        def self.sin: (Maurograd::MLX::Array x) -> Maurograd::MLX::Array
+        def self.cos: (Maurograd::MLX::Array x) -> Maurograd::MLX::Array
         def self.sqrt: (Maurograd::MLX::Array x) -> Maurograd::MLX::Array
         def self.tanh: (Maurograd::MLX::Array x) -> Maurograd::MLX::Array
         def self.logistic: (Maurograd::MLX::Array x) -> Maurograd::MLX::Array

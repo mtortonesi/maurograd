@@ -280,6 +280,22 @@ module Maurograd
         Lib.log1p(x)
       end
 
+      # sin(x), x in radians, elementwise.
+      #
+      # @param x [native array]
+      # @return [native array]
+      def sin(x)
+        Lib.sin(x)
+      end
+
+      # cos(x), x in radians, elementwise.
+      #
+      # @param x [native array]
+      # @return [native array]
+      def cos(x)
+        Lib.cos(x)
+      end
+
       # |x|, elementwise.
       #
       # @param x [native array]

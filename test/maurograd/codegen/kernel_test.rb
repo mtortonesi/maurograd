@@ -5,7 +5,7 @@ require "tmpdir"
 # backend's own kernels, bit for bit: every op, dtype and layout, and
 # chains of them.
 describe Maurograd::Codegen::Kernel do
-  def float_unary = %i[neg abs exp log log1p sqrt tanh logistic relu]
+  def float_unary = %i[neg abs exp log log1p sqrt tanh logistic sin cos relu]
 
   def float_binary = %i[add sub mul div maximum minimum greater greater_equal relu_grad tanh_grad logistic_grad]
 
@@ -168,6 +168,21 @@ describe Maurograd::Codegen::Kernel do
             [k, [a], [eager(op, [a, c]), eager(op, [c, a])]]
           end
         end
+      end
+      check(cases)
+    end
+
+    it "computes sin and cos of one value as two calls, as the backend does, not one sincos" do
+      rng = Random.new(5)
+      cases = %i[f32 f64].map do |dtype|
+        # angles of a time embedding: up to 1000 radians
+        x = cpu.reshape(cpu.array(Array.new(4096) { rng.rand * 1000.0 * Math.exp(-rng.rand * 9) }, dtype), [256, 16])
+        k = subject.new("sincos_#{dtype}", [256, 16])
+        v = k.apply(:mul, k.input(dtype, [256, 16]), k.literal(1.0, dtype))
+        k.output(k.apply(:sin, v))
+        k.output(k.apply(:cos, v))
+        y = cpu.mul(x, cpu.full([], 1.0, dtype))
+        [k, [x], [cpu.sin(y), cpu.cos(y)]]
       end
       check(cases)
     end

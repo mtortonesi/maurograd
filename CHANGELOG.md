@@ -69,7 +69,7 @@ TruffleRuby, on the CPU and Ruby backends (and on MLX).
   - typed SSA values, operations and functions, with an MLIR-flavored
     printer and a verifier;
   - an op registry, defined with a small language (`IR.define_op`:
-    operands, normalized attributes, traits, type inference), holding 40
+    operands, normalized attributes, traits, type inference), holding 42
     core ops and 10 extension ops, each extension op with a decomposition
     into core ops;
   - `IR::Builder`, which checks every operation as it builds a function;
@@ -159,7 +159,8 @@ TruffleRuby, on the CPU and Ruby backends (and on MLX).
   mode's, bit for bit: every operation computes what the eager kernel
   computes, with the same vector math (vForce on macOS) where the eager
   kernel uses it, and sums add their elements in the eager kernel's
-  order. `MAUROGRAD_FUSE=0` turns fusion off (compiled code then runs a
+  order (and a sine and a cosine of one value stay two calls, where
+  compilers would merge them into a `sincos` that rounds differently). `MAUROGRAD_FUSE=0` turns fusion off (compiled code then runs a
   kernel per op, as before); without a C compiler, compiled code runs
   unfused and says so once. A kernel checks the layouts of its inputs at
   every call and, given other ones (a transposed view passed in), runs
@@ -238,6 +239,10 @@ TruffleRuby, on the CPU and Ruby backends (and on MLX).
   reproducible too.
 - `Maurograd.enable_grad { ... }` records the graph again inside
   `Maurograd.no_grad`, as `torch.enable_grad` does.
+- Backend methods `sin` and `cos` (x in radians), on every backend and in
+  compiled code, as IR ops (`sin`, `cos`) with their gradients: on the
+  CPU through libm (`sinf`, `cosf`), in every layout. maurograd-dgm
+  computes its time embeddings with them, on the backend.
 - Dtype methods on `Tensor`: `dtype` (`:f32`, `:f64` or `:i32`), `type`
   (its `IR::Type`) and `cast(dtype)`, which converts and is differentiable.
   `Tensor#coerce` makes `2.0 - x` and `0.5 * x` work.

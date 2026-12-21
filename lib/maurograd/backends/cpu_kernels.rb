@@ -36,6 +36,14 @@ module Maurograd
         def log1p(x) = Lib.log1p(x)
 
         # @param x [Maurograd::CPU::Array]
+        # @return [Maurograd::CPU::Array] the sine, x in radians
+        def sin(x) = Lib.sin(x)
+
+        # @param x [Maurograd::CPU::Array]
+        # @return [Maurograd::CPU::Array] the cosine, x in radians
+        def cos(x) = Lib.cos(x)
+
+        # @param x [Maurograd::CPU::Array]
         # @return [Maurograd::CPU::Array] the square root
         def sqrt(x) = Lib.sqrt(x)
 

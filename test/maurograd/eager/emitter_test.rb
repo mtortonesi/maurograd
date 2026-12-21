@@ -13,7 +13,7 @@ describe Maurograd::Eager do
 
   # [op, [[shape, kind], ...], attrs, f32_only]
   cases = [
-    *%i[neg abs exp tanh logistic].map { |name| [name, normal.call([2, 3]), {}] },
+    *%i[neg abs exp tanh logistic sin cos].map { |name| [name, normal.call([2, 3]), {}] },
     *%i[log log1p sqrt].map { |name| [name, [[[2, 3], :positive]], {}] },
     [:neg, [[[2, 3], [:indices, 5]]], {}],
     [:pow, [[[2, 3], :positive]], {exponent: -1.5}],

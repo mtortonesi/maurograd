@@ -105,9 +105,12 @@ COMPILE=1 bundle exec ruby bench/bench_baseline.rb   # the workloads compiled
 With `COMPILE=1`, each workload's step runs compiled (`Maurograd.compile`,
 with the model and optimizer as its state), after at least three warm-up
 steps: a training step with Adam traces twice, before and after its first
-step makes the optimizer's state. maurograd-dgm draws the times of `toy2d`'s and `unet`'s
-steps with Numo, which compiled code draws once, while tracing, so those
-two compiled steps run the same ops on fixed times.
+step makes the optimizer's state. `toy2d`'s and `unet`'s steps draw their
+times on the backend (maurograd-dgm after 0.1.0), so compiled ones draw new
+times at every call, as eager ones do, with the same results. That
+maurograd-dgm needs `sin` and `cos` on the backend, which Maurograd has
+since 0.4: to time those two workloads on an older Maurograd with `ab.rb`,
+point `DGM` at a maurograd-dgm of 0.1.0.
 
 ## Comparing two versions: `ab.rb`
 

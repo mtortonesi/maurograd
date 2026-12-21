@@ -21,6 +21,8 @@ describe "IR kernels against the eager engine" do
     [:log, [[2, 3]], :positive, {}, tensor.call(->(x) { x.log })],
     [:log1p, [[2, 3]], :positive, {}, native.call(->(bk, x) { bk.log1p(x) })],
     [:sqrt, [[2, 3]], :positive, {}, native.call(->(bk, x) { bk.sqrt(x) })],
+    [:sin, [[2, 3]], :normal, {}, native.call(->(bk, x) { bk.sin(x) })],
+    [:cos, [[2, 3]], :normal, {}, native.call(->(bk, x) { bk.cos(x) })],
     [:tanh, [[2, 3]], :normal, {}, tensor.call(->(x) { x.tanh })],
     [:logistic, [[2, 3]], :normal, {}, tensor.call(->(x) { x.sigmoid })],
     [:tanh, [[]], :normal, {}, tensor.call(->(x) { x.tanh })]

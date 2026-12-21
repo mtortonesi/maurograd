@@ -350,7 +350,7 @@ describe Maurograd::Codegen::FusedExecutor do
   # [1, 4] values), with reductions, views and constants among them.
   def random_function(rng, dtype)
     type = ->(*shape) { ir::Type.new(shape: shape, dtype: dtype) }
-    unary = %i[neg abs exp log log1p sqrt tanh logistic relu]
+    unary = %i[neg abs exp log log1p sqrt tanh logistic sin cos relu]
     binary = %i[add sub mul div maximum minimum greater greater_equal relu_grad tanh_grad logistic_grad]
     ir::Builder.function(:random, x: type.call(4, 4), y: type.call(4, 4), b: type.call(4)) do |bd, x, y, b|
       pool = [x, y, b]

@@ -504,6 +504,8 @@ static VALUE mlx_exp_rb(VALUE self, VALUE a) { return unary(a, mlx_exp, "exp"); 
 static VALUE mlx_log_rb(VALUE self, VALUE a) { return unary(a, mlx_log, "log"); }
 static VALUE mlx_sqrt_rb(VALUE self, VALUE a) { return unary(a, mlx_sqrt, "sqrt"); }
 static VALUE mlx_log1p_rb(VALUE self, VALUE a) { return unary(a, mlx_log1p, "log1p"); }
+static VALUE mlx_sin_rb(VALUE self, VALUE a) { return unary(a, mlx_sin, "sin"); }
+static VALUE mlx_cos_rb(VALUE self, VALUE a) { return unary(a, mlx_cos, "cos"); }
 static VALUE mlx_abs_rb(VALUE self, VALUE a) { return unary(a, mlx_abs, "abs"); }
 static VALUE mlx_tanh_rb(VALUE self, VALUE a) { return unary(a, mlx_tanh, "tanh"); }
 static VALUE mlx_sigmoid_rb(VALUE self, VALUE a) { return unary(a, mlx_sigmoid, "sigmoid"); }
@@ -929,6 +931,8 @@ void Init_maurograd_mlx(void)
     rb_define_module_function(mMLX, "log", mlx_log_rb, 1);
     rb_define_module_function(mMLX, "sqrt", mlx_sqrt_rb, 1);
     rb_define_module_function(mMLX, "log1p", mlx_log1p_rb, 1);
+    rb_define_module_function(mMLX, "sin", mlx_sin_rb, 1);
+    rb_define_module_function(mMLX, "cos", mlx_cos_rb, 1);
     rb_define_module_function(mMLX, "abs", mlx_abs_rb, 1);
     rb_define_module_function(mMLX, "tanh", mlx_tanh_rb, 1);
     rb_define_module_function(mMLX, "sigmoid", mlx_sigmoid_rb, 1);

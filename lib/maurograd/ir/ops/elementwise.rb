@@ -14,6 +14,9 @@ module Maurograd
       log1p: [:float, nil, ->(b, g, x) { [b.div(g, b.add(x, IR.scalar(b, 1, x)))] }],
       sqrt: [:float, :output, ->(b, g, _x, y) { [b.div(g, b.mul(y, IR.scalar(b, 2, y)))] }],
       tanh: [:float, :output, ->(b, g, _x, y) { [b.tanh_grad(g, y)] }],
+      # x in radians.
+      sin: [:float, nil, ->(b, g, x) { [b.mul(g, b.cos(x))] }],
+      cos: [:float, nil, ->(b, g, x) { [b.neg(b.mul(g, b.sin(x)))] }],
       # 1 / (1 + e^-x), the sigmoid.
       logistic: [:float, :output, ->(b, g, _x, y) { [b.logistic_grad(g, y)] }]
     }.each do |name, (constraint, uses, rule)|

@@ -874,6 +874,14 @@ module Maurograd
 
       # @param x [Trace::Array]
       # @return [Trace::Array]
+      def sin(x) = @ir_kernels.sin(x)
+
+      # @param x [Trace::Array]
+      # @return [Trace::Array]
+      def cos(x) = @ir_kernels.cos(x)
+
+      # @param x [Trace::Array]
+      # @return [Trace::Array]
       def abs(x) = @ir_kernels.abs(x)
 
       # @param a [Trace::Array]

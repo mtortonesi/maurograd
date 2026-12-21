@@ -262,6 +262,16 @@ module Maurograd
         Lib.log1p(x)
       end
 
+      # (see CPU.sin)
+      def sin(x)
+        Lib.sin(x)
+      end
+
+      # (see CPU.cos)
+      def cos(x)
+        Lib.cos(x)
+      end
+
       # (see CPU.abs)
       def abs(x)
         Lib.abs(x)
@@ -605,6 +615,12 @@ module Maurograd
 
         # (see CPU::Kernels.log1p)
         def log1p(x) = Lib.log1p(x)
+
+        # (see CPU::Kernels.sin)
+        def sin(x) = Lib.sin(x)
+
+        # (see CPU::Kernels.cos)
+        def cos(x) = Lib.cos(x)
 
         # (see CPU::Kernels.sqrt)
         def sqrt(x) = Lib.sqrt(x)

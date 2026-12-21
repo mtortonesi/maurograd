@@ -625,7 +625,7 @@ module Maurograd
           case v.op
           when :neg then int ? "(int32_t)(0u - (uint32_t)#{a})" : "-#{a}"
           when :abs then int ? "(#{a} < 0 ? (int32_t)(0u - (uint32_t)#{a}) : #{a})" : "#{libm.call("fabs")}(#{a})"
-          when :exp, :log, :log1p, :sqrt, :tanh then "#{libm.call(v.op.to_s)}(#{a})"
+          when :exp, :log, :log1p, :sqrt, :tanh, :sin, :cos then "#{libm.call(v.op.to_s)}(#{a})"
           when :logistic then "#{one} / (#{one} + #{libm.call("exp")}(-#{a}))"
           when :relu then "(#{a} > #{zero} ? #{a} : #{zero})"
           when :pow

@@ -70,6 +70,12 @@ UNARY_LOOP(log1p_f64, double, log1p(v))
 UNARY_LOOP(sqrt_f64, double, sqrt(v))
 UNARY_LOOP(tanh_f64, double, tanh(v))
 UNARY_LOOP(logistic_f64, double, 1.0 / (1.0 + exp(-v)))
+/* sin and cos through libm in every layout (not vForce): generated
+ * kernels compute the same with no rule for when. */
+UNARY_LOOP(sin_f32, float, sinf(v))
+UNARY_LOOP(sin_f64, double, sin(v))
+UNARY_LOOP(cos_f32, float, cosf(v))
+UNARY_LOOP(cos_f64, double, cos(v))
 /* NaN gives 0, as the comparison is false. */
 UNARY_LOOP(relu_f32, float, v > 0.0f ? v : 0.0f)
 UNARY_LOOP(relu_f64, double, v > 0.0 ? v : 0.0)
@@ -122,6 +128,8 @@ static const mg_kernel k_sqrt = { "sqrt", 1, { sqrt_f32, sqrt_f64, NULL } };
 static const mg_kernel k_tanh = { "tanh", 1, { tanh_f32, tanh_f64, NULL } };
 static const mg_kernel k_logistic = { "logistic", 1, { logistic_f32, logistic_f64, NULL } };
 static const mg_kernel k_relu = { "relu", 1, { relu_f32, relu_f64, NULL } };
+static const mg_kernel k_sin = { "sin", 1, { sin_f32, sin_f64, NULL } };
+static const mg_kernel k_cos = { "cos", 1, { cos_f32, cos_f64, NULL } };
 
 static void dtype_check(const mg_kernel *k, mg_dtype dtype)
 {
@@ -149,6 +157,8 @@ UNARY_FN(sqrt)
 UNARY_FN(tanh)
 UNARY_FN(logistic)
 UNARY_FN(relu)
+UNARY_FN(sin)
+UNARY_FN(cos)
 
 /* x ** exponent, a number: v*v for 2, else pow. */
 typedef struct { double e; } pow_aux;
@@ -361,6 +371,8 @@ void mg_init_elementwise(void)
     rb_define_module_function(mg_mCPU, "tanh", cpu_tanh, 1);
     rb_define_module_function(mg_mCPU, "logistic", cpu_logistic, 1);
     rb_define_module_function(mg_mCPU, "relu", cpu_relu, 1);
+    rb_define_module_function(mg_mCPU, "sin", cpu_sin, 1);
+    rb_define_module_function(mg_mCPU, "cos", cpu_cos, 1);
     rb_define_module_function(mg_mCPU, "pow", cpu_pow, 2);
     rb_define_module_function(mg_mCPU, "add", cpu_add, 2);
     rb_define_module_function(mg_mCPU, "sub", cpu_sub, 2);
