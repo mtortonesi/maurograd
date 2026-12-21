@@ -7,9 +7,7 @@
 # update) and the evaluation's forward pass run compiled
 # (Maurograd.compile), with the same results as eager mode. With
 # --profile, the first epoch runs under StackProf, which writes
-# stackprof.dump. (On macOS, where the CPU backend's matrix products run
-# on Accelerate, StackProf's timer signals can hang them: seen with
-# Ruby 4.0 and StackProf 0.2.28 on an M5.)
+# stackprof.dump.
 $LOAD_PATH.unshift File.expand_path("../lib", __dir__)
 require "maurograd"
 require "optparse"

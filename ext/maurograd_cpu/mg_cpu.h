@@ -9,11 +9,35 @@
 #define MG_CPU_H
 
 #include "ruby.h"
+#include <pthread.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stddef.h>
 #include <sys/types.h>
 
 #define MG_MAXDIM 8
+
+/* BLAS and LAPACK calls run with the profilers' timer signals (SIGPROF
+ * and SIGALRM: StackProf's cpu and wall modes) blocked on the calling
+ * thread, and handled when the call returns. StackProf's handler walks the
+ * Ruby stack of the thread it interrupts; interrupting a matrix product on
+ * Accelerate, it died of SIGILL, and Ruby's crash report then hung,
+ * spinning in BLAS (StackProf 0.2.28, Ruby 4.0, on an M5). Only matrix
+ * products were seen to hang (not convolutions, whose matrix products run
+ * without the GVL, nor LU solves and inverses of up to 1024 x 1024); those
+ * are masked as well, for the cost of two system calls (0.25 us). */
+typedef sigset_t mg_signals;
+
+static inline void mg_block_timer_signals(mg_signals *old)
+{
+    sigset_t set;
+    sigemptyset(&set);
+    sigaddset(&set, SIGALRM);
+    sigaddset(&set, SIGPROF);
+    pthread_sigmask(SIG_BLOCK, &set, old);
+}
+
+static inline void mg_restore_signals(const mg_signals *old) { pthread_sigmask(SIG_SETMASK, old, NULL); }
 
 typedef enum { MG_F32 = 0, MG_F64 = 1, MG_I32 = 2 } mg_dtype;
 

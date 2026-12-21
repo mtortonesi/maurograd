@@ -400,6 +400,11 @@ TruffleRuby, on the CPU and Ruby backends (and on MLX).
   work.
 - The `Optim::EMA` example saved the averaged model with a `model.save`
   method that doesn't exist; it now uses `SafeTensors.save(model.state_dict, ...)`.
+- Profiling with StackProf on macOS could hang the CPU backend's matrix
+  products: StackProf's handler, interrupting one on Accelerate, died, and
+  Ruby's crash report hung. The CPU backend's BLAS and LAPACK calls now
+  run with the profilers' timer signals (SIGPROF, SIGALRM) blocked, and
+  handle them when they return.
 
 ## [0.3.0] - 2026-11-29
 

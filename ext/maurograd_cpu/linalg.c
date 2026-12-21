@@ -91,10 +91,13 @@ static VALUE cpu_matmul(VALUE mod, VALUE va, VALUE vb, VALUE vta, VALUE vtb)
     enum CBLAS_TRANSPOSE opa = (fa ^ ta) ? CblasTrans : CblasNoTrans;
     enum CBLAS_TRANSPOSE opb = (fb ^ tb) ? CblasTrans : CblasNoTrans;
     void *pc = mg_data(mg_get(vc));
+    mg_signals old;
+    mg_block_timer_signals(&old);
     if (a->dtype == MG_F32)
         cblas_sgemm(CblasRowMajor, opa, opb, (int)m, (int)n, (int)k, 1.0f, pa, lda, pb, ldb, 0.0f, pc, (int)n);
     else
         cblas_dgemm(CblasRowMajor, opa, opb, (int)m, (int)n, (int)k, 1.0, pa, lda, pb, ldb, 0.0, pc, (int)n);
+    mg_restore_signals(&old);
     RB_GC_GUARD(keep_a);
     RB_GC_GUARD(keep_b);
     RB_GC_GUARD(va);
@@ -137,8 +140,11 @@ static lapack_int_t lu(const mg_array *a, void *lu_data, lapack_int_t *ipiv)
     lapack_int_t n = (lapack_int_t)a->shape[0], info = 0;
     to_column_major(a, lu_data);
     if (n == 0) return 0;
+    mg_signals old;
+    mg_block_timer_signals(&old);
     if (a->dtype == MG_F32) sgetrf_(&n, &n, lu_data, &n, ipiv, &info);
     else dgetrf_(&n, &n, lu_data, &n, ipiv, &info);
+    mg_restore_signals(&old);
     if (info < 0) rb_raise(rb_eRuntimeError, "getrf: illegal argument %d", (int)-info);
     return info;
 }
@@ -172,8 +178,11 @@ static VALUE cpu_solve(VALUE mod, VALUE va, VALUE vb)
     to_column_major(b, rhs);
     char trans = 'N';
     if (n > 0 && nrhs > 0) {
+        mg_signals old;
+        mg_block_timer_signals(&old);
         if (a->dtype == MG_F32) sgetrs_(&trans, &n, &nrhs, lu_data, &n, ipiv, rhs, &n, &info);
         else dgetrs_(&trans, &n, &nrhs, lu_data, &n, ipiv, rhs, &n, &info);
+        mg_restore_signals(&old);
     }
     VALUE vx = mg_new(a->dtype, b->ndim, b->shape);
     from_column_major(rhs, mg_get(vx));
@@ -198,8 +207,11 @@ static VALUE cpu_inv(VALUE mod, VALUE va)
         rb_raise(rb_eArgError, "inv: singular matrix");
     }
     if (n > 0) {
+        mg_signals old;
+        mg_block_timer_signals(&old);
         if (a->dtype == MG_F32) sgetri_(&n, lu_data, &n, ipiv, work, &lwork, &info);
         else dgetri_(&n, lu_data, &n, ipiv, work, &lwork, &info);
+        mg_restore_signals(&old);
     }
     VALUE vy = mg_new(a->dtype, 2, a->shape);
     from_column_major(lu_data, mg_get(vy));

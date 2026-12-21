@@ -88,7 +88,10 @@ typedef struct { conv_fn fn; conv_args *args; } conv_call;
 static void *run_conv(void *p)
 {
     conv_call *c = p;
+    mg_signals old;
+    mg_block_timer_signals(&old);
     c->fn(c->args);
+    mg_restore_signals(&old);
     return NULL;
 }
 
