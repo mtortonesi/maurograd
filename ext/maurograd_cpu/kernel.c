@@ -125,14 +125,15 @@ static VALUE kernel_call(VALUE self, VALUE inputs, VALUE outputs, VALUE vsizes)
 
 /* A kernel bound to the layouts of its buffers: each input's dtype, shape
  * and strides (along axes longer than 1: the others are never stepped
- * along), each output's dtype and shape. */
+ * along), each output's dtype and shape; and the bytes of zeroed scratch
+ * memory it takes after its outputs. */
 typedef struct {
     mg_dtype dtype;
     int ndim;
     ssize_t shape[MG_MAXDIM];
     ssize_t strides[MG_MAXDIM];
 } mg_layout;
-typedef struct { mg_kernel_fn fn; VALUE kernel; long nin, nout; mg_layout *layouts; } mg_bound;
+typedef struct { mg_kernel_fn fn; VALUE kernel; long nin, nout; size_t scratch; mg_layout *layouts; } mg_bound;
 
 static void bound_mark(void *p) { rb_gc_mark(((mg_bound *)p)->kernel); }
 static void bound_free(void *p)
@@ -164,16 +165,21 @@ static void parse_layout(VALUE spec, mg_layout *l, int with_strides)
     for (int i = 0; i < l->ndim; i++) l->strides[i] = (ssize_t)NUM2LL(RARRAY_AREF(strides, i));
 }
 
-/* kernel.bind(inputs, outputs): the kernel bound to its inputs' layouts
- * ([dtype, shape, strides] each, strides in elements) and its outputs'
- * ([dtype, shape] each), a CPU::BoundKernel. */
-static VALUE kernel_bind(VALUE self, VALUE inputs, VALUE outputs)
+/* kernel.bind(inputs, outputs, scratch = 0): the kernel bound to its
+ * inputs' layouts ([dtype, shape, strides] each, strides in elements) and
+ * its outputs' ([dtype, shape] each), a CPU::BoundKernel; given scratch
+ * bytes, each call passes that much zeroed memory after the outputs. */
+static VALUE kernel_bind(int argc, VALUE *argv, VALUE self)
 {
+    VALUE inputs, outputs, vscratch;
+    rb_scan_args(argc, argv, "21", &inputs, &outputs, &vscratch);
     mg_kernel_ref *k = rb_check_typeddata(self, &kernel_type);
     Check_Type(inputs, T_ARRAY);
     Check_Type(outputs, T_ARRAY);
+    long long scratch = NIL_P(vscratch) ? 0 : NUM2LL(vscratch);
+    if (scratch < 0) rb_raise(rb_eArgError, "scratch bytes must not be negative");
     long nin = RARRAY_LEN(inputs), nout = RARRAY_LEN(outputs);
-    if (nin + nout > MG_MAXBUF) rb_raise(rb_eArgError, "a kernel takes at most %d arrays, got %ld", MG_MAXBUF, nin + nout);
+    if (nin + nout + (scratch > 0) > MG_MAXBUF) rb_raise(rb_eArgError, "a kernel takes at most %d arrays, got %ld", MG_MAXBUF, nin + nout + (scratch > 0));
     mg_bound *b;
     VALUE obj = TypedData_Make_Struct(cBound, mg_bound, &bound_type, b);
     b->fn = k->fn;
@@ -183,6 +189,7 @@ static VALUE kernel_bind(VALUE self, VALUE inputs, VALUE outputs)
     for (long i = 0; i < nout; i++) parse_layout(RARRAY_AREF(outputs, i), &b->layouts[nin + i], 0);
     b->nin = nin;
     b->nout = nout;
+    b->scratch = (size_t)scratch;
     return obj;
 }
 
@@ -232,7 +239,13 @@ static VALUE bound_call(VALUE self, VALUE inputs)
         rb_ary_push(results, out);
         buffers[b->nin + i] = mg_data(mg_get(out));
     }
-    b->fn(buffers, &none);
+    if (b->scratch) {
+        buffers[b->nin + b->nout] = ruby_xcalloc(1, b->scratch);
+        b->fn(buffers, &none);
+        ruby_xfree(buffers[b->nin + b->nout]);
+    } else {
+        b->fn(buffers, &none);
+    }
     RB_GC_GUARD(inputs);
     return results;
 }
@@ -250,7 +263,7 @@ void mg_init_kernel(void)
     rb_define_method(cKernel, "name", kernel_name, 0);
     rb_define_method(cKernel, "library", kernel_library, 0);
     rb_define_method(cKernel, "call", kernel_call, 3);
-    rb_define_method(cKernel, "bind", kernel_bind, 2);
+    rb_define_method(cKernel, "bind", kernel_bind, -1);
     cBound = rb_define_class_under(mg_mCPU, "BoundKernel", rb_cObject);
     rb_undef_alloc_func(cBound);
     rb_define_method(cBound, "kernel", bound_kernel, 0);

@@ -14,7 +14,7 @@ module Maurograd
       def initialize(kernel, function)
         @kernel = kernel
         @function = function
-        @bound = function.bind(kernel.inputs.map { |i| [i.dtype, i.shape, i.strides] }, kernel.outputs.map { |v| [v.dtype, kernel.shape] })
+        @bound = function.bind(kernel.inputs.map { |i| [i.dtype, i.shape, i.strides] }, kernel.outputs.map { |v| [v.dtype, v.shape] }, CEmitter.scratch(kernel))
       end
 
       # Whether the arrays are what the kernel was generated for: dtypes,

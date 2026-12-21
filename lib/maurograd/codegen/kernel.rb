@@ -1,8 +1,9 @@
 module Maurograd
   module Codegen
     # A kernel in the kernel IR: a chain of elementwise ops over one
-    # iteration shape, computed in one pass over memory. Target-neutral:
-    # CEmitter writes it as C for the CPU backend.
+    # iteration shape, and reductions of its values, computed in one pass
+    # over memory. Target-neutral: CEmitter writes it as C for the CPU
+    # backend.
     #
     # Its values:
     # - inputs: arrays the kernel is called with, each of a given dtype,
@@ -14,9 +15,12 @@ module Maurograd
     # - literals: 0-d constants (the IR's constant op);
     # - computed values: elementwise ops, broadcasting their operands as
     #   the backend's kernels do. Every computed value has the kernel's
-    #   shape: one value per element of the iteration space.
+    #   shape: one value per element of the iteration space;
+    # - reductions (reduce_sum, reduce_max) of computed values over some of
+    #   the kernel's axes, summed or maximized in the backend's order. They
+    #   end the kernel: their results are only written out.
     # The outputs are computed values, each written to a fresh contiguous
-    # array of the kernel's shape.
+    # array of the kernel's shape, and reductions, of theirs.
     #
     # @example exp(x * w + b), b broadcast along the rows
     #   k = Kernel.new("k0", [128, 64])
@@ -34,6 +38,9 @@ module Maurograd
       # Ops that read an input's elements in place.
       VIEWS = %i[broadcast_to transpose reshape slice].freeze
 
+      # Reductions of computed values.
+      REDUCTIONS = %i[reduce_sum reduce_max].freeze
+
       # Ops defined for f32 and f64 only, as in the backend.
       FLOAT_ONLY = %i[exp log log1p sqrt tanh logistic relu pow div relu_grad tanh_grad logistic_grad].freeze
 
@@ -44,7 +51,8 @@ module Maurograd
       #
       # - kind: :view (an input, or a view of one: input is its index,
       #   offset and strides in elements, 0 along broadcast axes), :literal
-      #   (attrs[:value]) or :op;
+      #   (attrs[:value]), :op or :reduce (attrs: axes, sorted and
+      #   non-negative, and keepdims);
       # - op, operands, attrs: what computes an :op value (or the view op);
       # - shape, dtype.
       Value = Struct.new(:id, :kind, :op, :operands, :attrs, :dtype, :shape, :input, :offset, :strides) do
@@ -118,31 +126,38 @@ module Maurograd
       end
 
       # Applies an op: an elementwise op (UNARY, BINARY), whose result has
-      # the kernel's shape, or a view op (VIEWS) of an input or literal.
+      # the kernel's shape, a view op (VIEWS) of an input or literal, or a
+      # reduction (REDUCTIONS) of a computed value, which can only be
+      # written out.
       #
       # @param op [Symbol]
       # @param operands [Array<Value>]
       # @param attrs [Hash] the op's attributes (as the IR's: exponent:,
-      #   dtype:, shape:, perm:, axis:, start:, stop:)
+      #   dtype:, shape:, perm:, axis:, start:, stop:, axes:, keepdims:)
       # @return [Value]
       # @raise [ArgumentError] for what the kernel can't compute
       def apply(op, *operands, **attrs)
-        operands.each { |v| raise ArgumentError, "#{v.inspect} isn't a value of kernel #{name}" unless v.is_a?(Value) && @values[v.id].equal?(v) }
+        operands.each do |v|
+          raise ArgumentError, "#{v.inspect} isn't a value of kernel #{name}" unless v.is_a?(Value) && @values[v.id].equal?(v)
+          raise ArgumentError, "#{op} of reduction #{v.inspect}: a reduction is only written out" if v.kind == :reduce
+        end
         if VIEWS.include?(op)
           view(op, operands, attrs)
         elsif UNARY.include?(op) || BINARY.include?(op)
           elementwise(op, operands, attrs)
+        elsif REDUCTIONS.include?(op)
+          reduction(op, operands, attrs)
         else
           raise ArgumentError, "a kernel can't compute #{op}"
         end
       end
 
-      # Writes a computed value out.
+      # Writes a computed value or a reduction out.
       #
       # @param value [Value]
       # @return [Value]
       def output(value)
-        raise ArgumentError, "only computed values are written out, not #{value.kind}s" unless value.kind == :op
+        raise ArgumentError, "only computed values and reductions are written out, not #{value.kind}s" unless value.kind == :op || value.kind == :reduce
         raise ArgumentError, "#{value.inspect} is already an output" if @outputs.include?(value)
 
         @outputs << value
@@ -224,6 +239,26 @@ module Maurograd
         end
 
         add(:op, op, operands, attrs, (op == :cast) ? attrs[:dtype] : dtype, shape)
+      end
+
+      def reduction(op, operands, attrs)
+        raise ArgumentError, "#{op} takes 1 operand, got #{operands.size}" unless operands.size == 1
+        x = operands.first
+        raise ArgumentError, "#{op} of a #{x.kind}: a kernel reduces computed values only" unless x.kind == :op
+        raise ArgumentError, "#{op} takes attributes [:axes, :keepdims], got #{attrs.keys.inspect}" unless attrs.keys.sort == %i[axes keepdims]
+
+        axes, keepdims = attrs.values_at(:axes, :keepdims)
+        unless axes.is_a?(Array) && !axes.empty? && axes == axes.uniq.sort && axes.all? { |a| a.is_a?(Integer) && a.between?(0, shape.size - 1) }
+          raise ArgumentError, "#{op}: axes #{axes.inspect} aren't sorted axes of the kernel's shape #{shape.inspect}"
+        end
+        raise ArgumentError, "#{op}: keepdims must be true or false" unless keepdims == true || keepdims == false
+
+        reduced = shape.each_with_index.filter_map do |d, i|
+          next d unless axes.include?(i)
+
+          1 if keepdims
+        end
+        add(:reduce, op, operands, {axes: axes.dup.freeze, keepdims: keepdims}, x.dtype, reduced)
       end
 
       def view(op, operands, attrs)

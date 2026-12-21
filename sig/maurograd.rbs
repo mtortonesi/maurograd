@@ -228,7 +228,7 @@ module Maurograd
       # Inputs, outputs as [dtype, shape], sizes -> the fresh outputs.
       def call: (::Array[Array] inputs, ::Array[[dtype, axes]] outputs, ::Array[Integer] sizes) -> ::Array[Array]
       # Inputs as [dtype, shape, strides], outputs as [dtype, shape].
-      def bind: (::Array[[dtype, axes, ::Array[Integer]]] inputs, ::Array[[dtype, axes]] outputs) -> BoundKernel
+      def bind: (::Array[[dtype, axes, ::Array[Integer]]] inputs, ::Array[[dtype, axes]] outputs, ?Integer scratch) -> BoundKernel
     end
 
     # A generated kernel bound to its buffers' layouts, checked at every call.
@@ -272,12 +272,13 @@ module Maurograd
       UNARY: ::Array[Symbol]
       BINARY: ::Array[Symbol]
       VIEWS: ::Array[Symbol]
+      REDUCTIONS: ::Array[Symbol]
       FLOAT_ONLY: ::Array[Symbol]
       DTYPES: ::Array[CPU::dtype]
 
       class Value < Struct[untyped]
         attr_accessor id: Integer
-        attr_accessor kind: :view | :literal | :op
+        attr_accessor kind: :view | :literal | :op | :reduce
         attr_accessor op: Symbol?
         attr_accessor operands: ::Array[Value]
         attr_accessor attrs: Hash[Symbol, untyped]
@@ -325,10 +326,12 @@ module Maurograd
       def emit: (::Array[Kernel] kernels) -> String
       def vforce_for?: (Kernel kernel, Kernel::Value value) -> bool
       def self.symbol: (Kernel kernel) -> String
+      def self.scratch: (Kernel kernel) -> Integer
 
       # The C for one kernel (private).
       class KernelEmitter
         def self.vforce_for?: (Kernel kernel, Kernel::Value value) -> bool
+        def self.scratch_offsets: (Kernel kernel) -> ::Hash[Integer, [Integer, Integer]]
         def initialize: (Kernel kernel, bool vforce) -> void
         def source: () -> String
       end
@@ -351,6 +354,7 @@ module Maurograd
     # Fusion groups of an IR function, and its schedule.
     class Partitioner
       FUSIBLE: ::Hash[Symbol, true]
+      REDUCTIONS: ::Hash[Symbol, true]
       ABSORBED: ::Hash[Symbol, true]
       MAX_BUFFERS: Integer
 
@@ -397,6 +401,7 @@ module Maurograd
       @consumers: ::Hash[Integer, ::Array[Integer]]
       @returned: ::Hash[Integer, bool]
       @cluster_of: ::Hash[Integer, Cluster]
+      @reduction: ::Hash[Integer, bool]
       @map: ::Hash[Integer, Kernel::Value]
       @inputs: ::Array[IR::Value]
       @absorbed: ::Hash[Integer, bool]
@@ -409,6 +414,7 @@ module Maurograd
 
       def partition: () -> ::Array[Cluster]
       def fusible?: (IR::Operation op) -> bool
+      def reduction?: (IR::Operation op) -> bool
       def place: (IR::Operation op, Integer index, ::Array[Cluster] clusters, ::Hash[Integer, Integer] deps) -> Cluster
       def new_cluster: (::Array[Cluster] clusters, ::Array[Integer] shape) -> Cluster
       def convex?: (IR::Operation op, ::Array[Cluster] set, ::Hash[Integer, Integer] deps) -> bool

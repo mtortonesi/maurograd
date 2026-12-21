@@ -76,7 +76,7 @@ describe Maurograd::Codegen::FusedExecutor do
         a = bd.exp(x)
         b = bd.neg(a)
         c = bd.mul(b, b)
-        [bd.reduce_sum(b, axes: [0]), c]
+        [bd.reshape(b, shape: [5, 1]), c]
       end
       group = partition(f).groups.first
       expect(names(group)).to be == %i[exp neg mul]
@@ -93,15 +93,44 @@ describe Maurograd::Codegen::FusedExecutor do
         bd.mul(bd.div(c, s), bd.constant(value: 2.0))
       end
       p = partition(f)
-      expect(p.groups.map { |g| names(g) }).to be == [%i[neg exp abs log add], %i[div mul]]
-      expect(p.steps.map { |s| s.is_a?(ir::Operation) ? s.name : :group }).to be == %i[group reduce_sum group]
+      expect(p.groups.map { |g| names(g) }).to be == [%i[neg exp abs log add reduce_sum], %i[div mul]]
+      expect(p.groups.first.outputs).to be == [f.body[4].results.first, f.body[5].results.first]
+      expect(p.steps.map { |s| s.is_a?(ir::Operation) ? s.name : :group }).to be == %i[group group]
       expect_same(f, [ir_input([2, 3], :normal, :f32, 4), ir_input([2, 3], :normal, :f32, 5)])
+    end
+
+    it "ends groups with the reductions of their values, written out alone" do
+      f = function(x: f32(6, 5), w: f32(5)) do |bd, x, w|
+        a = bd.exp(bd.mul(x, bd.broadcast_to(w, shape: [6, 5])))
+        rows = bd.reduce_max(a, axes: [1], keepdims: true)
+        [bd.reduce_sum(a, axes: [0]), rows, bd.reduce_sum(bd.mul(a, a), axes: [0, 1]), bd.reduce_sum(w, axes: [0])]
+      end
+      p = partition(f)
+      expect(p.groups.map { |g| names(g) }).to be == [%i[mul exp reduce_max reduce_sum mul reduce_sum]]
+      group = p.groups.first
+      expect(group.outputs).to be == f.returns.first(3).values_at(1, 0, 2)
+      expect(group.kernel.outputs.map(&:shape)).to be == [[6, 1], [5], []]
+      expect(p.steps.map { |s| s.is_a?(ir::Operation) ? s.name : :group }).to be == %i[group reduce_sum]
+      expect_same(f, [ir_input([6, 5], :normal, :f32, 15), ir_input([5], :normal, :f32, 16)])
+    end
+
+    it "doesn't fuse reductions of values from outside a group, over no axes, or read by members" do
+      f = function(x: f32(4, 3)) do |bd, x|
+        a = bd.exp(x)
+        s = bd.reduce_sum(a, axes: [0, 1])
+        [bd.reduce_sum(x, axes: [1]), bd.reduce_sum(a, axes: []), bd.mul(a, bd.broadcast_to(s, shape: [4, 3]))]
+      end
+      p = partition(f)
+      expect(p.groups.map { |g| names(g) }).to be == [%i[exp reduce_sum]]
+      kept = p.steps.grep(ir::Operation).map(&:name)
+      expect(kept).to be == %i[reduce_sum reduce_sum broadcast_to mul]
+      expect_same(f, [ir_input([4, 3], :normal, :f32, 17)])
     end
 
     it "doesn't merge groups one of which reads the other through an op outside them" do
       f = function(x: f32(3, 3), y: f32(3, 3)) do |bd, x, y|
         a = bd.exp(bd.neg(x))
-        s = bd.reduce_sum(a, axes: [0], keepdims: true)
+        s = bd.matmul(a, a)
         b = bd.mul(bd.tanh(y), s)
         bd.add(a, b)
       end
@@ -149,7 +178,7 @@ describe Maurograd::Codegen::FusedExecutor do
     it "runs a group after an op between its members that reads it, and keeps random draws in order" do
       f = function(x: f32(4)) do |bd, x|
         a = bd.exp(x)
-        s = bd.reduce_sum(a, axes: [0])
+        s = bd.reshape(a, shape: [2, 2])
         r1 = bd.random_normal(shape: [4])
         b = bd.tanh(bd.mul(a, r1))
         r2 = bd.random_uniform(shape: [4])
@@ -157,7 +186,7 @@ describe Maurograd::Codegen::FusedExecutor do
       end
       p = partition(f)
       order = p.steps.map { |s| s.is_a?(ir::Operation) ? s.name : :group }
-      expect(order).to be == %i[random_normal random_uniform group reduce_sum random_normal]
+      expect(order).to be == %i[random_normal random_uniform group reshape random_normal]
       expect_same(f, [ir_input([4], :normal, :f32, 12)])
     end
   end
@@ -195,6 +224,41 @@ describe Maurograd::Codegen::FusedExecutor do
         groups += expect_same(f, arrays, check: false).partition.groups.size
       end
       expect(groups).to be > 40
+    end
+
+    it "reduce as the backend does, over every set of axes, dtype and shape" do
+      shapes = [[1], [7], [3, 1, 5], [9, 17], [17, 9], [3, 700], [700, 3], [2, 3, 4, 5], [2, 1, 1000], [33, 6, 5, 5], [0, 4], [4, 0]]
+      count = total = 0
+      shapes.each_with_index do |shape, i|
+        %i[f32 f64 i32].each do |dt|
+          type = ir::Type.new(shape: shape, dtype: dt)
+          axes = (1..shape.size).flat_map { |n| (0...shape.size).to_a.combination(n).to_a }
+          f = ir::Builder.function(:r, x: type, y: type) do |bd, x, y|
+            a = bd.add(x, y)
+            b = (dt == :i32) ? bd.mul(a, a) : bd.sub(a, bd.exp(bd.neg(y)))
+            axes.each_with_index.flat_map do |ax, j|
+              [bd.reduce_sum(j.even? ? a : b, axes: ax, keepdims: j.odd?), bd.reduce_max(j.even? ? b : a, axes: ax, keepdims: j.even?)]
+            end + [b]
+          end
+          n = shape.inject(1, :*)
+          arrays = [1, 2].map do |k|
+            rng = Random.new((10 * i) + k)
+            values = Array.new(n) do
+              if dt == :i32 then rng.rand(-50_000..50_000)
+              elsif rng.rand(50) == 0 then [0.0, -0.0, Float::NAN, Float::INFINITY, 1e30, -1e-30].sample(random: rng)
+              else (rng.rand - 0.5) * 10.0**rng.rand(-4..6)
+              end
+            end
+            host_array(values, shape, dt)
+          end
+          fused = expect_same(f, arrays, check: false)
+          next if n == 0
+
+          count += fused.partition.groups.sum { |g| g.members.count { |o| o.name.start_with?("reduce") } }
+          total += 2 * axes.size
+        end
+      end
+      expect(count).to be == total
     end
 
     it "run a group unfused where its inputs come laid out otherwise" do
@@ -299,7 +363,7 @@ describe Maurograd::Codegen::FusedExecutor do
           a = pick.call
           bd.emit(op, a, op.end_with?("_grad") ? pick.call(a.shape) : pick.call)
         when 6 then bd.emit(binary.first(8).sample(random: rng), pick.call, bd.constant(value: rng.rand(-2.0..2.0).round(2), dtype: dtype))
-        when 7 then bd.reduce_sum(pick.call([4, 4]), axes: [rng.rand(2)], keepdims: rng.rand(2) == 0)
+        when 7 then bd.emit(%i[reduce_sum reduce_max].sample(random: rng), pick.call([4, 4]), axes: [[0], [1], [0, 1]].sample(random: rng), keepdims: rng.rand(2) == 0)
         when 8 then (rng.rand(2) == 0) ? bd.transpose(pick.call([4, 4]), perm: [1, 0]) : bd.reshape(bd.reshape(pick.call([4, 4]), shape: [16]), shape: [4, 4])
         else bd.broadcast_to(pick.call([4]), shape: [4, 4])
         end

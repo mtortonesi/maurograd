@@ -1,7 +1,8 @@
 module Maurograd
   module Codegen
     # Splits an IR function into fusion groups, chains of elementwise ops
-    # each computed by one generated kernel (Kernel), and schedules them
+    # and the reductions of their results, each computed by one generated
+    # kernel (Kernel), and schedules them
     # among the function's other operations. Codegen::FusedExecutor runs
     # the result.
     #
@@ -9,7 +10,9 @@ module Maurograd
     # - its members: elementwise ops (Kernel::UNARY and Kernel::BINARY:
     #   the IR's elementwise ops and cast) whose results all have one
     #   shape, the kernel's iteration shape, each reading another member's
-    #   result or values from outside the group;
+    #   result or values from outside the group; and reductions (reduce_sum,
+    #   reduce_max) of those results, which end the group: no member reads
+    #   them;
     # - its inputs: the values from outside the group it reads. Views of
     #   values (broadcast_to, transpose, reshape, slice) and 0-d constants
     #   feeding members are taken into the kernel (absorbed): it reads the
@@ -22,9 +25,10 @@ module Maurograd
     # Groups are grown greedily, in the function's order, an op joining
     # the group (or merging the groups) of the operands it reads when the
     # result has one shape and no path leaves the group and comes back to
-    # it (through an op outside: a reduction of a member, read by a later
-    # one, as in a softmax, splits them), so that groups and the other
-    # operations still form an acyclic graph. Groups of a single op stay
+    # it (through an op outside, or a reduction: a reduction of a member,
+    # read by a later op, as in a softmax, splits them), so that groups and
+    # the other operations still form an acyclic graph. A reduction joins
+    # the group of the value it reduces. Groups of a single op stay
     # that op, as do groups the kernel can't take (more than 250 buffers,
     # or no outputs).
     #
@@ -38,6 +42,9 @@ module Maurograd
     class Partitioner
       # Ops a group computes.
       FUSIBLE = (Kernel::UNARY + Kernel::BINARY).to_h { |op| [op, true] }.freeze
+
+      # Reductions a group ends with.
+      REDUCTIONS = Kernel::REDUCTIONS.to_h { |op| [op, true] }.freeze
 
       # Ops a group absorbs.
       ABSORBED = (Kernel::VIEWS + [:constant]).to_h { |op| [op, true] }.freeze
@@ -109,12 +116,18 @@ module Maurograd
       # the value depends on, through any path.
       def partition
         @cluster_of = {}
+        @reduction = {}
         clusters = []
         deps = Hash.new(0)
         @body.each_with_index do |op, i|
           mask = op.operands.inject(0) { |m, v| m | deps[v.id] }
           if fusible?(op)
             cluster = place(op, i, clusters, deps)
+            mask |= cluster.bits
+          elsif (cluster = reduction?(op) && cluster_of(op.operands.first))
+            cluster.members << i
+            @cluster_of[i] = cluster
+            @reduction[i] = true
             mask |= cluster.bits
           end
           op.results.each { |r| deps[r.id] = mask }
@@ -125,6 +138,10 @@ module Maurograd
       def fusible?(op)
         FUSIBLE.key?(op.name) && op.results.size == 1 && op.operands.all? { |v| Kernel::DTYPES.include?(v.dtype) } &&
           Kernel::DTYPES.include?(op.results.first.dtype)
+      end
+
+      def reduction?(op)
+        REDUCTIONS.key?(op.name) && Kernel::DTYPES.include?(op.operands.first.dtype) && !op.attrs[:axes].empty?
       end
 
       # Adds the op to the cluster of the operands it reads (merging them),
@@ -178,9 +195,11 @@ module Maurograd
         target
       end
 
-      # The cluster whose member defines the value, or nil.
+      # The cluster whose member defines the value, or nil (and for
+      # reductions: their results are read outside the cluster only).
       def cluster_of(value)
         index = @producer[value.id] or return nil
+        return nil if @reduction[index]
         cluster = @cluster_of[index] or return nil
         cluster = cluster.parent while cluster.parent
         cluster

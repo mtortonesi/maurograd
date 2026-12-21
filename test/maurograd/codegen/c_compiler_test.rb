@@ -191,6 +191,15 @@ describe Maurograd::CPU::Library do
     expect { bound.call(x) }.to raise_exception(TypeError)
   end
 
+  it "passes a bound kernel zeroed scratch memory after its outputs, fresh at every call" do
+    source = "#include <stdint.h>\nvoid scratch(char **b, const int64_t *n) { double *s = (double *)b[1]; ((double *)b[0])[0] = s[0] + s[99]; s[0] = 5; s[99] = 7; }\n"
+    kernel = @compiler.compile(source).kernel("scratch")
+    bound = kernel.bind([], [[:f64, []]], 800)
+    2.times { expect(bound.call([])[0].to_a).to be == 0.0 }
+    expect { kernel.bind([], [[:f64, []]], -1) }.to raise_exception(ArgumentError, message: be =~ /negative/)
+    expect { kernel.bind(Array.new(255) { [:f32, [1], [1]] }, [[:f64, []]], 8) }.to raise_exception(ArgumentError, message: be =~ /at most 256/)
+  end
+
   it "checks the arguments it can" do
     kernel = @compiler.compile(source).kernel("one")
     expect { kernel.call([1.0], [[:f32, []]], []) }.to raise_exception(TypeError)

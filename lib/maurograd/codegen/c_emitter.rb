@@ -28,6 +28,19 @@ module Maurograd
     #   tiles don't change it. Elsewhere libm, as the backend.
     # - literals from their bits, rounded to the dtype as the backend
     #   rounds a constant.
+    #
+    # Reductions are summed (or maximized) in the backend's order
+    # (reduce.c): its iterator drops the axes of size 1 and merges the
+    # others into blocks of reduced and of kept axes, walked in row-major
+    # order, and so does the kernel, a tile at a time, after the tile's
+    # elementwise runs. Where the innermost block is reduced, each run of
+    # it is summed in double (int64 for i32) into 8 lanes (element q of the
+    # run into lane q % 8, the last n % 8 into lane 0), the lanes added in
+    # order and the result added to the output's accumulator (maxima: 8
+    # running maxima, seeded with the accumulator, NaN winning); where it is
+    # kept, each element is added to its output's accumulator in turn. f32
+    # and i32 sums accumulate in a scratch buffer (#scratch), rounded to
+    # the dtype at the end.
     class CEmitter
       # Elements per tile.
       TILE = 512
@@ -79,6 +92,13 @@ module Maurograd
         parts.join("\n")
       end
 
+      # The bytes of zeroed scratch memory a kernel needs (accumulators of
+      # f32 and i32 sums), passed after its outputs.
+      #
+      # @param kernel [Kernel]
+      # @return [Integer]
+      def self.scratch(kernel) = KernelEmitter.scratch_offsets(kernel).values.sum { |_, bytes| bytes }
+
       # Whether the backend computes a unary op of a kernel with vForce.
       #
       # @param kernel [Kernel]
@@ -110,6 +130,18 @@ module Maurograd
           !merged.empty? && merged.last[1] == 1
         end
 
+        # Scratch accumulators: reduction id => [offset, bytes], for f32 and
+        # i32 sums (8 bytes an element of the result).
+        def self.scratch_offsets(kernel)
+          offset = 0
+          kernel.outputs.each_with_object({}) do |v, acc|
+            next unless v.kind == :reduce && v.op == :reduce_sum && v.dtype != :f64
+
+            acc[v.id] = [offset, 8 * v.size]
+            offset += 8 * v.size
+          end
+        end
+
         def initialize(kernel, vforce)
           @k = kernel
           @vforce = vforce
@@ -120,14 +152,29 @@ module Maurograd
           k = @k
           head = "void #{CEmitter.symbol(k)}(char **b, const int64_t *sz)"
           live = live_values
-          return "#{head} { (void)b; (void)sz; }\n" if k.size == 0 || k.outputs.empty?
+          reductions = k.outputs.select { |v| v.kind == :reduce }
+          # Nothing to compute but the results of reductions of nothing.
+          return "#{head} { (void)b; (void)sz; }\n" if k.outputs.empty? || (k.size == 0 && reductions.empty?)
 
-          runs = runs_of(instructions(live))
-          buffered = buffered(runs)
-          @rows = rows(live)
           lines = [head, "{", "    (void)sz;"]
-          k.inputs.each_with_index { |input, i| lines << "    const #{CTYPES[input.dtype]} *in#{i} = (const #{CTYPES[input.dtype]} *)b[#{i}];" }
+          k.inputs.each_with_index { |input, i| lines << "    const #{CTYPES[input.dtype]} *in#{i} = (const #{CTYPES[input.dtype]} *)b[#{i}];" } if k.size > 0
           k.outputs.each_with_index { |v, i| lines << "    #{CTYPES[v.dtype]} *restrict out#{i} = (#{CTYPES[v.dtype]} *)b[#{k.inputs.size + i}];" }
+          scratch = KernelEmitter.scratch_offsets(k)
+          reductions.each { |r| lines.concat(reduction_setup(r, scratch[r.id])) }
+          body(lines, live) if k.size > 0
+          reductions.each { |r| lines.concat(reduction_result(r, scratch[r.id])) }
+          lines << "}"
+          lines.join("\n") + "\n"
+        end
+
+        private
+
+        # The loops over the iteration space.
+        def body(lines, live)
+          k = @k
+          runs = runs_of(instructions(live))
+          buffered = buffered(runs, live)
+          @rows = rows(live)
           buffered.each { |name, dtype| lines << "    #{CTYPES[dtype]} #{name}[#{TILE}];" }
           # pow's exponent, read from memory the optimizer can't see into:
           # given a constant exponent, compilers compute pow otherwise
@@ -164,13 +211,10 @@ module Maurograd
               lines << "        }"
             end
           end
+          k.outputs.each { |r| lines.concat(reduction_pass(r)) if r.kind == :reduce }
           lines << "    }"
           lines << "    }"
-          lines << "}"
-          lines.join("\n") + "\n"
         end
-
-        private
 
         # The ops the outputs need.
         def live_values
@@ -178,11 +222,184 @@ module Maurograd
           stack = @k.outputs.dup
           until stack.empty?
             v = stack.pop
-            next if live[v.id] || v.kind != :op
+            next if live[v.id] || (v.kind != :op && v.kind != :reduce)
             live[v.id] = true
             stack.concat(v.operands)
           end
           live
+        end
+
+        # A reduction's blocks, as the backend's iterator merges the axes:
+        # [the innermost block's extent, whether it is reduced, the outer
+        # blocks ([extent, the output's stride along it, 0 if reduced]),
+        # outermost first].
+        def blocks(r)
+          axes = r.attrs[:axes]
+          blocks = []
+          @k.shape.each_with_index do |d, axis|
+            next if d == 1
+
+            reduced = axes.include?(axis)
+            if !blocks.empty? && blocks.last[1] == reduced
+              blocks.last[0] *= d
+            else
+              blocks << [d, reduced]
+            end
+          end
+          blocks = [[1, true]] if blocks.empty?
+          stride = 1
+          strided = blocks.reverse.map do |d, reduced|
+            s = reduced ? 0 : stride
+            stride *= d unless reduced
+            [d, s]
+          end.reverse
+          inner, = strided.pop
+          [inner, blocks.last[1], strided]
+        end
+
+        # The accumulator's C type.
+        def acc_type(r)
+          return CTYPES[r.dtype] if r.op == :reduce_max
+
+          (r.dtype == :i32) ? "int64_t" : "double"
+        end
+
+        # Declarations and the accumulator's initial values.
+        def reduction_setup(r, scratch)
+          j = r.id
+          o = @k.outputs.index(r)
+          t = acc_type(r)
+          lines = []
+          if scratch
+            lines << "    #{t} *restrict ac#{j} = (#{t} *)(b[#{@k.inputs.size + @k.outputs.size}] + #{scratch[0]});"
+          else
+            lines << "    #{t} *restrict ac#{j} = out#{o};"
+            init = if r.op == :reduce_sum then "0.0"
+            elsif r.dtype == :i32 then "INT32_MIN"
+            else "(#{t})-INFINITY"
+            end
+            lines << "    for (int64_t k = 0; k < #{r.size}; k++) ac#{j}[k] = #{init};"
+          end
+          return lines if @k.size == 0
+
+          _, inner_reduced, outer = blocks(r)
+          lines << "    int64_t rp#{j} = 0, rk#{j} = 0;"
+          outer.each_index { |n| lines << "    int64_t rc#{j}_#{n} = 0;" }
+          if inner_reduced
+            lines << "    #{t} ra#{j}[8] = {0};"
+            lines << "    int rn#{j} = 0;" if r.op == :reduce_max && r.dtype != :i32
+          end
+          lines
+        end
+
+        # The result from the accumulator, where they differ.
+        def reduction_result(r, scratch)
+          return [] unless scratch
+
+          o = @k.outputs.index(r)
+          ["    for (int64_t k = 0; k < #{r.size}; k++) out#{o}[k] = (#{CTYPES[r.dtype]})ac#{r.id}[k];"]
+        end
+
+        # The tile's elements of the reduction's operand (t<id>[0, n)), taken
+        # in: each run of the innermost block, or what of it the tile holds.
+        def reduction_pass(r)
+          j = r.id
+          x = r.operands.first
+          inner, inner_reduced, outer = blocks(r)
+          t = acc_type(r)
+          ct = CTYPES[r.dtype]
+          float = r.dtype != :i32
+          max = r.op == :reduce_max
+          src = "t#{x.id}[d + q]"
+          lines = ["{", "    int i = 0;", "    while (i < n) {",
+            "        int64_t q = rp#{j}, e = rp#{j} + (n - i);",
+            "        if (e > #{inner}) e = #{inner};",
+            "        const int64_t d = i - q;"]
+          if inner_reduced
+            lane = if !max
+              ->(l, v) { "ra#{j}[#{l}] += (#{t})#{v};" }
+            elsif float
+              ->(l, v) { "{ const #{ct} v = #{v}; rn#{j} |= v != v; ra#{j}[#{l}] = v > ra#{j}[#{l}] ? v : ra#{j}[#{l}]; }" }
+            else
+              ->(l, v) { "{ const #{ct} v = #{v}; ra#{j}[#{l}] = v > ra#{j}[#{l}] ? v : ra#{j}[#{l}]; }" }
+            end
+            if max
+              lines << "        if (q == 0) {"
+              lines << "            const #{ct} m = ac#{j}[rk#{j}];"
+              lines << "            for (int l = 0; l < 8; l++) ra#{j}[l] = m;"
+              lines << "            rn#{j} = m != m;" if float
+              lines << "        }"
+            end
+            chunked = inner / 8 * 8
+            if chunked > 0
+              lines << "        for (; q < e && q < #{chunked} && (q & 7); q++) #{lane.call("q & 7", src)}"
+              lines << "        for (; q + 8 <= e && q < #{chunked}; q += 8)"
+              lines << "            for (int l = 0; l < 8; l++) #{lane.call("l", "t#{x.id}[d + q + l]")}"
+              lines << "        for (; q < e && q < #{chunked}; q++) #{lane.call("q & 7", src)}"
+            end
+            lines << "        for (; q < e; q++) #{lane.call(0, src)}" if chunked < inner
+            lines << "        i += (int)(e - rp#{j});"
+            lines << "        rp#{j} = e;"
+            lines << "        if (e == #{inner}) {"
+            if max
+              lines << "            for (int l = 1; l < 8; l++) ra#{j}[0] = ra#{j}[l] > ra#{j}[0] ? ra#{j}[l] : ra#{j}[0];"
+              lines << (float ? "            ac#{j}[rk#{j}] = rn#{j} ? (#{ct})NAN : ra#{j}[0];" : "            ac#{j}[rk#{j}] = ra#{j}[0];")
+            else
+              lines << "            #{t} sum = 0;"
+              lines << "            for (int l = 0; l < 8; l++) sum += ra#{j}[l];"
+              lines << "            ac#{j}[rk#{j}] += sum;"
+              lines << "            for (int l = 0; l < 8; l++) ra#{j}[l] = 0;"
+            end
+          else
+            lines << "        const #{ct} *restrict x = t#{x.id} + i;"
+            lines << "        #{t} *restrict a = ac#{j} + rk#{j} + q;"
+            lines << "        const int64_t m = e - q;"
+            lines << if !max
+              "        for (int64_t k = 0; k < m; k++) a[k] += (#{t})x[k];"
+            elsif float
+              "        for (int64_t k = 0; k < m; k++) { const #{ct} v = x[k], w = a[k]; a[k] = (v > w || v != v) ? v : w; }"
+            else
+              "        for (int64_t k = 0; k < m; k++) { const #{ct} v = x[k], w = a[k]; a[k] = v > w ? v : w; }"
+            end
+            lines << "        q = e;"
+            lines << "        i += (int)(e - rp#{j});"
+            lines << "        rp#{j} = e;"
+            lines << "        if (e == #{inner}) {"
+          end
+          lines << "            rp#{j} = 0;"
+          lines.concat(advance(j, outer, outer.size - 1, "            "))
+          lines << "        }"
+          lines << "    }"
+          if inner_reduced
+            # The lanes in a local array while the tile is taken in, so that
+            # the compiler keeps them in registers (vectors).
+            lines.map! { |l| l.gsub("ra#{j}", "p").gsub("rn#{j}", "nan") }
+            load = ["    #{t} p[8];", "    for (int l = 0; l < 8; l++) p[l] = ra#{j}[l];"]
+            store = ["    for (int l = 0; l < 8; l++) ra#{j}[l] = p[l];"]
+            if max && float
+              load << "    int nan = rn#{j};"
+              store << "    rn#{j} = nan;"
+            end
+            lines.insert(2, *load)
+            lines.insert(-1, *store)
+          end
+          lines << "}"
+          lines.map { |l| "        #{l}" }
+        end
+
+        # The next run's output offset: an odometer over the outer blocks.
+        def advance(j, outer, n, indent)
+          return [] if n < 0
+
+          d, s = outer[n]
+          step = (s == 0) ? [] : ["rk#{j} += #{s};"]
+          back = (s == 0) ? [] : ["rk#{j} -= #{s * (d - 1)};"]
+          return ["#{indent}if (++rc#{j}_#{n} < #{d}) { #{step.join(" ")} } else { rc#{j}_#{n} = 0; #{back.join(" ")} }"] if n == 0
+
+          ["#{indent}if (++rc#{j}_#{n} < #{d}) { #{step.join(" ")} } else {",
+            "#{indent}    rc#{j}_#{n} = 0; #{back.join(" ")}",
+            *advance(j, outer, n - 1, indent + "    "),
+            "#{indent}}"]
         end
 
         # [:let, v] computes v; [:neg, v] its operand negated into a tile
@@ -192,7 +409,7 @@ module Maurograd
         def instructions(live)
           out = []
           @k.values.each do |v|
-            next unless live[v.id]
+            next unless live[v.id] && v.kind == :op
 
             if @vforce && KernelEmitter.vforce_for?(@k, v)
               x = v.operands.first
@@ -216,9 +433,9 @@ module Maurograd
           instructions.chunk_while { |a, b| a[0] != :vforce && b[0] != :vforce }.to_a
         end
 
-        # Tile buffers: values used outside the run that computes them, or
-        # by vForce, and vForce's own.
-        def buffered(runs)
+        # Tile buffers: values used outside the run that computes them, by
+        # vForce or by reductions, and vForce's own.
+        def buffered(runs, live)
           defined_in = {}
           buffers = {}
           runs.each_with_index do |run, r|
@@ -244,6 +461,7 @@ module Maurograd
               operands.each { |x| buffers["t#{x.id}"] = x.dtype if x.kind == :op && defined_in[x.id] != r }
             end
           end
+          @k.values.each { |v| buffers["t#{v.operands.first.id}"] = v.dtype if v.kind == :reduce && live[v.id] }
           buffers
         end
 
@@ -251,7 +469,17 @@ module Maurograd
           case ins[0]
           when :let
             v = ins[1]
-            lines = ["const #{CTYPES[v.dtype]} v#{v.id} = #{expression(v, v.operands.map { |x| ref(x) })};"]
+            # Operands in memory are loaded first: an expression may read
+            # one in a branch only (relu_grad), which the compiler won't
+            # load unconditionally, and so won't vectorize.
+            lines = []
+            args = v.operands.each_with_index.map do |x, k|
+              next ref(x) if x.kind == :literal || (x.kind == :op && @local[x.id])
+
+              lines << "const #{CTYPES[x.dtype]} a#{v.id}_#{k} = #{ref(x)};"
+              "a#{v.id}_#{k}"
+            end
+            lines << "const #{CTYPES[v.dtype]} v#{v.id} = #{expression(v, args)};"
             lines << "t#{v.id}[i] = v#{v.id};" if buffered.key?("t#{v.id}")
             @local[v.id] = true
             lines

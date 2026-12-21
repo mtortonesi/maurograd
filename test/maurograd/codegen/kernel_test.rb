@@ -40,7 +40,10 @@ describe Maurograd::Codegen::Kernel do
     end
   end
 
-  def array(shape, dtype, seed) = cpu.reshape(cpu.array(values(shape.inject(1, :*), dtype, seed), dtype), shape)
+  def array(shape, dtype, seed)
+    n = shape.inject(1, :*)
+    cpu.reshape(cpu.array(values([n, 24].max, dtype, seed).first(n), dtype), shape)
+  end
 
   # The bits of x's elements, every NaN as one NaN: compilers don't keep
   # the sign or payload of a NaN (LLVM folds x / -y into -(x / y)), in
@@ -276,6 +279,74 @@ describe Maurograd::Codegen::Kernel do
     end
   end
 
+  with "reductions" do
+    # Sums and maxima over every set of axes, of x * b (b broadcast along
+    # the outer axes, so that wide kernels loop over rows) and of exp(x)
+    # (vForce in f32), against the backend's kernels.
+    def check_reductions(shape, dtype, seed)
+      inner = [shape.last]
+      x = array(shape, dtype, seed)
+      b = array(inner, dtype, seed + 1)
+      axes = (1..shape.size).flat_map { |n| (0...shape.size).to_a.combination(n).to_a }
+      kernels = []
+      expected = []
+      axes.each_with_index do |ax, j|
+        k = subject.new("r#{j}", shape)
+        xi = k.input(dtype, shape)
+        bi = k.apply(:broadcast_to, k.input(dtype, inner), shape: shape)
+        product = k.apply(:mul, xi, bi)
+        k.output(k.apply(:reduce_sum, product, axes: ax, keepdims: j.odd?))
+        k.output(k.apply(:reduce_max, product, axes: ax, keepdims: j.even?))
+        kernels << k
+        backend_product = cpu.mul(x, b)
+        expected << [cpu.reduce_sum(backend_product, ax, j.odd?), cpu.reduce_max(backend_product, ax, j.even?)]
+        next if dtype == :i32
+
+        exp = k.apply(:exp, xi)
+        k.output(exp)
+        k.output(k.apply(:reduce_sum, exp, axes: ax, keepdims: false))
+        expected.last.push(cpu.exp(x), cpu.reduce_sum(cpu.exp(x), ax, false))
+      end
+      runners = build(kernels)
+      runners.zip(expected).each do |runner, want|
+        got = runner.call([x, b])
+        expect(got.map(&:shape)).to be == want.map(&:shape)
+        expect(got.map { |a| bits(a) }).to be == want.map { |a| bits(a) }
+      end
+    end
+
+    it "breaks ties between signed zeros as the backend does, and sums tails as it does" do
+      [[300], [5, 37], [37, 5], [3, 20, 7], [64, 8]].each_with_index do |shape, i|
+        %i[f32 f64].each do |dtype|
+          rng = Random.new(i)
+          n = shape.inject(1, :*)
+          # Maxima of zeros of either sign among negatives; sums of values
+          # of every magnitude, which round differently in other orders.
+          zeros = cpu.reshape(cpu.array(Array.new(n) { [0.0, -0.0, -0.0, -1.0, -rng.rand].sample(random: rng) }, dtype), shape)
+          wide = cpu.reshape(cpu.array(Array.new(n) { (rng.rand - 0.5) * 10.0**rng.rand(-8..8) }, dtype), shape)
+          axes = (1..shape.size).flat_map { |m| (0...shape.size).to_a.combination(m).to_a }
+          kernels = axes.each_with_index.map do |ax, j|
+            k = subject.new("z#{j}", shape)
+            k.output(k.apply(:reduce_max, k.apply(:neg, k.apply(:neg, k.input(dtype, shape))), axes: ax, keepdims: false))
+            k.output(k.apply(:reduce_sum, k.apply(:neg, k.input(dtype, shape)), axes: ax, keepdims: false))
+            k
+          end
+          build(kernels).zip(axes).each do |runner, ax|
+            got = runner.call([zeros, wide])
+            want = [cpu.reduce_max(zeros, ax, false), cpu.reduce_sum(cpu.neg(wide), ax, false)]
+            expect([shape, ax, got.map { |a| bits(a) }]).to be == [shape, ax, want.map { |a| bits(a) }]
+          end
+        end
+      end
+    end
+
+    it "sums and maximizes as the backend does, over every set of axes, in rows and tiles" do
+      [[1], [9], [1000], [3, 1, 5], [8, 700], [700, 8], [2, 3, 4, 5], [4, 3, 1, 70], [33, 6, 5, 5]].each_with_index do |shape, i|
+        %i[f32 f64 i32].each_with_index { |dtype, d| check_reductions(shape, dtype, (10 * i) + d) }
+      end
+    end
+  end
+
   with "the kernel IR" do
     it "prints a kernel" do
       k = subject.new("p", [2, 3])
@@ -289,6 +360,22 @@ describe Maurograd::Codegen::Kernel do
           %2 = exp(%1) : f32[2, 3]
           %3 = pow(%2, exponent: 2) : f32[2, 3]
           return %3
+        }
+      IR
+    end
+
+    it "prints reductions" do
+      k = subject.new("r", [2, 3])
+      y = k.apply(:exp, k.input(:f32, [2, 3]))
+      k.output(k.apply(:reduce_sum, y, axes: [1], keepdims: true))
+      k.output(k.apply(:reduce_max, y, axes: [0, 1], keepdims: false))
+      expect(k.to_s).to be == <<~IR.chomp
+        kernel @r [2x3] {
+          %0 = input 0 : f32[2, 3] @0+[3, 1]
+          %1 = exp(%0) : f32[2, 3]
+          %2 = reduce_sum(%1, axes: [1], keepdims: true) : f32[2, 1]
+          %3 = reduce_max(%1, axes: [0, 1], keepdims: false) : f32[]
+          return %2, %3
         }
       IR
     end
@@ -311,6 +398,17 @@ describe Maurograd::Codegen::Kernel do
       expect { k.output(x) }.to raise_exception(ArgumentError, message: be =~ /only computed values/)
       expect { k.literal(1.5, :i32) }.to raise_exception(ArgumentError, message: be =~ /not an i32/)
       expect { subject.new("1x", [2]) }.to raise_exception(ArgumentError, message: be =~ /C identifier/)
+      e = k.apply(:exp, x)
+      sum = k.apply(:reduce_sum, e, axes: [0], keepdims: false)
+      expect { k.apply(:reduce_sum, x, axes: [0], keepdims: false) }.to raise_exception(ArgumentError, message: be =~ /reduces computed values only/)
+      expect { k.apply(:neg, sum) }.to raise_exception(ArgumentError, message: be =~ /only written out/)
+      expect { k.apply(:reduce_max, sum, axes: [0], keepdims: false) }.to raise_exception(ArgumentError, message: be =~ /only written out/)
+      [[], [2], [1, 0], [0, 0], nil].each do |axes|
+        expect { k.apply(:reduce_sum, e, axes: axes, keepdims: false) }.to raise_exception(ArgumentError, message: be =~ /aren't sorted axes/)
+      end
+      expect { k.apply(:reduce_sum, e, axes: [0], keepdims: nil) }.to raise_exception(ArgumentError, message: be =~ /keepdims/)
+      expect { k.apply(:reduce_sum, e, axes: [0]) }.to raise_exception(ArgumentError, message: be =~ /attributes/)
+      expect(k.output(sum)).to be_equal(sum)
       other = subject.new("other", [2, 3])
       expect { k.apply(:exp, other.input(:f32, [2, 3])) }.to raise_exception(ArgumentError, message: be =~ /isn't a value of kernel bad/)
     end
@@ -332,11 +430,15 @@ describe Maurograd::Codegen::Kernel do
       expect(build([k1]).first.accepts?([cpu.slice(x, 0, 1, 2)])).to be == true
     end
 
-    it "writes empty kernels for no elements" do
+    it "writes empty kernels for no elements, and reductions of nothing" do
       k = subject.new("empty", [0, 3])
-      k.output(k.apply(:exp, k.input(:f32, [0, 3])))
+      y = k.apply(:exp, k.input(:f32, [0, 3]))
+      k.output(y)
+      k.output(k.apply(:reduce_sum, y, axes: [0], keepdims: false))
+      k.output(k.apply(:reduce_max, y, axes: [0], keepdims: true))
       out = build([k]).first.call([cpu.reshape(cpu.array([], :f32), [0, 3])])
-      expect(out.map(&:shape)).to be == [[0, 3]]
+      expect(out.map(&:shape)).to be == [[0, 3], [3], [1, 3]]
+      expect(out.drop(1).map { |a| a.to_a.flatten }).to be == [[0.0] * 3, [-Float::INFINITY] * 3]
     end
   end
 end
