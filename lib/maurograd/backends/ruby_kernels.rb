@@ -17,6 +17,9 @@ module Maurograd
 
         module_function
 
+        # Whether Ruby has Math.log1p (Ruby 4.0 does, 3.3 and 3.4 don't).
+        LOG1P = Math.respond_to?(:log1p)
+
         # --- Unary --------------------------------------------------------------
 
         # (see CPU::Kernels.neg)
@@ -32,7 +35,7 @@ module Maurograd
         def log(x) = float_unary(:log, x) { |v| (v < 0) ? Float::NAN : Math.log(v) }
 
         # (see CPU::Kernels.log1p): NaN below -1.
-        def log1p(x) = float_unary(:log1p, x) { |v| (v < -1) ? Float::NAN : Math.log1p(v) }
+        def log1p(x) = float_unary(:log1p, x) { |v| (v < -1) ? Float::NAN : log1p_value(v) }
 
         # (see CPU::Kernels.sin)
         def sin(x) = float_unary(:sin, x) { |v| Math.sin(v) }
@@ -772,6 +775,28 @@ module Maurograd
           return Float::NAN if v < 0
 
           v.zero? ? v : Math.sqrt(v)
+        end
+
+        # log(1 + v), through Math.log1p where Ruby has it (Ruby 4.0), else
+        # log1p_fallback.
+        #
+        # @private
+        def log1p_value(v) = LOG1P ? Math.log1p(v) : log1p_fallback(v)
+
+        # log(1 + v), for v >= -1, for Rubies without Math.log1p (before
+        # 4.0): within two ulps of C's log1p, and as C's at the edges. It is
+        # log(u) * (v / (u - 1)), u = 1 + v (Goldberg, 1991): the rounding
+        # of 1 + v cancels out of the quotient. That gives -Infinity at -1,
+        # where u is 0 (1 + v is exact near -1); v itself where 1 + v rounds
+        # to 1, +-0 included; and infinities and NaN unchanged.
+        #
+        # @private
+        def log1p_fallback(v)
+          return v if v.nan? || v.infinite?
+
+          u = 1.0 + v
+          d = u - 1.0
+          d.zero? ? v : Math.log(u) * (v / d)
         end
 
         # The size of a square matrix.

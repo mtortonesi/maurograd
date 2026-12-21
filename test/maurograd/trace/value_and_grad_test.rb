@@ -2,7 +2,8 @@ require "ir_gradcheck"
 
 # Maurograd.value_and_grad and Maurograd.grad's function form: the
 # gradients of functions, compiled, against eager Maurograd.grad, bit for
-# bit (on MLX, within a few ulps for pow: see IRGradCheck#mlx_inexact?).
+# bit (on MLX, within a few ulps for pow, log1p and normal draws: see
+# IRGradCheck#mlx_inexact?).
 describe "Maurograd.value_and_grad" do
   include IRGradCheck
 

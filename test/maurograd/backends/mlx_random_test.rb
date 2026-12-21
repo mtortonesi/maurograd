@@ -22,6 +22,11 @@ describe "MLX backend random key" do
 
   def bits(x) = backend.to_host(x).to_binary
 
+  # Float32 values from bits, and the largest distance between two lists
+  # of them, in ulps.
+  def floats(b) = b.unpack("e*")
+  def ulps(a, b) = floats(a).zip(floats(b)).map { |x, y| ([x].pack("e").unpack1("l<") - [y].pack("e").unpack1("l<")).abs }.max
+
   # One draw of each kind, through the kernels and the backend's methods.
   def draws
     k = backend.ir_kernels
@@ -107,7 +112,9 @@ describe "MLX backend random key" do
       backend.random_key, y = f.call([backend.random_key, zeros])
       bits(y)
     end
-    expect(compiled).to be == eager
+    # The same draws, within the ulps a compiled random_normal may be off
+    # (see IRGradCheck::MLX_INEXACT_OPS), but new ones at every call.
+    expect(compiled.zip(eager).map { |c, e| ulps(c, e) }.max).to be <= 4
     expect(compiled.uniq.size).to be == 3
     expect(calls).to be == 1
   end

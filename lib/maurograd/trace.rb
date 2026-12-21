@@ -829,7 +829,7 @@ module Maurograd
       # @return [Trace::Array]
       def concat(arrays, axis) = @ir_kernels.concat(arrays, axis)
 
-      # (see Backends::CPU.sum)
+      # The sum over all elements or the given axes (see Backends::CPU.sum).
       #
       # @param x [Trace::Array]
       # @param axis [Integer, ::Array<Integer>, nil]
@@ -837,7 +837,7 @@ module Maurograd
       # @return [Trace::Array]
       def sum(x, axis: nil, keepdims: false) = @ir_kernels.reduce_sum(float(x), axis.nil? ? nil : Array(axis), keepdims)
 
-      # (see Backends::CPU.mean)
+      # The mean over all elements or the given axes (see Backends::CPU.mean).
       #
       # @param x [Trace::Array]
       # @param axis [Integer, ::Array<Integer>, nil]
@@ -848,7 +848,7 @@ module Maurograd
         sum(x, axis: axes, keepdims: keepdims) / axes.reduce(1) { |n, a| n * x.shape[a] }
       end
 
-      # (see Backends::CPU.max)
+      # The maximum over all elements or the given axes (see Backends::CPU.max).
       #
       # @param x [Trace::Array]
       # @param axis [Integer, ::Array<Integer>, nil]

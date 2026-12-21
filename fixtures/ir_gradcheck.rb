@@ -120,11 +120,14 @@ module IRGradCheck
     host_array(values, x.shape, x.dtype)
   end
 
-  # Ops whose results MLX computes differently, in the last bits, inside a
-  # compiled function (Backends::MLX::Compiled) than eagerly: pow, which
-  # MLX's compiled kernels evaluate with other math than its precompiled
-  # ones.
-  MLX_INEXACT_OPS = %i[pow].freeze
+  # Ops whose results MLX may compute differently, in the last bits,
+  # inside a compiled function (Backends::MLX::Compiled) than eagerly:
+  # MLX compiles a compiled function's kernels when it first runs, with
+  # the system's Metal compiler, while its eager kernels come precompiled.
+  # pow is evaluated with other math everywhere; log1p, and random_normal
+  # (an inverse error function of uniform draws), only with some Metal
+  # compilers: GitHub's macOS 26 runners give them 1-2 ulps off.
+  MLX_INEXACT_OPS = %i[pow log1p random_normal].freeze
 
   # Whether a trace runs lowered to MLX with ops of MLX_INEXACT_OPS, whose
   # results then match eager mode's only up to a few float32 ulps.

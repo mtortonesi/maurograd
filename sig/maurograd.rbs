@@ -733,6 +733,8 @@ module Maurograd
         def self.lu_decompose: (array a) -> [::Array[Float], ::Array[Integer], bool]
         def self.lu_solve: (::Array[Float] lu, ::Array[Integer] perm, Integer n, ::Array[value] b, Integer cols) -> ::Array[Float]
         def self.sqrt_value: (Float v) -> Float
+        def self.log1p_value: (Float v) -> Float
+        def self.log1p_fallback: (Float v) -> Float
         def self.square!: (Symbol name, array a) -> Integer
         def self.float!: (Symbol name, array x) -> void
         def self.same_dtype!: (Symbol name, array a, array b) -> void

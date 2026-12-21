@@ -2,8 +2,9 @@ require "ir_gradcheck"
 
 # Every op traced (forward and backward) and run, against eager on the same
 # backend: the same results and gradients, bit for bit (on MLX, where the
-# trace is lowered, within a few ulps for pow: see IRGradCheck#mlx_inexact?). The cases are the
-# gradient rules' (IRGradCheck.cases), plus the ops without gradients.
+# trace is lowered, within a few ulps for pow, log1p and normal draws: see
+# IRGradCheck#mlx_inexact?). The cases are the gradient rules'
+# (IRGradCheck.cases), plus the ops without gradients.
 describe "Tracing every op" do
   include IRGradCheck
 

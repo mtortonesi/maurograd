@@ -88,7 +88,7 @@ module Maurograd
       # @raise [Error] when checking, for a kernel result of the wrong type
       def call(*args) = run(args)
 
-      # (see #call)
+      # Runs the plan, with the arguments in one Array (see #call).
       #
       # @param args [Array<Object>]
       # @return [Array<Object>]

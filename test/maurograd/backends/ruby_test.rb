@@ -233,6 +233,28 @@ describe Maurograd::Backends::Ruby do
       end
     end
 
+    # Rubies before 4.0 have no Math.log1p: the backend's log1p then
+    # computes it itself. Against the C kernels' log1p, wherever Ruby runs.
+    it "computes log1p without Math.log1p within 2 ulps of C's, and exactly at the edges" do
+      ulps = ->(a, b) { (a == b) ? 0 : ([a].pack("G").unpack1("q>") - [b].pack("G").unpack1("q>")).abs }
+      random = Random.new(5)
+      values = Array.new(2000) { (random.rand < 0.5) ? -random.rand : 10**random.rand(-20.0..20.0) } +
+        Array.new(500) { -1 + 10**-random.rand(16.0) } +
+        [1e-17, -1e-17, 5e-324, 1e-300, 1e300, Float::MAX, -0.9999999999999999]
+      want = cpu_kernels.log1p(Maurograd::CPU.array(values, :f64)).to_a
+      got = values.map { |v| ruby_kernels.log1p_fallback(v) }
+      expect(got.zip(want).map { |g, w| ulps.call(g, w) }.max).to be <= 2
+
+      edges = [-1.0, -0.0, 0.0, inf, nan]
+      expect(edges.map { |v| exact_value(ruby_kernels.log1p_fallback(v)) }).to be == exact(cpu_kernels.log1p(Maurograd::CPU.array(edges, :f64))).last
+
+      # float32, which the Ruby backend computes in double precision and
+      # rounds: as C's double log1p, rounded.
+      values32 = Maurograd::CPU.array(values, :f32).to_a.select { |v| v > -1 }
+      rounded = ->(a) { Maurograd::CPU.array(a, :f32).to_a }
+      expect(rounded.call(values32.map { |v| ruby_kernels.log1p_fallback(v) })).to be == rounded.call(cpu_kernels.log1p(Maurograd::CPU.array(values32, :f64)).to_a)
+    end
+
     it "wraps i32 arithmetic around at 32 bits" do
       a = both([7, -7, 2147483647, -2147483648], :i32)
       b = both([1, 1, 2, -1], :i32)

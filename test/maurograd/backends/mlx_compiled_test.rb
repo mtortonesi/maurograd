@@ -1,8 +1,8 @@
 require "ir_gradcheck"
 
 # Backends::MLX::Compiled, IR functions lowered to MLX: against
-# IR::Interpreter, the reference, bit for bit (but pow: see
-# IRGradCheck::MLX_INEXACT_OPS); random draws threaded through the
+# IR::Interpreter, the reference, bit for bit (but pow, log1p and normal
+# draws: see IRGradCheck::MLX_INEXACT_OPS); random draws threaded through the
 # backend's key; one_hot's check; Trace's use of it.
 describe Maurograd::Backends do
   include IRGradCheck

@@ -278,20 +278,21 @@ module Maurograd
     # backward, Hessian-vector products); otherwise they require no grad.
     # The graph is kept either way: it can be differentiated again.
     #
-    # @param outputs [Tensor, Array<Tensor>] that require grad
-    # @param inputs [Tensor, Array<Tensor>] that require grad (leaves or not)
-    # @param grad_outputs [Tensor, native array, Array, nil] each output's
-    #   gradient (one per output in an Array); nil: ones, for scalar outputs
-    # @param create_graph [Boolean] record the gradient computation
-    # @param allow_unused [Boolean] give nil for an input the outputs
-    #   don't depend on, instead of raising
-    # @return [Tensor, Array<Tensor, nil>] one per input (a Tensor for a
-    #   single input given as a Tensor)
-    # @raise [ArgumentError] for inputs or outputs that don't require grad,
-    #   an unused input (unless allow_unused), mismatched gradients, or an
-    #   omitted gradient of a non-scalar output
-    # @raise [NotImplementedError] through an op without a gradient rule
-    #   (such as maxpool2d_grad, in second derivatives through max pooling)
+    # @overload grad(outputs, inputs, grad_outputs: nil, create_graph: false, allow_unused: false)
+    #   @param outputs [Tensor, Array<Tensor>] that require grad
+    #   @param inputs [Tensor, Array<Tensor>] that require grad (leaves or not)
+    #   @param grad_outputs [Tensor, native array, Array, nil] each output's
+    #     gradient (one per output in an Array); nil: ones, for scalar outputs
+    #   @param create_graph [Boolean] record the gradient computation
+    #   @param allow_unused [Boolean] give nil for an input the outputs
+    #     don't depend on, instead of raising
+    #   @return [Tensor, Array<Tensor, nil>] one per input (a Tensor for a
+    #     single input given as a Tensor)
+    #   @raise [ArgumentError] for inputs or outputs that don't require grad,
+    #     an unused input (unless allow_unused), mismatched gradients, or an
+    #     omitted gradient of a non-scalar output
+    #   @raise [NotImplementedError] through an op without a gradient rule
+    #     (such as maxpool2d_grad, in second derivatives through max pooling)
     #
     # @overload grad(argnums: 0, has_aux: false, backend: nil) { |*args| ... }
     #   The function form: a compiled function giving the gradients of
