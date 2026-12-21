@@ -22,9 +22,12 @@ on Tensors (a model's forward pass, or a whole training step with its
 optimizer) into an IR function once, optimizes it, and from then on runs
 it as a plan of kernel calls, without running the Ruby code, recording
 autograd graphs or checking ops again, with the same results as eager
-mode, bit for bit. On the MLX backend, the plan runs inside a function
-compiled by MLX itself, which fuses elementwise operations into GPU
-kernels. Eager mode stays the default and is unchanged.
+mode, bit for bit. On the CPU backend, chains of elementwise operations,
+and the sums and maxima at their end, run as C kernels Maurograd generates
+and compiles at runtime, each in one pass over memory. On the MLX backend,
+the plan runs inside a function compiled by MLX itself, which fuses
+elementwise operations into GPU kernels. Eager mode stays the default and
+is unchanged.
 
 Maurograd no longer depends on Numo. The CPU backend has its own arrays,
 `Maurograd::CPU::Array`, and kernels, in the `maurograd_cpu` C extension,
@@ -120,18 +123,46 @@ TruffleRuby, on the CPU and Ruby backends (and on MLX).
   - `Compiled#trace` and `#function` show the trace and the optimized IR
     function a call runs.
 
-  Compiled code runs faster where Ruby's per-op overhead dominates, and
-  about as fast as eager where the kernels' time does. Its time as a
+  Compiled code runs faster where Ruby's per-op overhead dominates, or
+  elementwise operations' passes over memory, and about as fast as eager
+  where convolutions and matrix products take the time. Its time as a
   fraction of eager's (`bench/ab.rb`, M5, CRuby, CPU):
 
   | Workload | Compiled / eager |
   |---|---|
-  | A chain of 301 small ops, forward and backward | 0.08 |
-  | maurograd-dgm's flow matching on 2D toy data, training step | 0.56 |
-  | The same model, sampling | 0.46 |
-  | MLP 784-256-256-10, batch 128, training step | 0.78 |
-  | LeNet-5, batch 128, training step | 0.94 |
-  | maurograd-dgm's DDPM UNet, training step | 0.98 |
+  | A chain of 301 small ops, forward and backward | 0.013 |
+  | maurograd-dgm's flow matching on 2D toy data, training step | 0.37 |
+  | The same model, sampling | 0.37 |
+  | MLP 784-256-256-10, batch 128, training step | 0.52 |
+  | LeNet-5, batch 128, training step | 0.99 |
+  | maurograd-dgm's DDPM UNet, training step | 0.96 |
+
+  On the CPU backend, compiled code fuses: a chain of elementwise
+  operations whose results have one shape (arithmetic, `exp`, `log`,
+  `tanh`, `relu` and the other elementwise ops, casts, the gradients of
+  activations), the broadcasts, transposes, reshapes, slices and scalar
+  constants feeding it, and the sums and maxima of its values
+  (`reduce_sum`, `reduce_max`, so `sum` and `mean` too) run as one C
+  kernel, generated for the function, which keeps intermediate values in
+  registers and writes only the values used elsewhere. Kernels are
+  compiled with the C compiler Ruby was built with (`MAUROGRAD_CC`
+  overrides it), loaded by the `maurograd_cpu` extension itself (no
+  Fiddle, so on TruffleRuby too), and cached on disk
+  (`MAUROGRAD_CACHE_DIR`, else `$XDG_CACHE_HOME/maurograd/kernels`, else
+  `~/.cache/maurograd/kernels`): the first trace of a function takes a
+  compile, about 0.1 s, later processes load it. The results are eager
+  mode's, bit for bit: every operation computes what the eager kernel
+  computes, with the same vector math (vForce on macOS) where the eager
+  kernel uses it, and sums add their elements in the eager kernel's
+  order. `MAUROGRAD_FUSE=0` turns fusion off (compiled code then runs a
+  kernel per op, as before); without a C compiler, compiled code runs
+  unfused and says so once. A kernel checks the layouts of its inputs at
+  every call and, given other ones (a transposed view passed in), runs
+  its operations one by one. Against compiled CPU steps running a kernel
+  per op (as before fusion): an MLP training step takes 0.72 of the
+  time, the flow-matching step 0.56 and its sampling 0.81, the chain of
+  small ops 0.17; LeNet and the UNet, whose time goes to convolutions,
+  are as fast (1.01, 0.99).
 
   On the MLX backend, compiled code is lowered to MLX: the plan runs
   inside a function compiled by MLX (`Maurograd::MLX.compile`, new), which
@@ -240,6 +271,11 @@ TruffleRuby, on the CPU and Ruby backends (and on MLX).
 
 ### Changed
 
+- The CPU extension is compiled without contracting multiplications and
+  additions into fused multiply-adds (`-ffp-contract=off`), as generated
+  kernels are, so that results don't depend on the compiler: on the CPU,
+  `tanh`'s gradient, batch and group normalization and normal random
+  draws change in their last bits.
 - Breaking: `Tensor#data` and `#grad` on the CPU backend are
   `Maurograd::CPU::Array`s, not Numo arrays. Code that called Numo methods
   on them can convert with `to_numo` (after `require "numo/narray"`) or

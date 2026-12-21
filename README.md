@@ -202,14 +202,22 @@ those drawn with Numo or Ruby's `Random` are drawn once, when the code is
 traced, and fixed. Code that reads tensor values while it is traced
 (`item`, `to_host`) raises `Maurograd::TraceError`: keep that outside.
 
-Compiling pays off where the time goes to Ruby rather than to the kernels:
-small tensors and many operations. On an M5's CPU, a flow-matching
-training step on 2D data takes 0.56 of eager mode's time, and sampling
-from it 0.46, while a LeNet step, whose time goes to its convolutions,
-takes 0.94.
+Compiling pays off where the time goes to Ruby rather than to the kernels
+(small tensors, many operations), or to elementwise operations. On the
+CPU, compiled code runs each chain of elementwise operations, with the
+sums and maxima at its end, as one C kernel that Maurograd generates,
+compiles with the C compiler Ruby was built with (`MAUROGRAD_CC` to pick
+another) and caches on disk (`MAUROGRAD_CACHE_DIR`, by default under
+`~/.cache/maurograd`), so that it passes over memory once instead of once
+per operation. On an M5's CPU, a flow-matching training step on 2D data
+takes 0.37 of eager mode's time, sampling from it 0.37 and an MLP
+training step 0.52, while a LeNet step, whose time goes to its
+convolutions, takes 0.99. The results are still eager mode's, bit for
+bit. `MAUROGRAD_FUSE=0` turns the generated kernels off; without a C
+compiler, compiled code runs without them and says so once.
 
-On the MLX backend, compiled code goes further: MLX compiles the whole
-function itself, fusing elementwise operations into GPU kernels. There a
+On the MLX backend, MLX compiles the whole function itself, fusing
+elementwise operations into GPU kernels. There a
 LeNet step takes 0.48 of eager mode's time, sampling the flow-matching
 model 0.14, and a DDPM UNet training step 0.70. Results are eager mode's,
 bit for bit, except where `**` is involved, which MLX's compiled kernels

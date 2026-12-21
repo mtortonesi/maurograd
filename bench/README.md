@@ -127,7 +127,9 @@ bundle exec ruby bench/ab.rb --base worktree --compile head --backends mlx --onl
 `--compile base`, `head` or `both` runs that side's workloads compiled
 (the version must have `Maurograd.compile`), and `worktree` names the
 working tree as either side: the last line compares the working tree's
-compiled steps with its eager ones.
+compiled steps with its eager ones. Compiled steps on the CPU run
+generated kernels; `MAUROGRAD_FUSE=0` in the environment runs both sides'
+compiled steps without them.
 
 - Each version runs from a source tree of its own: the working tree, or a
   commit exported into `tmp/ab/<sha>` (kept for later runs) with its native
