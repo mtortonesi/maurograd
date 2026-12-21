@@ -26,7 +26,10 @@ module Maurograd
     attr_reader :data
 
     # @return [native array, nil] dL/d(data), accumulated by backward; nil until then
-    attr_reader :grad
+    def grad
+      grad_read if @grad_watch
+      @grad
+    end
 
     # @return [Object, nil] the op that computed this tensor; nil for a leaf
     attr_accessor :creator
@@ -72,6 +75,11 @@ module Maurograd
       # so allocating eagerly would waste memory.
       @grad = nil
 
+      # (@grad_watch: while a trace records, the trace, until the gradient
+      # it started with is read or replaced; see #swap_for_trace. Set only
+      # on the state tensors a trace swaps, so as not to make every Tensor
+      # larger.)
+
       # The IR type of the data (#type), memoized.
       @type = nil
     end
@@ -80,19 +88,34 @@ module Maurograd
     # Trace.capture), which swaps a state tensor's for traced ones while it
     # records, and back afterwards.
     #
+    # With a watch (the trace), the tensor tells it (Trace#initial_grad_read)
+    # if the code reads the gradient it starts with, nil or not, before
+    # replacing it (#zero_grad, #grad=): a trace whose code never does
+    # serves calls whatever the gradients are.
+    #
     # @param data [native array]
     # @param backend [Module]
     # @param grad [native array, nil]
+    # @param watch [Trace, nil]
     # @return [Array(Object, Module, Object)] the previous data, backend and gradient
     # @private
-    def swap_for_trace(data, backend, grad)
+    def swap_for_trace(data, backend, grad, watch = nil)
       previous = [@data, @backend, @grad]
+      @grad_watch = watch
       @data = data
       @backend = backend
       @grad = grad
       @type = nil
       @eager = nil
       previous
+    end
+
+    # Stops telling a trace about the gradient (see #swap_for_trace).
+    #
+    # @return [void]
+    # @private
+    def unwatch_grad
+      @grad_watch = nil
     end
 
     # A Tensor around a native array of `backend`, without converting or
@@ -130,6 +153,7 @@ module Maurograd
     #   clears it
     # @return [native array, host data, nil] value
     def grad=(value)
+      @grad_watch = nil if @grad_watch
       @grad = value.nil? ? nil : @backend.from(value)
     end
 
@@ -285,6 +309,7 @@ module Maurograd
       # host arrays passed in by a caller).
       gradient = Tensor.to_native(gradient, @backend)
 
+      grad_read if @grad_watch
       @grad = @grad ? (@grad + gradient) : gradient
     end
 
@@ -296,7 +321,10 @@ module Maurograd
     #
     # @return [void]
     def zero_grad
-      @grad = @backend.zeros(shape) if @requires_grad
+      return unless @requires_grad
+
+      @grad_watch = nil if @grad_watch
+      @grad = @backend.zeros(shape)
     end
 
     # --- Operations ------------------------------------------------------
@@ -733,6 +761,13 @@ module Maurograd
     end
 
     # Sets up a Tensor made by Tensor.wrap.
+    # Tells the watching trace the gradient the tensor started with was
+    # read (see #swap_for_trace).
+    def grad_read
+      @grad_watch.initial_grad_read
+      @grad_watch = nil
+    end
+
     def init_wrapped(data, backend, type, creator, emitter)
       @eager = emitter
       @backend = backend

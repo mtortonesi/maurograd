@@ -68,9 +68,10 @@ describe "Compiled training steps" do
       optimizers.each do |opt_label, make_optimizer|
         it "matches eager over 4 steps for #{label}, #{opt_label} and EMA on #{backend}" do
           skip_unless_backend(backend)
-          # Two traces: before the parameters have gradients and the
-          # optimizer state, and after.
-          expect(compare(backend, spec, make_optimizer, 4)).to be == 2
+          # Two traces: before the optimizer has state (momentum, moments),
+          # and after; one for plain SGD, whose steps start with zero_grad
+          # and so never read the gradients the first call made.
+          expect(compare(backend, spec, make_optimizer, 4)).to be == ((opt_label == "SGD") ? 1 : 2)
         end
       end
     end
@@ -84,11 +85,11 @@ describe "Compiled training steps" do
 
   it "traces again when a hyperparameter becomes zero or stops being zero" do
     # With lr 0.0, SGD leaves its update term out, as eager does: traces
-    # without gradients, with them, with lr 0 at the third call, and with
-    # lr back at the fourth (replacing the second); the fifth reuses it.
+    # without momentum, with it, and with lr 0 at the third call; with lr
+    # back, the fourth and fifth calls reuse the second.
     schedule = ->(o) { Maurograd::Optim::LambdaLR.new(o) { |t| [1.0, 1.0, 0.0, 0.5][t] || 1.0 } }
     sgd = optimizers["SGD with momentum and weight decay"]
-    expect(compare(:cpu, models["an MLP with cross-entropy"], sgd, 5, schedule: schedule)).to be == 4
+    expect(compare(:cpu, models["an MLP with cross-entropy"], sgd, 5, schedule: schedule)).to be == 3
   end
 
   it "takes several steps in one call, of one optimizer or more" do

@@ -104,8 +104,8 @@ COMPILE=1 bundle exec ruby bench/bench_baseline.rb   # the workloads compiled
 
 With `COMPILE=1`, each workload's step runs compiled (`Maurograd.compile`,
 with the model and optimizer as its state), after at least three warm-up
-steps: a training step traces twice, before and after its parameters
-have gradients. maurograd-dgm draws the times of `toy2d`'s and `unet`'s
+steps: a training step with Adam traces twice, before and after its first
+step makes the optimizer's state. maurograd-dgm draws the times of `toy2d`'s and `unet`'s
 steps with Numo, which compiled code draws once, while tracing, so those
 two compiled steps run the same ops on fixed times.
 

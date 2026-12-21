@@ -792,7 +792,7 @@ module Maurograd
   # the op that computed it.
   class Tensor
     attr_reader data: Backends::_NativeArray
-    attr_reader grad: Backends::_NativeArray?
+    def grad: () -> Backends::_NativeArray?
     attr_accessor creator: Autograd::Node?
     attr_reader requires_grad: bool
     attr_reader backend: Backends::_Backend
@@ -812,6 +812,7 @@ module Maurograd
     private def eager: () -> Eager::Emitter
     private def operand: (tensor_data other) -> Tensor
 
+    private def grad_read: () -> void
     private def init_wrapped: (Backends::_NativeArray data, Backends::_Backend | Module backend, IR::Type? type, Autograd::Node? creator, Eager::Emitter? emitter) -> void
     private def initial_gradient: ((host_data | Backends::_NativeArray | Tensor)? gradient) -> Backends::_NativeArray
 

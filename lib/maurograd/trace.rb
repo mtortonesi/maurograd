@@ -182,12 +182,30 @@ module Maurograd
       @hyper_inputs = {}
       @open = false
       @function = nil
+      @initial_grads_read = false
     end
 
     # Whether the trace is being recorded.
     #
     # @return [Boolean]
     def open? = @open
+
+    # Whether the traced code read a state tensor's gradient, nil or not,
+    # before replacing it (as optimizer.zero_grad does): if it didn't, the
+    # function computes the same whatever the gradients are when it's
+    # called, and so serves calls with or without them (Compiled).
+    #
+    # @return [Boolean]
+    def initial_grads_read? = @initial_grads_read
+
+    # Records that the code read a state tensor's gradient before
+    # replacing it (Tensor#grad, backward).
+    #
+    # @return [void]
+    # @private
+    def initial_grad_read
+      @initial_grads_read = true
+    end
 
     # Runs the function on the target backend: the arguments and the
     # state's current values in, the outputs out (Tensors that don't
@@ -412,7 +430,7 @@ module Maurograd
         state_inputs = tensors.map do |t|
           data = new_input(:data, t, t.type)
           grad = t.grad && new_input(:grad, t, IR::Type.intern(t.grad.shape, @target.ir_dtype(t.grad)))
-          saved_tensors << [t, t.swap_for_trace(data, @backend, grad)]
+          saved_tensors << [t, t.swap_for_trace(data, @backend, grad, self)]
           [t, data, grad]
         end
         buffer_inputs = modules.flat_map do |m|
@@ -442,6 +460,7 @@ module Maurograd
         end
 
         result = yield(*traced_args)
+        saved_tensors.each { |t, _| t.unwatch_grad }
         unreached = @lifted_tensors.values.select(&:grad)
         unless unreached.empty?
           raise TraceError, "backward reached #{unreached.size} tensor(s) that are not state of the trace: " \

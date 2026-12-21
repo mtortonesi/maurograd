@@ -15,6 +15,10 @@ module Maurograd
   #   and dtypes, whether they have a gradient and its type; the modules'
   #   training flags (train/eval) and their buffers' types; the
   #   optimizers' state arrays, each nil or its shape.
+  # A trace whose code never reads the gradients the state's Tensors come
+  # with (a training step that starts with optimizer.zero_grad) serves
+  # calls whatever their gradients are, so that such a step is traced
+  # once, not again once its first call has made the gradients.
   # A Tensor the code closes over (not state) whose type changes is traced
   # again too, and so is a step whose zero hyperparameters change (a
   # learning rate scheduled down to 0.0, for which the update leaves its
@@ -64,6 +68,7 @@ module Maurograd
       @name = name
       @block = block
       @cache = {}
+      @gradless = {}
       @trace_count = 0
       @warned = false
     end
@@ -78,14 +83,14 @@ module Maurograd
       return @block.call(*args) if Trace.current
 
       target, args, key = lookup(args)
-      trace = @cache[key] || retrace(key, target, args)
-      values = trace.bind_inputs(args) { nil }
-      unless values
-        # A tensor the code closes over changed type: trace again.
-        trace = retrace(key, target, args)
-        values = trace.bind_inputs(args) { |problem| raise ArgumentError, problem }
+      # The key's traces, each kept for what the key doesn't hold: a type
+      # of a tensor the code closes over, which hyperparameters are zero.
+      cached(key)&.each do |trace|
+        values = trace.bind_inputs(args) { nil }
+        return trace.run(values) if values
       end
-      trace.run(values)
+      trace = retrace(key, target, args)
+      trace.run(trace.bind_inputs(args) { |problem| raise ArgumentError, problem })
     end
 
     alias_method :[], :call
@@ -97,7 +102,7 @@ module Maurograd
     # @return [Trace]
     def trace(*args)
       target, args, key = lookup(args)
-      @cache[key] || retrace(key, target, args)
+      cached(key)&.first || retrace(key, target, args)
     end
 
     # The optimized IR function a call with these arguments runs (see
@@ -107,19 +112,20 @@ module Maurograd
     # @return [IR::Function]
     def function(*args) = trace(*args).optimized
 
-    # @return [Array<Trace>] the traces kept, one per key
-    def traces = @cache.values
+    # @return [Array<Trace>] the traces kept
+    def traces = @cache.values.flatten.uniq
 
     # Forgets the traces: the next call traces again.
     #
     # @return [self]
     def clear
       @cache.clear
+      @gradless.clear
       self
     end
 
     # @return [String]
-    def inspect = "#<#{self.class.name} @#{@name}: #{@cache.size} traces>"
+    def inspect = "#<#{self.class.name} @#{@name}: #{traces.size} traces>"
 
     alias_method :to_s, :inspect
 
@@ -148,10 +154,11 @@ module Maurograd
         key << native.shape << target.ir_dtype(native)
         native
       end
+      grads = []
       tensors.each do |t|
         grad = t.grad
         key << t.object_id << t.backend << t.data.shape << t.dtype
-        grad ? (key << grad.shape << t.backend.ir_dtype(grad)) : (key << nil)
+        grad ? (grads << grad.shape << t.backend.ir_dtype(grad)) : (grads << nil)
       end
       modules.each do |m|
         key << m.object_id << m.training?
@@ -174,14 +181,26 @@ module Maurograd
           arrays.each { |a| a ? (key << a.shape << a.class) : (key << nil) }
         end
       end
+      key << grads # last: #cached looks traces up without it
       [target, natives, key]
+    end
+
+    # The traces for the key, or those for the key without the gradients
+    # that don't read them.
+    def cached(key)
+      @cache.fetch(key) do
+        traces = @gradless[key[0...-1]]
+        @cache[key] = traces.dup if traces
+      end
     end
 
     def retrace(key, target, args)
       trace = Trace.capture(*args, state: @state, backend: target, name: @name, &@block)
       @trace_count += 1
       warn_retracing if @trace_count > TRACE_WARNING
-      @cache[key] = trace
+      (@gradless[key[0...-1]] ||= []) << trace unless trace.initial_grads_read?
+      (@cache[key] ||= []) << trace
+      trace
     end
 
     def warn_retracing

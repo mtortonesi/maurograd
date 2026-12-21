@@ -120,6 +120,8 @@ module Maurograd
 
     def initialize: (Module target) -> void
     def open?: () -> bool
+    def initial_grads_read?: () -> bool
+    def initial_grad_read: () -> void
     def call: (*tensor_data args) -> untyped
     def to_s: () -> String
     def inspect: () -> String

@@ -192,8 +192,10 @@ the learning rate.
 
 A call traces again when something the trace depends on changes: the
 arguments' shapes or dtypes, the backend, `no_grad`, the model's
-`train`/`eval` mode, or whether the parameters have gradients (so a
-training step traces twice). Other Ruby values the code reads (numbers,
+`train`/`eval` mode, or the optimizers' state (momentum, Adam's moments,
+which their first step makes: so a training step with Adam traces twice).
+Whether the parameters have gradients counts only for code that reads
+them before `optimizer.zero_grad` replaces them. Other Ruby values the code reads (numbers,
 flags, `if`s) are fixed when it is traced, as with JAX's `jit`. Pass
 values that change as arguments: a number passed as an argument is an
 input, not fixed. That includes random numbers: those drawn by Maurograd

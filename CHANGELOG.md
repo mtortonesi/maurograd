@@ -104,8 +104,13 @@ TruffleRuby, on the CPU and Ruby backends (and on MLX).
     arguments' shapes and dtypes, the backend, `no_grad`, the state's
     tensors and their gradients, the modules' training flags and buffers,
     the optimizers' state), and trace again on a miss. A training step
-    traces twice: before its parameters have gradients and after. Past 8
-    traces, a warning says to keep shapes fixed.
+    with Adam or momentum traces twice, before its first step makes the
+    optimizer's state and after; the parameters' gradients count only for
+    code that reads them before replacing them (`optimizer.zero_grad`).
+    A trace that doesn't fit a closed-over tensor's type or the zero
+    hyperparameters is kept next to the new one, so switching back
+    doesn't trace again. Past 8 traces, a warning says to keep shapes
+    fixed.
   - Optimizers carry their state from call to call: SGD's momentum,
     Adam's moment estimates and step count, EMA's averages and warmup.
     Their per-step numbers (the learning rate, Adam's bias correction)

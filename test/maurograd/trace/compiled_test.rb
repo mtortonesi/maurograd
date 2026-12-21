@@ -114,7 +114,7 @@ describe Maurograd::Compiled do
     expect(forward.trace_count).to be == 3
   end
 
-  it "runs a training step: once without gradients, then with them, as many steps as eager" do
+  it "runs a training step traced once, as many steps as eager: it never reads the gradients it starts with" do
     eager_model = mlp
     eager_step = sgd_step(eager_model, Maurograd::Optim::SGD.new(eager_model.parameters, lr: 0.1))
     model = mlp
@@ -123,6 +123,22 @@ describe Maurograd::Compiled do
     5.times do |k|
       xs = input([4, 6], 20 + k)
       expect(step.call(xs, y).to_host).to be == eager_step.call(xs, y).to_host
+    end
+    expect(step.trace_count).to be == 1
+    expect(model.state_dict.transform_values(&:to_a)).to be == eager_model.state_dict.transform_values(&:to_a)
+    expect(model.parameters.map { |p| p.grad.to_a }).to be == eager_model.parameters.map { |p| p.grad.to_a }
+  end
+
+  it "traces code that adds to the gradients again once there are gradients, as eager adds to them" do
+    accumulate = ->(model) { ->(xs, ys) { Maurograd::Losses::CrossEntropyWithLogits.apply(model.call(xs), ys).backward && nil } }
+    eager_model = mlp
+    eager_step = accumulate.call(eager_model)
+    model = mlp
+    step = Maurograd.compile(model, &accumulate.call(model))
+    4.times do |k|
+      xs = input([4, 6], 40 + k)
+      step.call(xs, y)
+      eager_step.call(xs, y)
     end
     expect(step.trace_count).to be == 2
     expect(model.state_dict.transform_values(&:to_a)).to be == eager_model.state_dict.transform_values(&:to_a)
@@ -142,7 +158,20 @@ describe Maurograd::Compiled do
     expect(forward.trace_count).to be == 3
   end
 
-  it "traces again when gradients are cleared, back to the trace without them" do
+  it "traces code that reads the gradients again once there are gradients (an optimizer's step skips none)" do
+    model = mlp
+    optimizer = Maurograd::Optim::SGD.new(model.parameters, lr: 0.1)
+    update = Maurograd.compile(model, optimizer) { optimizer.step }
+    before = model.state_dict.transform_values(&:to_a)
+    update.call # no gradients: nothing to update
+    expect(model.state_dict.transform_values(&:to_a)).to be == before
+    Maurograd::Losses::CrossEntropyWithLogits.apply(model.call(input([4, 6], 50)), y).backward
+    update.call
+    expect(model.state_dict.transform_values(&:to_a)).not.to be == before
+    expect(update.trace_count).to be == 2
+  end
+
+  it "runs the same trace when gradients are cleared" do
     eager_model = mlp
     eager_step = sgd_step(eager_model, Maurograd::Optim::SGD.new(eager_model.parameters, lr: 0.1))
     model = mlp
@@ -153,7 +182,7 @@ describe Maurograd::Compiled do
       xs = input([4, 6], 30 + k)
       expect(step.call(xs, y).to_host).to be == eager_step.call(xs, y).to_host
     end
-    expect(step.trace_count).to be == 2
+    expect(step.trace_count).to be == 1
     expect(model.state_dict.transform_values(&:to_a)).to be == eager_model.state_dict.transform_values(&:to_a)
   end
 
@@ -190,7 +219,13 @@ describe Maurograd::Compiled do
     bias.data = ir_input([1], :normal, :f32, 5)
     expect(compiled.call(x).to_host).to be == (x + bias).to_host
     expect(compiled.trace_count).to be == 2
-    expect(compiled.traces.size).to be == 1
+    expect(compiled.traces.size).to be == 2
+    # Both kept: changing back and forth traces no more.
+    bias.data = Maurograd::CPU.array([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], :f32)
+    expect(compiled.call(x).to_host).to be == (x + bias).to_host
+    bias.data = ir_input([1], :normal, :f32, 6)
+    expect(compiled.call(x).to_host).to be == (x + bias).to_host
+    expect(compiled.trace_count).to be == 2
   end
 
   it "runs on the backend of its arguments and state, or the one it is given" do

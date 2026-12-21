@@ -180,8 +180,9 @@ module BenchWorkloads
   end
 
   # The untimed steps before timing a workload: a compiled training step
-  # traces twice, before and after its parameters have gradients, so it
-  # needs at least two, and one more to run its plan once.
+  # with Adam traces twice, before and after its first step makes the
+  # optimizer's state, so it needs at least two, and one more to run its
+  # plan once.
   #
   # @return [Integer]
   def warmup(name, compile)
