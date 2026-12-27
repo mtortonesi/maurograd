@@ -36,6 +36,7 @@ module Maurograd
   require_relative "maurograd/backends/cpu_kernels"
   require_relative "maurograd/codegen/c_compiler"
   require_relative "maurograd/codegen/kernel"
+  require_relative "maurograd/codegen/expressions"
   require_relative "maurograd/codegen/c_emitter"
   require_relative "maurograd/codegen/runner"
 

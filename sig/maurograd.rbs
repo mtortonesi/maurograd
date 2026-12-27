@@ -316,6 +316,15 @@ module Maurograd
       def self.broadcast_shape: (::Array[Integer] a, ::Array[Integer] b) -> ::Array[Integer]?
     end
 
+    # The elementwise ops as C expressions, for the emitters.
+    module Expressions
+      CTYPES: Hash[CPU::dtype, String]
+
+      def literal: (Numeric value, CPU::dtype dtype) -> String
+      def expression: (Kernel::Value v, ::Array[String] args) -> String
+      def cast: (String a, CPU::dtype from, CPU::dtype to) -> String
+    end
+
     # Writes kernels as C for the CPU backend.
     class CEmitter
       TILE: Integer
