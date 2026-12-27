@@ -176,6 +176,7 @@ static VALUE fusion_call(VALUE self, VALUE arrays)
         mgc_launch(l->function, l->threads, args, l->nbytes);
     }
     ALLOCV_END(tmp);
+    for (long i = 0; i < RARRAY_LEN(temporaries); i++) mgc_release(rb_ary_entry(temporaries, i));
     RB_GC_GUARD(arrays);
     RB_GC_GUARD(temporaries);
     RB_GC_GUARD(self);

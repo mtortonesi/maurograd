@@ -15,7 +15,9 @@ module Maurograd
   # 1. A kernel table (`ir_kernels`): one method per IR op, which the eager
   #    emitter and IR::Interpreter call (see IR::Interpreter), and
   #    `ir_dtype`, the IR dtype of a native array. An op without a kernel
-  #    runs as its decomposition.
+  #    runs as its decomposition. A backend whose memory Ruby's garbage
+  #    collector shouldn't be left to free can add `release` and
+  #    `release_saved` (see IR::Executor and Backends::CUDA::Kernels).
   #
   # 2. Native arrays support Ruby arithmetic directly: + - * / ** and unary
   #    minus, between two arrays (with NumPy-style broadcasting) and between

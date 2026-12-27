@@ -230,10 +230,10 @@ static VALUE run(const conv_key *key, VALUE va, VALUE vb, const ssize_t *shape)
         status = cudnnConvolutionBackwardFilter(handle, one, p->image, pa, p->output, pb, p->conv, (cudnnConvolutionBwdFilterAlgo_t)p->algo, work, p->workspace, zero, p->weight, py);
         break;
     }
+    mgc_release(vwork);
     check(status, "a convolution");
     RB_GC_GUARD(va);
     RB_GC_GUARD(vb);
-    RB_GC_GUARD(vwork);
     return vy;
 }
 

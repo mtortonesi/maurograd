@@ -62,7 +62,8 @@ void mgc_init_memory(void);
 size_t mgc_itemsize(mgc_dtype dtype);
 mgc_dtype mgc_dtype_from_sym(VALUE sym);
 VALUE mgc_dtype_sym(mgc_dtype dtype);
-mgc_array *mgc_get(VALUE v); /* raises TypeError unless a CUDA::Array */
+mgc_array *mgc_get(VALUE v); /* raises TypeError unless a CUDA::Array, Error for one released */
+void mgc_release(VALUE v);   /* CUDA.release, of one; ignores other objects */
 VALUE mgc_new(mgc_dtype dtype, int ndim, const ssize_t *shape);
 CUdeviceptr mgc_data(const mgc_array *a); /* address of the first element */
 /* Reads a shape from a Ruby Array; the number of dimensions. */

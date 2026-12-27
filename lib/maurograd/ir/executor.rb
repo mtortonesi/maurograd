@@ -13,7 +13,10 @@ module Maurograd
     #   decompositions (IR.decompose), once;
     # - each value lives in a local variable of the plan, set to nil after
     #   its last use, so the backend can free its array while the plan runs
-    #   (values the function returns are kept);
+    #   (values the function returns are kept). Where the kernel table has a
+    #   `release` kernel, the plan first releases the array, unless it is
+    #   an argument: its memory is free then, not when Ruby collects
+    #   garbage. Side data goes the same way, to `release_saved`;
     # - side data: where an op whose kernel table has an `<op>_saving`
     #   kernel (conv2d, maxpool2d, batchnorm2d, group_norm) is followed by
     #   its gradient op (conv2d_weight_grad, maxpool2d_grad,
@@ -123,6 +126,9 @@ module Maurograd
         using.each_with_object({}) { |(index, slot), last| last[slot] = index }.each { |slot, index| side_frees[index] << slot }
         @paired = using.size
 
+        releases = @kernels.respond_to?(:release)
+        given = @function.params.to_h { |v| [v.id, true] }
+
         lines = ["def execute(args)", "  k = @kernels", "  c = @constants"]
         @function.params.each_with_index do |param, i|
           lines << "  v#{param.id} = args[#{i}]" if last_use.key?(param.id) || returned[param.id]
@@ -130,6 +136,11 @@ module Maurograd
         body.each_with_index do |operation, index|
           lines << "  #{statement(operation, index, saving, using, last_use, returned)}"
           operation.results.each { |r| lines << "  chk(v#{r.id}, #{type_slot(r.type)}, #{index})" if @check && used?(r, last_use, returned) }
+          if releases
+            made = frees[index].reject { |id| given[id] }
+            lines << "  k.release(#{made.map { |id| "v#{id}" }.join(", ")})" unless made.empty?
+            side_frees[index].each { |slot| lines << "  k.release_saved(s#{slot})" }
+          end
           gone = frees[index] + side_frees[index].map { |s| "s#{s}" }
           lines << "  #{gone.map { |id| id.is_a?(String) ? id : "v#{id}" }.join(" = ")} = nil" unless gone.empty?
         end

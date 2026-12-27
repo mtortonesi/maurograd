@@ -397,7 +397,7 @@ static VALUE cuda_reduce(VALUE mod, VALUE functions, VALUE vacc, VALUE empty, VA
         VALUE to = last ? vy : mgc_new(acc, 1, &partials);
         args.out = mgc_data(mgc_get(to));
         mgc_launch(fns[(first ? 0 : 2) + last], (size_t)partials, &args, sizeof(args));
-        RB_GC_GUARD(from);
+        if (!first) mgc_release(from);
         if (last) return vy;
 
         /* The next pass reads the partials: [kept, chunks], contiguous. */

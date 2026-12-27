@@ -46,7 +46,27 @@ mgc_array *mgc_get(VALUE v)
 {
     if (!rb_typeddata_is_kind_of(v, &array_type))
         rb_raise(rb_eTypeError, "expected a Maurograd::CUDA::Array, got %" PRIsVALUE, rb_obj_class(v));
-    return RTYPEDDATA_DATA(v);
+    mgc_array *a = RTYPEDDATA_DATA(v);
+    if (!a->storage) rb_raise(mgc_eError, "this array was released: the plan that made it was done with it");
+    return a;
+}
+
+void mgc_release(VALUE v)
+{
+    if (!rb_typeddata_is_kind_of(v, &array_type)) return;
+    mgc_array *a = RTYPEDDATA_DATA(v);
+    mgc_storage *s = a->storage;
+    a->storage = NULL;
+    mgc_storage_release(s);
+}
+
+/* CUDA.release(*arrays): frees their memory now, or once no view shares
+ * it, without waiting for the garbage collector. They can't be used any
+ * more: doing so raises CUDA::Error. */
+static VALUE cuda_release(int argc, VALUE *argv, VALUE mod)
+{
+    for (int i = 0; i < argc; i++) mgc_release(argv[i]);
+    return Qnil;
 }
 
 /* An array with no storage yet, its shape checked. */
@@ -76,7 +96,7 @@ static void contiguous_strides(int ndim, const ssize_t *shape, ssize_t *strides)
 VALUE mgc_new(mgc_dtype dtype, int ndim, const ssize_t *shape)
 {
     VALUE v = array_alloc(dtype, ndim, shape);
-    mgc_array *a = mgc_get(v);
+    mgc_array *a = RTYPEDDATA_DATA(v);
     contiguous_strides(ndim, shape, a->strides);
     a->storage = mgc_storage_new(a->size * mgc_itemsize(dtype));
     return v;
@@ -86,7 +106,7 @@ static VALUE view(VALUE src, int ndim, const ssize_t *shape, const ssize_t *stri
 {
     mgc_array *s = mgc_get(src);
     VALUE v = array_alloc(s->dtype, ndim, shape);
-    mgc_array *a = mgc_get(v);
+    mgc_array *a = RTYPEDDATA_DATA(v);
     for (int i = 0; i < ndim; i++) a->strides[i] = strides[i];
     a->offset = offset;
     a->storage = s->storage;
@@ -305,6 +325,7 @@ void mgc_init_array(void)
     rb_define_method(mgc_cArray, "contiguous?", array_contiguous_p, 0);
     rb_define_method(mgc_cArray, "to_binary", array_to_binary, 0);
 
+    rb_define_module_function(mgc_mCUDA, "release", cuda_release, -1);
     rb_define_module_function(mgc_mCUDA, "full", cuda_full, 3);
     rb_define_module_function(mgc_mCUDA, "from_binary", cuda_from_binary, 3);
     rb_define_module_function(mgc_mCUDA, "reshape", cuda_reshape, 2);

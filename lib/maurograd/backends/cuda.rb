@@ -471,6 +471,10 @@ module Maurograd
 
     module CUDA
       # The CUDA backend's IR kernels (see CPU::Kernels for the contract).
+      #
+      # Each result is an array object of its own, never an operand itself,
+      # though it may share its memory: compiled plans (IR::Executor)
+      # release the arrays they are done with, one by one.
       module Kernels
         # The extension's functions.
         Lib = Maurograd::CUDA
@@ -479,6 +483,25 @@ module Maurograd
         Ops = Maurograd::CUDA::Ops
 
         module_function
+
+        # --- Memory -------------------------------------------------------------
+
+        # Frees arrays a plan made and is done with.
+        #
+        # @param arrays [Array<Maurograd::CUDA::Array>]
+        # @return [nil]
+        def release(*arrays) = Lib.release(*arrays)
+
+        # Frees what a `_saving` kernel kept, once its last `_using` kernel
+        # has run: the indices of a max pooling (the rest is the plan's).
+        #
+        # @param saved [Hash{Symbol => Object}]
+        # @return [nil]
+        def release_saved(saved) = Lib.release(saved[:argmax])
+
+        # @private
+        def own(y, x) = y.equal?(x) ? Lib.broadcast_to(x, x.shape) : y
+        private_class_method :own
 
         # --- Unary --------------------------------------------------------------
 
@@ -556,10 +579,10 @@ module Maurograd
         # --- Reductions ---------------------------------------------------------
 
         # (see CPU::Kernels.reduce_sum)
-        def reduce_sum(x, axes, keepdims) = Ops.reduce(:reduce_sum, x, axes, keepdims)
+        def reduce_sum(x, axes, keepdims) = own(Ops.reduce(:reduce_sum, x, axes, keepdims), x)
 
         # (see CPU::Kernels.reduce_max)
-        def reduce_max(x, axes, keepdims) = Ops.reduce(:reduce_max, x, axes, keepdims)
+        def reduce_max(x, axes, keepdims) = own(Ops.reduce(:reduce_max, x, axes, keepdims), x)
 
         # --- Shape (views where the data allows) ----------------------------------
 
@@ -637,7 +660,7 @@ module Maurograd
         end
 
         # (see CPU::Kernels.cast)
-        def cast(x, dtype) = Ops.cast(x, dtype)
+        def cast(x, dtype) = own(Ops.cast(x, dtype), x)
 
         # --- Random (the CPU backend's generator, copied to the GPU) --------------
 

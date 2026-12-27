@@ -4,9 +4,10 @@
  *
  * Arrays are freed by Ruby's garbage collector, which knows nothing of GPU
  * memory: to it, an array of a gigabyte is a small object. So the pool runs
- * it: when it has no free block of the size asked for, and has handed out,
- * since the last collection, as much as was live after it (and at least a
- * sixteenth of the GPU's memory, or GC_MIN if that is more), it collects and looks again before it takes more memory from
+ * it: when it has no free block of the size asked for, and the live memory
+ * has grown, since the last collection, by as much as was live after it
+ * (and at least a sixteenth of the GPU's memory, or GC_MIN if that is
+ * more), it collects and looks again before it takes more memory from
  * the driver. A collection takes milliseconds, as long as a training step
  * of a small model: hence the sixteenth, which spreads it over many.
  * Garbage thus never exceeds the live arrays, or that, by much, and a
@@ -24,7 +25,6 @@
 
 static mgc_storage *free_blocks[CLASSES];
 static size_t live, cached; /* bytes in arrays, in free blocks */
-static size_t since_gc;     /* bytes handed out since the last collection */
 static size_t live_after_gc;
 static size_t collections;
 
@@ -52,7 +52,7 @@ static mgc_storage *take(int cls)
     return s;
 }
 
-/* The bytes to hand out before a collection. */
+/* How much the live memory grows before a collection. */
 static size_t allowance(void)
 {
     static size_t least;
@@ -68,7 +68,6 @@ static size_t allowance(void)
 static void collect(void)
 {
     rb_gc();
-    since_gc = 0;
     live_after_gc = live;
     collections++;
 }
@@ -102,7 +101,7 @@ mgc_storage *mgc_storage_new(size_t nbytes)
     size_t capacity;
     int cls = size_class(nbytes, &capacity);
     s = take(cls);
-    if (!s && since_gc >= allowance()) {
+    if (!s && live >= live_after_gc + allowance()) {
         collect();
         s = take(cls);
     }
@@ -130,7 +129,6 @@ mgc_storage *mgc_storage_new(size_t nbytes)
     s->refcount = 1;
     s->next = NULL;
     live += s->capacity;
-    since_gc += s->capacity;
     return s;
 }
 

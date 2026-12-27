@@ -62,6 +62,8 @@ module Maurograd
     # collections the pool has run.
     def self.memory: () -> { live: Integer, cached: Integer, collections: Integer }
     def self.release_memory: () -> nil
+    # Frees the arrays' memory now; using them afterwards raises Error.
+    def self.release: (*Array arrays) -> nil
 
     def self.full: (axes shape, Numeric value, dtype dtype) -> Array
     def self.from_binary: (String bytes, dtype dtype, axes shape) -> Array
@@ -215,6 +217,8 @@ module Maurograd
         Lib: singleton(Maurograd::CUDA)
         Ops: singleton(Maurograd::CUDA::Ops)
 
+        def self.release: (*array arrays) -> nil
+        def self.release_saved: (Hash[Symbol, untyped] saved) -> nil
         def self.neg: (array x) -> array
         def self.abs: (array x) -> array
         def self.exp: (array x) -> array
