@@ -34,7 +34,7 @@ jobs:
 
       - uses: ruby/setup-ruby@v1
         with:
-          ruby-version: "4.0"
+          ruby-version: "4.1"
           bundler-cache: true
           # As in ci.yml, to share its cached bundles.
           cache-version: 3

@@ -17,9 +17,10 @@ jobs:
           # Every supported Ruby (gemspec: >= 3.3) on Linux, the latest on macOS.
           - { os: ubuntu-latest, ruby: "3.3" }
           - { os: ubuntu-latest, ruby: "3.4" }
-          - { os: ubuntu-latest, ruby: "4.0", lint: true }
+          - { os: ubuntu-latest, ruby: "4.0" }
+          - { os: ubuntu-latest, ruby: "4.1", lint: true }
           # macOS also runs the MLX tests, which require mlx-c.
-          - { os: macos-latest, ruby: "4.0", mlx: true }
+          - { os: macos-latest, ruby: "4.1", mlx: true }
     runs-on: ${{ matrix.os }}
     env:
       # Skip bench-only (torch-rb) and examples-only (chunky_png, erv, csv)
@@ -100,7 +101,7 @@ jobs:
 
       - uses: ruby/setup-ruby@v1
         with:
-          ruby-version: "4.0"
+          ruby-version: "4.1"
           bundler-cache: true
           # Bump to discard cached bundles. 2: the macOS cache held a
           # numo-linalg-alt built against Homebrew's libgfortran, from when
@@ -139,7 +140,7 @@ jobs:
 
       - uses: ruby/setup-ruby@v1
         with:
-          ruby-version: "4.0"
+          ruby-version: "4.1"
           bundler-cache: true
           # Bump to discard cached bundles. 2: the macOS cache held a
           # numo-linalg-alt built against Homebrew's libgfortran, from when
@@ -186,7 +187,7 @@ jobs:
       # Then CRuby, which runs bake, and is first on the PATH from here on.
       - uses: ruby/setup-ruby@v1
         with:
-          ruby-version: "4.0"
+          ruby-version: "4.1"
           bundler-cache: true
           cache-version: 3
 

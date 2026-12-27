@@ -46,7 +46,7 @@ Gem::Specification.new do |spec|
 
   # Numo is only for the tests, which check the kernels against it, and
   # for programs that convert to and from it (Tensor#to_numo).
-  spec.add_development_dependency "numo-narray-alt", "~> 0.9.11"
-  spec.add_development_dependency "numo-linalg-alt", "~> 0.7.1"
+  spec.add_development_dependency "numo-narray-alt", "~> 0.12.1"
+  spec.add_development_dependency "numo-linalg-alt", "~> 0.11.0"
   spec.add_development_dependency "sus", "~> 0.35.0"
 end

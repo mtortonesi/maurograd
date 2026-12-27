@@ -391,6 +391,10 @@ TruffleRuby, on the CPU and Ruby backends (and on MLX).
   the private `apply_step`, which updates the parameters. A custom
   optimizer may still override `step` itself; compiled, its numbers are
   then baked into the trace.
+- Tested on Ruby 4.1 too: CI runs the suite on 3.3, 3.4, 4.0 and 4.1, and
+  everything else (lint, macOS and MLX, packaging, signatures) on 4.1. The
+  development dependencies move to numo-narray-alt 0.12 and
+  numo-linalg-alt 0.11, as numo-narray-alt 0.9 doesn't build on Ruby 4.1.
 
 ### Removed
 
