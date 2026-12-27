@@ -58,6 +58,17 @@ describe Maurograd::Codegen::CCompiler do
     expect(library.kernel("sizes").call([], [[:i32, [3]]], [1, -2, big])[0].to_a).to be == [1, -2, big & 0xFFFF_FFFF]
   end
 
+  it "calls libm for constants too, as the backend does, rather than computing them while compiling" do
+    # GCC rounds the constants it computes correctly, glibc's log1pf(-0.21f)
+    # is a bit off: one backend, two results.
+    values = [-0.21, -0.35, 0.4, 0.7]
+    calls = values.each_with_index.map { |v, i| "y[#{i}] = log1pf(#{v}f);" }
+    constants = "#include <math.h>\n#include <stdint.h>\nvoid k(char **b, const int64_t *n) { float *y = (float *)b[0]; #{calls.join(" ")} }\n"
+    got = compiler.compile(constants).kernel("k").call([], [[:f32, [4]]], [4])[0].to_a
+    # One element at a time: libm, also where the backend has vForce.
+    expect(got).to be == values.map { |v| Maurograd::CPU.log1p(array([v])).to_a.first }
+  end
+
   it "reads views at their first element" do
     x = Maurograd::CPU.slice(array([0.0, 1.0, 2.0, 3.0, 4.0]), 0, 2, 5)
     out = compiler.compile(source).kernel("add_f32").call([x, x], [[:f32, [3]]], [3])

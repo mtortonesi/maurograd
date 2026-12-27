@@ -34,9 +34,12 @@ module Maurograd
       # sin and cos stay calls of their own: compilers merge a sin and a cos
       # of one value into one sincos call (clang into macOS's
       # __sincosf_stret), whose results can differ in the last bit from
-      # the extension's sinf and cosf.
-      FLAGS = %w[-O2 -std=c11 -fPIC -shared -ffp-contract=off -fno-fast-math
-        -fno-builtin-sin -fno-builtin-sinf -fno-builtin-cos -fno-builtin-cosf -w].freeze
+      # the extension's sinf and cosf. The other libm functions stay calls
+      # too: where an operand is a constant, on one side of a branch even,
+      # GCC computes the result itself, correctly rounded, which libm's
+      # (the extension's) need not be. (sqrt is, always.)
+      FLAGS = (%w[-O2 -std=c11 -fPIC -shared -ffp-contract=off -fno-fast-math -w] +
+        %w[sin cos exp log log1p tanh pow].flat_map { |f| ["-fno-builtin-#{f}", "-fno-builtin-#{f}f"] }).freeze
 
       # The compiler Maurograd uses unless told otherwise.
       #
