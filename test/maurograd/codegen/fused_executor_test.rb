@@ -140,6 +140,48 @@ describe Maurograd::Codegen::FusedExecutor do
       expect_same(f, [ir_input([3, 3], :normal, :f32, 6), ir_input([3, 3], :normal, :f32, 7)])
     end
 
+    # s reads the group of a, which then grows to read the group of b (in
+    # a2): from there on s depends on the group of b too, and nothing that
+    # reads s can join it.
+    it "keeps an op out of a group its operand came to depend on after it was computed" do
+      f = function(x: f32(4, 3), y: f32(3)) do |bd, x, y|
+        a = bd.exp(x)
+        s = bd.reduce_sum(a, axes: [0])
+        b = bd.tanh(y)
+        a2 = bd.add(a, bd.broadcast_to(b, shape: [4, 3]))
+        [a2, bd.mul(b, s)]
+      end
+      p = partition(f)
+      expect(p.groups.map { |g| names(g) }).to be == [%i[exp reduce_sum add]]
+      expect_same(f, [ir_input([4, 3], :normal, :f32, 18), ir_input([3], :normal, :f32, 19)])
+    end
+
+    it "doesn't merge groups one of which came to depend on the other through a third" do
+      f = function(x: f32(4, 3), y: f32(3)) do |bd, x, y|
+        a = bd.exp(x)
+        c = bd.neg(bd.reduce_sum(a, axes: [0]))
+        b = bd.tanh(y)
+        a2 = bd.add(a, bd.broadcast_to(b, shape: [4, 3]))
+        [a2, bd.mul(b, c)]
+      end
+      p = partition(f)
+      expect(p.groups.map { |g| names(g) }).to be == [%i[exp reduce_sum add], %i[neg mul]]
+      expect_same(f, [ir_input([4, 3], :normal, :f32, 20), ir_input([3], :normal, :f32, 21)])
+    end
+
+    it "schedules the groups of random functions" do
+      400.times do |seed|
+        f = random_function(Random.new(seed), :f32)
+        steps = partition(f).steps
+        defined = f.params.to_h { |v| [v.id, true] }
+        late = steps.reject do |step|
+          step.operands.all? { |v| defined[v.id] }.tap { step.results.each { |v| defined[v.id] = true } }
+        end
+        expect([seed, late]).to be == [seed, []]
+        expect(f.returns.all? { |v| defined[v.id] }).to be == true
+      end
+    end
+
     it "keeps ops of other shapes, single ops and non-elementwise ops out" do
       f = function(x: f32(4, 3), b: f32(3)) do |bd, x, b|
         c = bd.exp(b) # [3]: a group of one

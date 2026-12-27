@@ -390,7 +390,9 @@ module Maurograd
         attr_accessor members: ::Array[Integer]
         attr_accessor external: ::Hash[Integer, IR::Value]
         attr_accessor parent: Cluster?
-        def self.new: (Integer bits, ::Array[Integer] shape, ::Array[Integer] members, ::Hash[Integer, IR::Value] external, Cluster? parent) -> Cluster
+        attr_accessor above: Integer
+        attr_accessor below: Integer
+        def self.new: (Integer bits, ::Array[Integer] shape, ::Array[Integer] members, ::Hash[Integer, IR::Value] external, Cluster? parent, Integer above, Integer below) -> Cluster
       end
 
       class MinHeap
@@ -428,6 +430,7 @@ module Maurograd
       def reduction?: (IR::Operation op) -> bool
       def place: (IR::Operation op, Integer index, ::Array[Cluster] clusters, ::Hash[Integer, Integer] deps) -> Cluster
       def new_cluster: (::Array[Cluster] clusters, ::Array[Integer] shape) -> Cluster
+      def depend: (Cluster cluster, Integer mask, ::Array[Cluster] clusters) -> void
       def convex?: (IR::Operation op, ::Array[Cluster] set, ::Hash[Integer, Integer] deps) -> bool
       def merge: (::Array[Cluster] set) -> Cluster
       def cluster_of: (IR::Value value) -> Cluster?

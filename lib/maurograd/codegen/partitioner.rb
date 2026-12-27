@@ -108,12 +108,18 @@ module Maurograd
 
       # A group while it grows: bits (the groups merged into it, as bits of
       # an Integer), members (indices), external (value id => value read
-      # from outside), parent (the group it merged into).
-      Cluster = Struct.new(:bits, :shape, :members, :external, :parent)
+      # from outside), parent (the group it merged into), above (bits of
+      # the groups its operands depended on when it took them in) and below
+      # (bits of its own and of all the groups that depend on it).
+      Cluster = Struct.new(:bits, :shape, :members, :external, :parent, :above, :below)
       private_constant :Cluster
 
       # The clusters, grown greedily. deps[value id]: the clusters (bits)
-      # the value depends on, through any path.
+      # the value depended on, through any path, when its op was placed.
+      # Those clusters may since have grown to read others, on which the
+      # value then depends too (a cluster runs as a whole). deps isn't
+      # updated: each cluster's below is, and a value depends on a cluster
+      # if any of its deps is in the cluster's below.
       def partition
         @cluster_of = {}
         @reduction = {}
@@ -156,28 +162,38 @@ module Maurograd
         target = set ? merge(set) : new_cluster(clusters, shape)
         target.members << index
         @cluster_of[index] = target
+        depend(target, op.operands.inject(0) { |m, v| m | deps[v.id] }, clusters)
         op.operands.each { |v| target.external[v.id] = v unless cluster_of(v).equal?(target) }
         target
       end
 
       def new_cluster(clusters, shape)
-        cluster = Cluster.new(1 << clusters.size, shape, [], {}, nil)
+        cluster = Cluster.new(1 << clusters.size, shape, [], {}, nil, 0, 1 << clusters.size)
         clusters << cluster
         cluster
+      end
+
+      # Records that the cluster depends on the clusters in mask (bits):
+      # it, and what depends on it, go below them and all they depend on.
+      def depend(cluster, mask, clusters)
+        return if mask & ~cluster.above == 0
+
+        cluster.above |= mask
+        clusters.each { |c| c.below |= cluster.below if c.parent.nil? && c.below & mask != 0 }
       end
 
       # Whether the op and the clusters together keep every path between
       # them inside: no value they read from outside depends on them.
       def convex?(op, set, deps)
-        bits = set.inject(0) { |m, c| m | c.bits }
+        below = set.inject(0) { |m, c| m | c.below }
         op.operands.each do |v|
           next if set.include?(cluster_of(v))
-          return false if deps[v.id] & bits != 0
+          return false if deps[v.id] & below != 0
         end
         return true if set.size == 1
 
         set.all? do |c|
-          others = bits & ~c.bits
+          others = set.inject(0) { |m, o| o.equal?(c) ? m : m | o.below }
           c.external.each_value.none? { |v| !set.include?(cluster_of(v)) && deps[v.id] & others != 0 }
         end
       end
@@ -187,9 +203,11 @@ module Maurograd
         rest.each do |c|
           c.parent = target
           target.bits |= c.bits
+          target.below |= c.below
           target.members.concat(c.members)
           c.external.each { |id, v| target.external[id] = v }
         end
+        target.above = 0 unless rest.empty? # below grew: depend is to pass it on
         target.members.sort!
         target.external.delete_if { |_, v| cluster_of(v).equal?(target) } unless rest.empty?
         target
