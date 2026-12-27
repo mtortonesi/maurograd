@@ -78,15 +78,18 @@ describe "Maurograd::CUDA arrays" do
   end
 
   it "reuses freed memory, so that a loop's garbage doesn't grow" do
+    # What the pool hands out before it collects (memory.c).
+    allowance = [256 << 20, lib.device_info[:memory] / 16].max
+    steps = 3 * allowance / (16 << 20)
     x = lib.full([4 << 20], 1, :f32) # 16 MB
     GC.start
     lib.release_memory
     before = lib.memory
-    300.times { x += 1.0 } # 4.8 GB in all
+    steps.times { x += 1.0 }
     after = lib.memory
-    expect(after[:collections]).to be > before[:collections]
-    expect(after[:live] + after[:cached] - before[:live]).to be < 700 << 20
-    expect([x.to_host[0], x.to_host[-1]]).to be == [301.0, 301.0]
+    expect(after[:collections]).to be >= before[:collections] + 2
+    expect(after[:live] + after[:cached] - before[:live]).to be < allowance * 3 / 2
+    expect([x.to_host[0], x.to_host[-1]]).to be == [steps + 1.0, steps + 1.0]
 
     x = nil
     GC.start

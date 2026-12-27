@@ -5,9 +5,11 @@
  * Arrays are freed by Ruby's garbage collector, which knows nothing of GPU
  * memory: to it, an array of a gigabyte is a small object. So the pool runs
  * it: when it has no free block of the size asked for, and has handed out,
- * since the last collection, as much as was live after it (and at least
- * GC_MIN), it collects and looks again before it takes more memory from
- * the driver. Garbage thus never exceeds the live arrays by much, and a
+ * since the last collection, as much as was live after it (and at least a
+ * sixteenth of the GPU's memory, or GC_MIN if that is more), it collects and looks again before it takes more memory from
+ * the driver. A collection takes milliseconds, as long as a training step
+ * of a small model: hence the sixteenth, which spreads it over many.
+ * Garbage thus never exceeds the live arrays, or that, by much, and a
  * loop that allocates the same sizes settles on a fixed set of blocks. If
  * the driver has no more memory, the pool collects, gives its free blocks
  * back and tries once more.
@@ -50,6 +52,19 @@ static mgc_storage *take(int cls)
     return s;
 }
 
+/* The bytes to hand out before a collection. */
+static size_t allowance(void)
+{
+    static size_t least;
+    if (!least) {
+        CUdevice device;
+        size_t total = 0;
+        if (cuCtxGetDevice(&device) != CUDA_SUCCESS || cuDeviceTotalMem(&total, device) != CUDA_SUCCESS) total = 0;
+        least = total / 16 > GC_MIN ? total / 16 : GC_MIN;
+    }
+    return live_after_gc > least ? live_after_gc : least;
+}
+
 static void collect(void)
 {
     rb_gc();
@@ -87,7 +102,7 @@ mgc_storage *mgc_storage_new(size_t nbytes)
     size_t capacity;
     int cls = size_class(nbytes, &capacity);
     s = take(cls);
-    if (!s && since_gc >= (live_after_gc > GC_MIN ? live_after_gc : GC_MIN)) {
+    if (!s && since_gc >= allowance()) {
         collect();
         s = take(cls);
     }
