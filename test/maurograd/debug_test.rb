@@ -22,7 +22,7 @@ describe "Maurograd.debug" do
   end
 
   it "can be enabled via the MAUROGRAD_DEBUG=1 environment variable at load time" do
-    out = `MAUROGRAD_DEBUG=1 ruby -Ilib -e 'require "maurograd"; puts Maurograd.debug'`
+    out = IO.popen({"MAUROGRAD_DEBUG" => "1"}, [RbConfig.ruby, "-Ilib", "-e", 'require "maurograd"; puts Maurograd.debug'], &:read)
     expect(out.strip).to be == "true"
   end
 end

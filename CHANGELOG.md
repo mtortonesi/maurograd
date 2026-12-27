@@ -70,11 +70,11 @@ TruffleRuby, on the CPU and Ruby backends (and on MLX).
   steps take 0.54 (an MLP), 0.64 (LeNet) and 0.78 (a CNN with GroupNorm)
   of the time they take unfused. It will ship as the `maurograd-cuda` gem.
 - TruffleRuby support: `gem install maurograd` builds and runs on
-  TruffleRuby (tested with 40.1), on the CPU, Ruby and MLX backends. The Ruby backend gains
-  most: an MLP training step takes 1.8 ms on TruffleRuby, 34 ms on CRuby.
-  `bake test_truffleruby` builds the extensions for TruffleRuby and runs
-  the tests that don't need Numo there (1901 of 2310), with the CPU and
-  Ruby backends as the default.
+  TruffleRuby (tested with 40.1), on the CPU, Ruby, MLX and CUDA backends.
+  The Ruby backend gains most: an MLP training step takes 1.8 ms on
+  TruffleRuby, 34 ms on CRuby. `bake test_truffleruby` builds the extensions
+  for TruffleRuby and runs the tests that don't need Numo there (1901 of
+  2310), with the CPU and Ruby backends as the default.
 - A Philox4x32-10 random number generator, `Maurograd::CPU::Generator`
   (`Maurograd::CPU.generator`), which `Maurograd.seed!` seeds. The CPU and
   Ruby backends draw from it by the same rules, so a seed gives the same

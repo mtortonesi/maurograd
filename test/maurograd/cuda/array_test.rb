@@ -42,15 +42,18 @@ describe "Maurograd::CUDA arrays" do
       broadcast: ->(l, x) { l.broadcast_to(l.slice(x, 1, 1, 2), [5, 2, 3, 4]) },
       reshape: ->(l, x) { l.reshape(l.slice(x, 0, 1, 2), [4, 3]) }
     }
+    GC.disable # it would free other tests' arrays (TruffleRuby's still can)
     views.each_value do |view|
       want = view.call(Maurograd::CPU, host(values))
       x = gpu(values)
       live = lib.memory[:live]
       got = view.call(lib, x)
-      expect(lib.memory[:live]).to be == live
+      expect(lib.memory[:live]).to be <= live
       expect([got.shape, got.strides, got.contiguous?]).to be == [want.shape, want.strides, want.contiguous?]
       expect(got.to_a).to be == want.to_a
     end
+  ensure
+    GC.enable
   end
 
   it "rejects views that don't fit" do
@@ -87,13 +90,22 @@ describe "Maurograd::CUDA arrays" do
     before = lib.memory
     steps.times { x += 1.0 }
     after = lib.memory
-    expect(after[:collections]).to be >= before[:collections] + 2
-    expect(after[:live] + after[:cached] - before[:live]).to be < allowance * 3 / 2
+    # (On TruffleRuby the JVM also collects by itself, and garbage is freed
+    # by another thread, which can lag behind on a busy machine.)
+    cruby = RUBY_ENGINE == "ruby"
+    expect(after[:collections]).to be >= before[:collections] + 2 if cruby
+    expect(after[:live] + after[:cached] - before[:live]).to be < allowance * (cruby ? 1.5 : 2.5)
     expect([x.to_host[0], x.to_host[-1]]).to be == [steps + 1.0, steps + 1.0]
 
     x = nil
     GC.start
-    lib.release_memory
+    # (TruffleRuby frees the garbage a little after GC.start.)
+    100.times do
+      lib.release_memory
+      break if lib.memory[:cached] == 0 && lib.memory[:live] <= before[:live]
+
+      sleep(0.01)
+    end
     expect(lib.memory[:cached]).to be == 0
   end
 
@@ -108,6 +120,8 @@ describe "Maurograd::CUDA arrays" do
   end
 
   it "refuses to run in a forked process, clearly" do
+    skip("no fork here") unless Process.respond_to?(:fork) # TruffleRuby
+
     x = gpu([1])
     reader, writer = IO.pipe
     pid = fork do

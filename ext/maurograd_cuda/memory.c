@@ -17,7 +17,9 @@
  *
  * Only the thread holding the GVL gets here, so there are no locks. */
 #include "mg_cuda.h"
+#include "ruby/thread.h"
 #include <string.h>
+#include <time.h>
 
 #define GC_MIN ((size_t)256 << 20)
 #define MIN_LOG2 8 /* the smallest block: 256 bytes */
@@ -65,9 +67,31 @@ static size_t allowance(void)
     return live_after_gc > least ? live_after_gc : least;
 }
 
+#ifdef TRUFFLERUBY
+static void *pause_1ms(void *arg)
+{
+    nanosleep(&(struct timespec){ 0, 1000000 }, NULL);
+    return NULL;
+}
+#endif
+
 static void collect(void)
 {
     rb_gc();
+#ifdef TRUFFLERUBY
+    /* There rb_gc returns before the garbage is freed: another thread does
+     * that, once this one releases the lock on extensions (as only
+     * rb_thread_call_without_gvl does). Waits until it has freed some and
+     * then no more for 5 ms, or, if it frees nothing, for half a second:
+     * on a busy machine it can take long to start. */
+    const size_t start = live;
+    size_t last = live;
+    for (int waited = 0, idle = 0; waited < 500 && !(live < start && idle >= 5); waited++) {
+        rb_thread_call_without_gvl(pause_1ms, NULL, NULL, NULL);
+        idle = live == last ? idle + 1 : 0;
+        last = live;
+    }
+#endif
     live_after_gc = live;
     collections++;
 }

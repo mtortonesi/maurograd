@@ -80,9 +80,10 @@ end
 
 # Run the test suite on TruffleRuby, once with each of the CPU and Ruby
 # backends as the default. Builds the extensions for TruffleRuby under
-# tmp/truffleruby/ (the CRuby builds in ext/ are left alone; MLX only where
-# mlx-c is installed). Numo doesn't build on TruffleRuby, so the tests that
-# use it skip; those that compare the backends with each other run.
+# tmp/truffleruby/ (the CRuby builds in ext/ are left alone; MLX and CUDA
+# only where mlx-c and the CUDA toolkit are installed). Numo doesn't build
+# on TruffleRuby, so the tests that use it skip; those that compare the
+# backends with each other run.
 #
 # TruffleRuby needs the sus gem (`gem install sus` with it).
 #
@@ -103,13 +104,14 @@ def test_truffleruby(ruby: ENV.fetch("TRUFFLERUBY", "truffleruby"))
   raise "#{ruby} is not TruffleRuby (give its ruby executable: bake test_truffleruby ruby=PATH)" unless engine == "truffleruby"
   raise "TruffleRuby needs the sus gem: #{File.join(File.dirname(ruby), "gem")} install sus" unless run.call(ruby, "-e", "gem 'sus'", err: File::NULL)
 
-  load_path = %w[maurograd_cpu maurograd_mlx].filter_map do |name|
+  optional = {"maurograd_mlx" => "mlx-c", "maurograd_cuda" => "the CUDA toolkit"}
+  load_path = ["maurograd_cpu", *optional.keys].filter_map do |name|
     dir = File.join(ROOT, "tmp", "truffleruby", name)
     FileUtils.mkdir_p(dir)
     built = run.call(ruby, File.join(ROOT, "ext", name, "extconf.rb"), chdir: dir, out: File::NULL) && run.call("make", chdir: dir, out: File::NULL)
-    raise "building #{name} for TruffleRuby failed (see #{dir}/mkmf.log)" if !built && name == "maurograd_cpu"
+    raise "building #{name} for TruffleRuby failed (see #{dir}/mkmf.log)" unless built || optional.key?(name)
 
-    puts "[test_truffleruby] #{name}: not built (optional; needs mlx-c)" unless built
+    puts "[test_truffleruby] #{name}: not built (optional; needs #{optional[name]})" unless built
     dir if built
   end
 

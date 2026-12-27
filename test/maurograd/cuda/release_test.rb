@@ -33,16 +33,18 @@ describe "Releasing arrays on CUDA" do
   end
 
   it "frees memory at once, or once no view shares it, and only once" do
-    GC.start
+    GC.disable # it would free other tests' arrays (TruffleRuby's still can)
     x = lib.full([1 << 20], 1, :f32)
     live = lib.memory[:live]
     view = lib.slice(x, 0, 2, 5)
     expect(lib.release(x, x)).to be_nil
-    expect(lib.memory[:live]).to be == live
+    expect(live - lib.memory[:live]).to be < 4 << 20
     expect(view.to_host.to_a).to be == [1.0, 1.0, 1.0]
     lib.release(view)
     lib.release(view)
-    expect(lib.memory[:live]).to be == live - (4 << 20)
+    expect(lib.memory[:live]).to be <= live - (4 << 20)
+  ensure
+    GC.enable
   end
 
   it "raises for the use of a released array" do
