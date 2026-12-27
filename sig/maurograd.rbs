@@ -457,6 +457,7 @@ module Maurograd
 
       private
 
+      def build: (::Array[Kernel] kernels) -> ::Array[untyped]
       def unfused: (Partitioner::Group group) -> String
     end
   end

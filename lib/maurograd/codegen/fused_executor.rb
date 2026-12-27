@@ -6,7 +6,8 @@ module Maurograd
     # (CCompiler, cached on disk) and run in the plan where the group's ops
     # ran, each a single pass over memory. The other ops run the backend's
     # kernels, as in IR::Executor. Backends::CPU.compile makes one, and
-    # Trace runs its functions with it on the CPU.
+    # Trace runs its functions with it on the CPU. CUDA::FusedExecutor runs
+    # the same groups on the GPU.
     #
     # Results are the plain plan's, bit for bit (generated kernels compute
     # every op as the backend's kernels do; see CEmitter), but for the sign
@@ -53,10 +54,15 @@ module Maurograd
       def steps
         @partition = Partitioner.new(@function)
         groups = @partition.groups
-        @runners = groups.empty? ? [] : Runner.build(groups.map(&:kernel), compiler: @compiler, emitter: @emitter)
+        @runners = groups.empty? ? [] : build(groups.map(&:kernel))
         groups.each { |g| singleton_class.class_eval(unfused(g), "(unfused k#{g.id} of @#{@function.name})", 1) }
         @partition.steps
       end
+
+      # What runs each kernel: objects whose #call takes the arrays of its
+      # inputs and gives those of its outputs, or nil if it wasn't generated
+      # for their layouts. For subclasses to override.
+      def build(kernels) = Runner.build(kernels, compiler: @compiler, emitter: @emitter)
 
       def statement(step, index, saving, using, last_use, returned)
         return super unless step.is_a?(Partitioner::Group)

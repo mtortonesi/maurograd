@@ -268,6 +268,8 @@ everywhere, but tensor storage and the math run on a pluggable *backend*
   builds it where the CUDA toolkit is installed (`CUDA_HOME`, or
   `/usr/local/cuda`). Every layer trains on it; convolutions need cuDNN,
   a separate download (set `CUDNN_HOME` if it isn't in a system directory).
+  Compiled code (`Maurograd.compile`) fuses chains of elementwise
+  operations, and the reductions at their end, into single GPU kernels.
   `solve`, `inv` and `logdet` don't run yet, and raise `NotImplementedError`.
 
 Pick one for a whole script with `MAUROGRAD_BACKEND=mlx`, or in code with

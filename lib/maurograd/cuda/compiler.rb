@@ -18,6 +18,9 @@ module Maurograd
       # and square root correctly rounded).
       OPTIONS = %w[-std=c++17 --fmad=false --ftz=false --prec-div=true --prec-sqrt=true].freeze
 
+      # How many sources compile at once.
+      THREADS = 8
+
       # The compiler the backend uses.
       #
       # @return [Compiler]
@@ -46,6 +49,26 @@ module Maurograd
       # @raise [CompileError] if the source doesn't compile
       def compile(source)
         @libraries[source] ||= CUDA.load(cubin(source))
+      end
+
+      # Compiles several sources (see #compile), those not in the cache at
+      # the same time.
+      #
+      # @param sources [Array<String>]
+      # @return [Array<Library>]
+      # @raise [CompileError] if one doesn't compile
+      def compile_all(sources)
+        missing = sources.uniq.reject { |s| @libraries.key?(s) || File.exist?(path_for(s)) }
+        if missing.size > 1
+          queue = Queue.new(missing).close
+          threads = ::Array.new([missing.size, THREADS].min) do
+            Thread.new do
+              while (source = queue.pop) do cubin(source) end
+            end.tap { |t| t.report_on_exception = false }
+          end
+          threads.each(&:join)
+        end
+        sources.map { |s| compile(s) }
       end
 
       # @return [Array<String>] the options, for the GPU at hand

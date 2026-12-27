@@ -120,9 +120,25 @@ module Maurograd
         # @return [CUDA::Array] in x's dtype; x itself for no axes
         def reduce(op, x, axes, keepdims)
           dtype = x.dtype
-          partial, empty, functions = @reductions[[op, dtype]] ||= reduction(op, dtype)
-          CUDA.reduce(functions, partial, empty, x, axes, keepdims)
+          empty, functions = @reductions[[op, dtype]] ||= reduction(op, dtype)
+          CUDA.reduce(functions, partial_dtype(op, dtype), empty, x, axes, keepdims)
         end
+
+        # The dtype of a reduction's partial results: for sums, f64 (i32's
+        # keep 64-bit integers in it).
+        #
+        # @param op [Symbol] :reduce_sum or :reduce_max
+        # @param dtype [Symbol] what it reduces
+        # @return [Symbol]
+        def partial_dtype(op, dtype) = (op == :reduce_sum) ? :f64 : dtype
+
+        # The kernels that reduce partial results.
+        #
+        # @param op [Symbol] :reduce_sum or :reduce_max
+        # @param dtype [Symbol] of the result
+        # @return [Array(Function, Function)] to partial results again, and
+        #   to the result
+        def partial_reductions(op, dtype) = (@reductions[[op, dtype]] ||= reduction(op, dtype)).last.last(2)
 
         # Max pooling of x [N, C, H, W].
         #
@@ -244,14 +260,13 @@ module Maurograd
           Compiler.default.compile(program.source).function(program.name, program.inputs, program.outputs, program.params.size)
         end
 
-        # [the dtype of partial results, the result for no elements, the
-        # kernels].
+        # [the result for no elements, the kernels].
         def reduction(op, dtype)
           library = Compiler.default.compile(Emitter.reduction(op, dtype))
           functions = %w[first_partial first_result next_partial next_result].map { |name| library.function("mg_#{name}", [dtype], [dtype], 0) }
-          return [:f64, 0, functions] if op == :reduce_sum
+          return [0, functions] if op == :reduce_sum
 
-          [dtype, (dtype == :i32) ? -2**31 : -Float::INFINITY, functions]
+          [(dtype == :i32) ? -2**31 : -Float::INFINITY, functions]
         end
       end
     end

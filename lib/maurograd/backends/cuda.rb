@@ -5,6 +5,9 @@ require "maurograd/cpu_array"
 require "maurograd/codegen/c_compiler"
 require "maurograd/codegen/kernel"
 require "maurograd/codegen/expressions"
+require "maurograd/ir"
+require "maurograd/codegen/partitioner"
+require "maurograd/codegen/fused_executor"
 
 # Load the optional maurograd_cuda extension (built only where the CUDA
 # toolkit is installed).
@@ -26,6 +29,8 @@ raise LoadError, "the CUDA backend found no NVIDIA GPU (does nvidia-smi list one
 require "maurograd/cuda/emitter"
 require "maurograd/cuda/compiler"
 require "maurograd/cuda/ops"
+require "maurograd/cuda/fusion"
+require "maurograd/cuda/fused_executor"
 
 module Maurograd
   # The maurograd_cuda extension: arrays in GPU memory, and compiling and
@@ -653,6 +658,17 @@ module Maurograd
 
       # (see CPU.ir_dtype)
       def ir_dtype(x) = x.dtype
+
+      # Compiles an IR function for the GPU (Trace runs its functions with
+      # it): a CUDA::FusedExecutor, running chains of elementwise ops as
+      # generated kernels, or, with MAUROGRAD_FUSE=0, an IR::Executor.
+      #
+      # @param function [IR::Function]
+      # @param check [Boolean] (see IR::Executor#initialize)
+      # @return [Maurograd::CUDA::FusedExecutor, IR::Executor]
+      def compile(function, check: Eager.check?)
+        (CPU.fuse? ? Lib::FusedExecutor : IR::Executor).new(function, backend: self, check: check)
+      end
     end
 
     register(:cuda, CUDA)

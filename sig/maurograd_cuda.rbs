@@ -87,6 +87,55 @@ module Maurograd
     def self.compiler_architectures: () -> ::Array[Integer]
     def self.load: (String cubin) -> Library
 
+    # A fused kernel, planned as launches: nil from #call, nothing
+    # launched, for arrays laid out otherwise than planned.
+    class Fusion
+      type array_spec = [dtype, axes] | [dtype, axes, axes]
+      type pointer = [Integer, Integer]
+
+      CHUNK: Integer
+      MAX_ARGUMENTS: Integer
+      NAME: String
+
+      class Launch < Struct[untyped]
+        attr_accessor source: String | Function
+        attr_accessor threads: Integer
+        attr_accessor pointers: ::Array[pointer]
+        attr_accessor rest: String
+      end
+
+      class Plan < Struct[untyped]
+        attr_accessor inputs: ::Array[array_spec]
+        attr_accessor outputs: ::Array[array_spec]
+        attr_accessor temporaries: ::Array[array_spec]
+        attr_accessor launches: ::Array[Launch]
+      end
+
+      class Planner
+        class Leaf < Struct[untyped]
+          attr_accessor array: Integer
+          attr_accessor dtype: dtype
+          attr_accessor offset: Integer
+          attr_accessor strides: axes
+        end
+
+        def initialize: (Codegen::Kernel kernel) -> void
+        def plan: () -> Plan?
+      end
+
+      def self.build: (::Array[Codegen::Kernel] kernels, ?compiler: Compiler) -> ::Array[Fusion?]
+      def self.plan: (Codegen::Kernel kernel) -> Plan?
+      def initialize: (::Array[array_spec] inputs, ::Array[array_spec] outputs, ::Array[array_spec] temporaries, ::Array[[Function, Integer, ::Array[pointer], String]] launches) -> void
+      def accepts?: (::Array[Array] arrays) -> bool
+      def call: (::Array[Array] arrays) -> ::Array[Array]?
+    end
+
+    # Runs a function's fusion groups as Fusions.
+    class FusedExecutor < Codegen::FusedExecutor
+      def initialize: (IR::Function function, ?backend: Module, ?check: bool, ?compiler: Compiler) -> void
+      def c_source: () -> String
+    end
+
     # Writes kernels as CUDA C++.
     module Emitter
       extend Codegen::Expressions
@@ -103,6 +152,7 @@ module Maurograd
       end
 
       def self.emit: (Codegen::Kernel kernel) -> Program
+      def self.accumulator: (:reduce_sum | :reduce_max op, dtype dtype) -> [String, String]
       def self.reduction: (:reduce_sum | :reduce_max op, dtype dtype) -> String
       def self.pooling: (dtype dtype) -> String
     end
@@ -110,6 +160,7 @@ module Maurograd
     # Compiles CUDA C++ with NVRTC, caching machine code on disk.
     class Compiler
       OPTIONS: ::Array[String]
+      THREADS: Integer
 
       attr_reader cache_dir: String
       attr_reader compiled: Integer
@@ -117,6 +168,7 @@ module Maurograd
       def self.default: () -> Compiler
       def initialize: (?cache_dir: String) -> void
       def compile: (String source) -> Library
+      def compile_all: (::Array[String] sources) -> ::Array[Library]
       def options: () -> ::Array[String]
       def architecture: () -> Integer
       def path_for: (String source) -> String
@@ -139,6 +191,8 @@ module Maurograd
       def self.conv2d_weight_grad: (Array x, Array g, ::Array[Integer] kernel, Integer stride, Integer padding) -> Array
       def self.conv_transpose2d: (Array x, Array w, Integer stride, Integer padding, ::Array[Integer] output_padding) -> Array
       def self.reduce: (:reduce_sum | :reduce_max op, Array x, axes axes, bool keepdims) -> Array
+      def self.partial_dtype: (:reduce_sum | :reduce_max op, dtype dtype) -> dtype
+      def self.partial_reductions: (:reduce_sum | :reduce_max op, dtype dtype) -> [Function, Function]
     end
   end
 
@@ -210,6 +264,7 @@ module Maurograd
 
       def self.ir_kernels: () -> singleton(Kernels)
       def self.ir_dtype: (Maurograd::CUDA::Array x) -> Symbol
+      def self.compile: (IR::Function function, ?check: bool) -> IR::Executor
     end
   end
 end

@@ -73,7 +73,13 @@ void mgc_fill(const mgc_array *a, const void *bytes);
 void mgc_init_array(void);
 
 /* --- kernel.c --- */
+/* Queues a kernel: its threads, and the struct it takes, packed. */
+void mgc_launch(CUfunction f, size_t threads, void *args, size_t nbytes);
+CUfunction mgc_function_handle(VALUE v); /* of a CUDA::Function */
 void mgc_init_kernel(void);
+
+/* --- fusion.c --- */
+void mgc_init_fusion(void);
 
 /* --- linalg.c --- */
 void mgc_init_linalg(void);

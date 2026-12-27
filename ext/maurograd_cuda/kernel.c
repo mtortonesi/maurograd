@@ -9,6 +9,7 @@
  * are the shapes and strides, so that a kernel runs on arrays of any
  * layout. */
 #include "mg_cuda.h"
+#include "ruby/thread.h"
 #include <nvrtc.h>
 #include <string.h>
 
@@ -21,7 +22,17 @@ static VALUE eCompileError, cLibrary, cFunction;
 
 /* ---------- compilation ---------- */
 
-/* CUDA.compile_source(source, options): the cubin, as a binary String. */
+typedef struct { nvrtcProgram program; int n; const char **options; nvrtcResult result; } compilation;
+
+static void *compile(void *p)
+{
+    compilation *c = p;
+    c->result = nvrtcCompileProgram(c->program, c->n, c->options);
+    return NULL;
+}
+
+/* CUDA.compile_source(source, options): the cubin, as a binary String.
+ * Other Ruby threads run meanwhile, and can compile too. */
 static VALUE cuda_compile_source(VALUE mod, VALUE source, VALUE options)
 {
     StringValueCStr(source);
@@ -36,7 +47,9 @@ static VALUE cuda_compile_source(VALUE mod, VALUE source, VALUE options)
     nvrtcProgram prog;
     nvrtcResult r = nvrtcCreateProgram(&prog, RSTRING_PTR(source), "maurograd.cu", 0, NULL, NULL);
     if (r != NVRTC_SUCCESS) rb_raise(eCompileError, "NVRTC: %s", nvrtcGetErrorString(r));
-    r = nvrtcCompileProgram(prog, n, opts);
+    compilation c = { prog, n, opts, NVRTC_SUCCESS };
+    rb_thread_call_without_gvl(compile, &c, NULL, NULL);
+    r = c.result;
     if (r != NVRTC_SUCCESS) {
         size_t len = 0;
         nvrtcGetProgramLogSize(prog, &len);
@@ -98,6 +111,8 @@ static mgc_function *function_get(VALUE v)
     return rb_check_typeddata(v, &function_type);
 }
 
+CUfunction mgc_function_handle(VALUE v) { return function_get(v)->function; }
+
 /* CUDA.load(cubin): the Library. */
 static VALUE cuda_load(VALUE mod, VALUE cubin)
 {
@@ -132,7 +147,7 @@ static VALUE library_function(VALUE self, VALUE name, VALUE ins, VALUE outs, VAL
 
 /* ---------- launching ---------- */
 
-static void launch(CUfunction f, size_t threads, void *args, size_t nbytes)
+void mgc_launch(CUfunction f, size_t threads, void *args, size_t nbytes)
 {
     size_t blocks = (threads + BLOCK - 1) / BLOCK;
     if (blocks > INT32_MAX) rb_raise(rb_eArgError, "too many elements for one kernel: %lu", (unsigned long)threads);
@@ -184,7 +199,7 @@ static void run_map(const mgc_function *f, int ndim, const ssize_t *shape, mgc_a
     args.ndim = nd;
     double *p = (double *)(b + nb);
     for (int i = 0; i < f->nparams; i++) p[i] = NUM2DBL(rb_ary_entry(params, i));
-    launch(f->function, n, &args, (size_t)((char *)(p + f->nparams) - (char *)&args));
+    mgc_launch(f->function, n, &args, (size_t)((char *)(p + f->nparams) - (char *)&args));
 }
 
 static VALUE shape_inspect(const mgc_array *a)
@@ -292,7 +307,7 @@ static VALUE function_run(VALUE self, VALUE inputs, VALUE shapes, VALUE integers
         args[k] = mgc_data(y);
         if (k == 0) threads = y->size;
     }
-    if (threads) launch(f->function, threads, args, (size_t)n * sizeof(args[0]));
+    if (threads) mgc_launch(f->function, threads, args, (size_t)n * sizeof(args[0]));
     RB_GC_GUARD(inputs);
     return outputs;
 }
@@ -381,7 +396,7 @@ static VALUE cuda_reduce(VALUE mod, VALUE functions, VALUE vacc, VALUE empty, VA
         ssize_t partials = args.kept * args.chunks;
         VALUE to = last ? vy : mgc_new(acc, 1, &partials);
         args.out = mgc_data(mgc_get(to));
-        launch(fns[(first ? 0 : 2) + last], (size_t)partials, &args, sizeof(args));
+        mgc_launch(fns[(first ? 0 : 2) + last], (size_t)partials, &args, sizeof(args));
         RB_GC_GUARD(from);
         if (last) return vy;
 

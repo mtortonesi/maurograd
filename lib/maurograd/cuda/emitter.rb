@@ -39,9 +39,9 @@ module Maurograd
         #
         # @param kernel [Codegen::Kernel]
         # @return [Program]
-        # @raise [ArgumentError] for a kernel with reductions
+        # @raise [ArgumentError] for a kernel with reductions (see Fusion)
         def emit(kernel)
-          raise ArgumentError, "the CUDA emitter doesn't fuse reductions" if kernel.outputs.any? { |v| v.kind == :reduce }
+          raise ArgumentError, "a map kernel has no reductions: Fusion runs them" if kernel.outputs.any? { |v| v.kind == :reduce }
 
           views = kernel.values.select { |v| v.kind == :op }.flat_map(&:operands).select { |v| v.kind == :view }.uniq(&:id)
           outputs = kernel.outputs
@@ -83,17 +83,28 @@ module Maurograd
         # @return [String]
         def reduction(op, dtype)
           t = Codegen::Expressions::CTYPES.fetch(dtype)
-          acc, step = case op
-          when :reduce_sum then [(dtype == :i32) ? "mg_int" : "double", "r + x"]
-          when :reduce_max then [t, "(x > r || x != x) ? x : r"]
-          else raise ArgumentError, "no reduction #{op}"
-          end
+          acc, step = accumulator(op, dtype)
           kernels = {first_partial: [t, acc], first_result: [t, t], next_partial: [acc, acc], next_result: [acc, t]}
           [PRELUDE, REDUCTION, *kernels.map { |name, (from, to)|
             <<~C
               extern "C" __global__ void mg_#{name}(mg_reduce_args a) { mg_reduce<#{from}, #{to}>(a); }
             C
           }].join("\n").sub("MG_ACC", acc).sub("MG_STEP", step)
+        end
+
+        # What a reduction accumulates in, and how: r + x, or the larger of
+        # them.
+        #
+        # @param op [Symbol] :reduce_sum or :reduce_max
+        # @param dtype [Symbol]
+        # @return [Array(String, String)] the C type of r and x, and the new
+        #   r as an expression of theirs
+        def accumulator(op, dtype)
+          case op
+          when :reduce_sum then [(dtype == :i32) ? "mg_int" : "double", "r + x"]
+          when :reduce_max then [Codegen::Expressions::CTYPES.fetch(dtype), "(x > r || x != x) ? x : r"]
+          else raise ArgumentError, "no reduction #{op}"
+          end
         end
 
         # The CUDA C++ of max pooling's two kernels, launched with
