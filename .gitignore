@@ -72,3 +72,7 @@ ext/maurograd_mlx/maurograd_mlx.bundle.dSYM/
 ext/maurograd_mlx/maurograd_mlx.o
 ext/maurograd_mlx/maurograd_mlx.so
 ext/maurograd_mlx/mkmf.log
+ext/maurograd_cuda/Makefile
+ext/maurograd_cuda/maurograd_cuda.so
+ext/maurograd_cuda/*.o
+ext/maurograd_cuda/mkmf.log

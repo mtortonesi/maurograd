@@ -54,6 +54,14 @@ TruffleRuby, on the CPU and Ruby backends (and on MLX).
   results differ from the CPU backend's in the last float32 bits. On
   CRuby it is 100 to 1000 times slower than the CPU backend: it is for
   checking, not for training.
+- The beginnings of a CUDA backend, `Maurograd.backend = :cuda` (or
+  `MAUROGRAD_BACKEND=cuda`), for NVIDIA GPUs: arrays in GPU memory, in the
+  `maurograd_cuda` extension, and kernels generated as CUDA C++ and compiled
+  at runtime with NVRTC, for elementwise operations, reductions, shape
+  operations and random draws (the CPU backend's numbers). Matrix products,
+  convolution, pooling and linear algebra raise `NotImplementedError`, so
+  models with layers don't train on it yet. It will ship as the
+  `maurograd-cuda` gem.
 - TruffleRuby support: `gem install maurograd` builds and runs on
   TruffleRuby (tested with 40.1), on the CPU, Ruby and MLX backends. The Ruby backend gains
   most: an MLP training step takes 1.8 ms on TruffleRuby, 34 ms on CRuby.

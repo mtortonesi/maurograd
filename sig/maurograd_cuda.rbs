@@ -1,0 +1,186 @@
+# Signatures of the maurograd-cuda gem: arrays and kernels on NVIDIA GPUs,
+# and the CUDA backend built on them. Types shared with maurograd (the
+# backend interface, native arrays) are in maurograd.rbs.
+
+module Maurograd
+  # The maurograd_cuda extension, and the kernels generated for it.
+  # Operations are queued on the GPU: only reading values back waits.
+  module CUDA
+    type dtype = :f32 | :f64 | :i32
+    type axes = ::Array[Integer]
+
+    # Raised when a call to the CUDA driver fails.
+    class Error < StandardError
+    end
+
+    # Raised when a kernel's source doesn't compile.
+    class CompileError < Error
+    end
+
+    # An immutable view of GPU memory it may share with other arrays.
+    class Array
+      include Backends::_NativeArray
+
+      def ndim: () -> Integer
+      def dtype: () -> dtype
+      # In elements, 0 along broadcast axes.
+      def strides: () -> axes
+      def contiguous?: () -> bool
+      def to_binary: () -> String
+      def coerce: (Numeric other) -> [Array, Array]
+      def to_host: () -> Maurograd::CPU::Array
+      def to_a: () -> (::Array[untyped] | Numeric)
+      def item: () -> Numeric
+      def ==: (untyped other) -> bool
+      def to_numo: () -> Numo::NArray
+      def dup: () -> Array
+      def clone: (?freeze: bool?) -> Array
+      def inspect: () -> String
+      def to_s: () -> String
+    end
+
+    # Machine code loaded on the GPU.
+    class Library
+      def function: (String name, ::Array[dtype] inputs, ::Array[dtype] outputs, Integer params) -> Function
+    end
+
+    # A compiled kernel.
+    class Function
+      # Fresh outputs, of the shape the inputs broadcast to.
+      def map: (::Array[Array] inputs, ::Array[Numeric] params) -> ::Array[Array]
+      # Writes into a view of an array being built.
+      def map_into: (Array output, ::Array[Array] inputs, ::Array[Numeric] params) -> Array
+    end
+
+    def self.device_count: () -> Integer
+    def self.device_info: () -> { name: String, compute_capability: [Integer, Integer], memory: Integer, driver: [Integer, Integer] }
+    def self.synchronize: () -> nil
+    # Bytes in arrays and in the pool's free blocks, and the garbage
+    # collections the pool has run.
+    def self.memory: () -> { live: Integer, cached: Integer, collections: Integer }
+    def self.release_memory: () -> nil
+
+    def self.full: (axes shape, Numeric value, dtype dtype) -> Array
+    def self.from_binary: (String bytes, dtype dtype, axes shape) -> Array
+    def self.reshape: (Array x, axes shape) -> Array
+    def self.transpose: (Array x, axes perm) -> Array
+    def self.broadcast_to: (Array x, axes shape) -> Array
+    def self.slice: (Array x, Integer axis, Integer start, Integer stop) -> Array
+    def self.reduce: (::Array[Function] functions, dtype partial, Numeric empty, Array x, axes axes, bool keepdims) -> Array
+
+    def self.compile_source: (String source, ::Array[String] options) -> String
+    def self.compiler_version: () -> [Integer, Integer]
+    def self.compiler_architectures: () -> ::Array[Integer]
+    def self.load: (String cubin) -> Library
+
+    # Writes kernels as CUDA C++.
+    module Emitter
+      extend Codegen::Expressions
+
+      PRELUDE: String
+
+      class Program < Struct[untyped]
+        attr_accessor source: String
+        attr_accessor name: String
+        attr_accessor views: ::Array[Codegen::Kernel::Value]
+        attr_accessor inputs: ::Array[dtype]
+        attr_accessor outputs: ::Array[dtype]
+        attr_accessor params: ::Array[Numeric]
+      end
+
+      def self.emit: (Codegen::Kernel kernel) -> Program
+      def self.reduction: (:reduce_sum | :reduce_max op, dtype dtype) -> String
+    end
+
+    # Compiles CUDA C++ with NVRTC, caching machine code on disk.
+    class Compiler
+      OPTIONS: ::Array[String]
+
+      attr_reader cache_dir: String
+      attr_reader compiled: Integer
+
+      def self.default: () -> Compiler
+      def initialize: (?cache_dir: String) -> void
+      def compile: (String source) -> Library
+      def options: () -> ::Array[String]
+      def architecture: () -> Integer
+      def path_for: (String source) -> String
+    end
+
+    # The backend's kernels, compiled on first use.
+    module Ops
+      def self.unary: (Symbol op, Array x) -> Array
+      def self.binary: (Symbol op, Array a, Array b) -> Array
+      def self.scalar: (Symbol op, Array x, Numeric number, ?first: bool) -> Array
+      def self.pow: (Array x, Numeric exponent) -> Array
+      def self.cast: (Array x, dtype dtype) -> Array
+      def self.contiguous: (Array x) -> Array
+      def self.copy_into: (Array part, Array x) -> Array
+      def self.one_hot: (Array indices, Integer num_classes, dtype dtype) -> Array
+      def self.reduce: (:reduce_sum | :reduce_max op, Array x, axes axes, bool keepdims) -> Array
+    end
+  end
+
+  module Backends
+    # The NVIDIA GPU backend.
+    module CUDA
+      extend _Backend
+
+      Lib: singleton(Maurograd::CUDA)
+      Ops: singleton(Maurograd::CUDA::Ops)
+
+      def self.generator: () -> Maurograd::CPU::Generator
+      def self.float: (Maurograd::CUDA::Array x) -> Maurograd::CUDA::Array
+
+      # The IR kernels (see CPU::Kernels).
+      module Kernels
+        type array = Maurograd::CUDA::Array
+        type dtype = Maurograd::CUDA::dtype
+
+        Lib: singleton(Maurograd::CUDA)
+        Ops: singleton(Maurograd::CUDA::Ops)
+
+        def self.neg: (array x) -> array
+        def self.abs: (array x) -> array
+        def self.exp: (array x) -> array
+        def self.log: (array x) -> array
+        def self.log1p: (array x) -> array
+        def self.sin: (array x) -> array
+        def self.cos: (array x) -> array
+        def self.sqrt: (array x) -> array
+        def self.tanh: (array x) -> array
+        def self.logistic: (array x) -> array
+        def self.relu: (array x) -> array
+        def self.pow: (array x, Numeric exponent) -> array
+        def self.add: (array a, array b) -> array
+        def self.sub: (array a, array b) -> array
+        def self.mul: (array a, array b) -> array
+        def self.div: (array a, array b) -> array
+        def self.maximum: (array a, array b) -> array
+        def self.minimum: (array a, array b) -> array
+        def self.greater: (array a, array b) -> array
+        def self.greater_equal: (array a, array b) -> array
+        def self.relu_grad: (array g, array x) -> array
+        def self.tanh_grad: (array g, array y) -> array
+        def self.logistic_grad: (array g, array y) -> array
+        def self.reduce_sum: (array x, ::Array[Integer] axes, bool keepdims) -> array
+        def self.reduce_max: (array x, ::Array[Integer] axes, bool keepdims) -> array
+        def self.reshape: (array x, ::Array[Integer] shape) -> array
+        def self.transpose: (array x, ::Array[Integer] perm) -> array
+        def self.broadcast_to: (array x, ::Array[Integer] shape) -> array
+        def self.slice: (array x, Integer axis, Integer start, Integer stop) -> array
+        def self.pad: (array x, Integer axis, Integer before, Integer after) -> array
+        def self.concat: (::Array[array] xs, Integer axis) -> array
+        def self.constant: (Numeric value, dtype dtype) -> array
+        def self.one_hot: (array indices, Integer num_classes, dtype dtype) -> array
+        def self.cast: (array x, dtype dtype) -> array
+        def self.random_normal: (::Array[Integer] shape, dtype dtype) -> array
+        def self.random_uniform: (::Array[Integer] shape, dtype dtype) -> array
+        def self.random_bernoulli: (::Array[Integer] shape, Numeric p, dtype dtype) -> array
+      end
+
+      def self.ir_kernels: () -> singleton(Kernels)
+      def self.ir_dtype: (Maurograd::CUDA::Array x) -> Symbol
+    end
+  end
+end

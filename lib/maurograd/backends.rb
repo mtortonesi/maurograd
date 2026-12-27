@@ -34,9 +34,8 @@ module Maurograd
   # In the documentation, "native array" is the type of a backend's arrays:
   # Maurograd::CPU::Array on CPU, Backends::Ruby::Array on the Ruby
   # backend (plain Ruby, the semantic reference), Maurograd::MLX::Array on
-  # MLX. Host
-  # arrays, which every backend converts from and to (#from, #to_host),
-  # are Maurograd::CPU::Array.
+  # MLX, Maurograd::CUDA::Array on CUDA. Host arrays, which every backend
+  # converts from and to (#from, #to_host), are Maurograd::CPU::Array.
   module Backends
     @registry = {}
     @loaders = {}
@@ -109,6 +108,17 @@ module Maurograd
 
     raise LoadError, "the MLX backend is in the maurograd-mlx gem, which is not installed " \
       "(it needs mlx-c: `brew install mlx-c`, then `gem install maurograd-mlx`)"
+  end
+
+  # The CUDA backend ships the same way, in the maurograd-cuda gem (it needs
+  # the CUDA toolkit and an NVIDIA GPU).
+  Backends.register_loader(:cuda) do
+    require "maurograd/backends/cuda"
+  rescue LoadError => e
+    raise unless e.path == "maurograd/backends/cuda"
+
+    raise LoadError, "the CUDA backend is in the maurograd-cuda gem, which is not installed " \
+      "(it needs an NVIDIA GPU and the CUDA toolkit)"
   end
 
   # The Ruby backend (plain Ruby, no native code of its own) is loaded the

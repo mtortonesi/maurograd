@@ -29,12 +29,13 @@ Gem::Specification.new do |spec|
   spec.metadata["rubygems_mfa_required"] = "true"
 
   # An explicit allowlist, so development files (Gemfile, bake.rb, test/,
-  # bench/, config/, ...) never end up in the gem. The MLX backend and its
-  # extension, with their signatures, ship in maurograd-mlx (see
-  # maurograd-mlx.gemspec).
+  # bench/, config/, ...) never end up in the gem. The MLX and CUDA backends
+  # and their extensions, with their signatures, ship in maurograd-mlx and
+  # maurograd-cuda (see their gemspecs).
   spec.files = Dir.chdir(__dir__) do
     `git ls-files -z`.split("\x0").select do |f|
       next false if %w[lib/maurograd/backends/mlx.rb lib/maurograd/backends/mlx_compiled.rb lib/maurograd-mlx.rb].include?(f)
+      next false if f.start_with?("lib/maurograd/cuda/") || %w[lib/maurograd/backends/cuda.rb lib/maurograd-cuda.rb].include?(f)
 
       f.start_with?("lib/", "ext/maurograd_cpu/", "examples/") ||
         %w[sig/maurograd.rbs sig/maurograd_ir.rbs sig/maurograd_eager.rbs README.md LICENSE CHANGELOG.md].include?(f)
