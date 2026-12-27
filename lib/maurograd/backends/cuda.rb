@@ -148,20 +148,23 @@ module Maurograd
     # semantics as Backends::CPU (the reference implementation, see there
     # for what each method does), except that:
     #
-    # - It is being built: solve, inv and logdet are missing, and raise
-    #   NotImplementedError. Normalization runs as its decomposition (see
-    #   IR::Interpreter).
+    # - Normalization runs as its decomposition (see IR::Interpreter).
     #
     # - Convolutions need cuDNN, which the CUDA toolkit doesn't include:
     #   where the extension was built without it, they raise
-    #   NotImplementedError too.
+    #   NotImplementedError.
     #
-    # - Matrix products are cuBLAS's and convolutions cuDNN's, which add in
-    #   another order than the CPU's: results differ in the last bits.
+    # - Matrix products are cuBLAS's, solve, inv and logdet cuSOLVER's, and
+    #   convolutions cuDNN's, which add in another order than the CPU's:
+    #   results differ in the last bits.
+    #
+    # - solve, inv and logdet of a matrix with NaNs or infinities are NaN
+    #   throughout; some of the CPU's elements can be finite.
     #
     # - Operations are queued, in order, and Ruby goes on without waiting
-    #   for them: only reading values back (item, to_host) does. An error
-    #   on the GPU is raised there.
+    #   for them: only reading values back (item, to_host) does, and solve,
+    #   inv, logdet and one_hot, which check values. An error on the GPU is
+    #   raised there.
     #
     # - exp, log, log1p, tanh, sin, cos and pow are CUDA's, and differ from
     #   the CPU's in the last bits.
@@ -413,25 +416,19 @@ module Maurograd
         Ops.matmul(a, b, false, false)
       end
 
-      # Not implemented yet.
-      #
-      # @raise [NotImplementedError]
+      # (see CPU.solve)
       def solve(a, b)
-        missing(:solve)
+        Ops.solve(a, b)
       end
 
-      # Not implemented yet.
-      #
-      # @raise [NotImplementedError]
+      # (see CPU.inv)
       def inv(a)
-        missing(:inv)
+        Ops.inv(a)
       end
 
-      # Not implemented yet.
-      #
-      # @raise [NotImplementedError]
+      # (see CPU.logdet)
       def logdet(a)
-        missing(:logdet)
+        Ops.logdet(a)
       end
 
       # --- Losses support -----------------------------------------------------
@@ -463,10 +460,6 @@ module Maurograd
         a.is_a?(Numeric) ? Ops.scalar(op, b, a, first: true) : Ops.binary(op, a, b)
       end
       private_class_method :elementwise
-
-      # @private
-      def missing(name) = raise(NotImplementedError, "the CUDA backend has no #{name} yet")
-      private_class_method :missing
     end
 
     module CUDA
@@ -608,6 +601,15 @@ module Maurograd
 
         # (see CPU::Kernels.matmul)
         def matmul(a, b, transpose_a, transpose_b) = Ops.matmul(a, b, transpose_a, transpose_b)
+
+        # (see CPU::Kernels.solve)
+        def solve(a, b) = Ops.solve(a, b)
+
+        # (see CPU::Kernels.inv)
+        def inv(a) = Ops.inv(a)
+
+        # (see CPU::Kernels.logdet)
+        def logdet(a) = Ops.logdet(a)
 
         # --- Convolution and pooling ----------------------------------------------
 

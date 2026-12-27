@@ -270,7 +270,6 @@ everywhere, but tensor storage and the math run on a pluggable *backend*
   a separate download (set `CUDNN_HOME` if it isn't in a system directory).
   Compiled code (`Maurograd.compile`) fuses chains of elementwise
   operations, and the reductions at their end, into single GPU kernels.
-  `solve`, `inv` and `logdet` don't run yet, and raise `NotImplementedError`.
 
 Pick one for a whole script with `MAUROGRAD_BACKEND=mlx`, or in code with
 `Maurograd.backend = :mlx` (before building the model) or `model.to(:mlx)`.

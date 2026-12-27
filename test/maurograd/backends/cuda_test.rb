@@ -7,25 +7,23 @@ require "cuda_tests"
 describe "CUDA backend" do
   include CUDATests
 
-  # The core ops without a kernel, until the backend is complete: a test
-  # that fails for want of one of these is skipped, and no other, but for
-  # the convolutions where the extension is built without cuDNN.
-  missing = %i[solve inv logdet]
+  # Where the extension is built without cuDNN, a test that fails for want
+  # of one of these is skipped, and no other.
   convolutions = %i[conv2d conv_transpose2d conv2d_weight_grad]
 
   define_method(:around) do |&block|
     super(&block)
   rescue NotImplementedError => e
-    known = Maurograd::CUDA.cudnn_version ? missing : missing + convolutions
-    raise unless known.any? { |name| e.message.match?(/\bno (kernel for )?#{name}\b/) }
+    raise if Maurograd::CUDA.cudnn_version
+    raise unless convolutions.any? { |name| e.message.match?(/\bno (kernel for )?#{name}\b/) }
 
     @__assertions__.skip(e.message)
   end
 
-  it "has a kernel for every op, but those it is known to miss" do
+  it "has a kernel for every op" do
     # (An op with a decomposition runs as that.)
     without = Maurograd::IR.registry.each.reject { |op| op.decompose_rule || cuda::Kernels.respond_to?(op.name) }
-    expect(without.map(&:name).sort).to be == missing.sort
+    expect(without.map(&:name)).to be == []
   end
 
   it "keeps tensors on the GPU" do

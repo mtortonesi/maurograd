@@ -278,6 +278,15 @@ static VALUE cuda_transpose(VALUE mod, VALUE vx, VALUE vperm)
     return view(vx, x->ndim, shape, strides, x->offset);
 }
 
+/* CUDA.diagonal(x): a view of a square matrix's diagonal. */
+static VALUE cuda_diagonal(VALUE mod, VALUE vx)
+{
+    mgc_array *x = mgc_get(vx);
+    if (x->ndim != 2 || x->shape[0] != x->shape[1]) rb_raise(rb_eArgError, "diagonal needs a square matrix");
+    ssize_t strides[1] = { x->strides[0] + x->strides[1] };
+    return view(vx, 1, x->shape, strides, x->offset);
+}
+
 /* CUDA.broadcast_to(x, shape): a view, stride 0 along broadcast axes. */
 static VALUE cuda_broadcast_to(VALUE mod, VALUE vx, VALUE vshape)
 {
@@ -330,6 +339,7 @@ void mgc_init_array(void)
     rb_define_module_function(mgc_mCUDA, "from_binary", cuda_from_binary, 3);
     rb_define_module_function(mgc_mCUDA, "reshape", cuda_reshape, 2);
     rb_define_module_function(mgc_mCUDA, "transpose", cuda_transpose, 2);
+    rb_define_module_function(mgc_mCUDA, "diagonal", cuda_diagonal, 1);
     rb_define_module_function(mgc_mCUDA, "broadcast_to", cuda_broadcast_to, 2);
     rb_define_module_function(mgc_mCUDA, "slice", cuda_slice, 4);
 }

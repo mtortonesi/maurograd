@@ -69,6 +69,7 @@ module Maurograd
     def self.from_binary: (String bytes, dtype dtype, axes shape) -> Array
     def self.reshape: (Array x, axes shape) -> Array
     def self.transpose: (Array x, axes perm) -> Array
+    def self.diagonal: (Array x) -> Array
     def self.broadcast_to: (Array x, axes shape) -> Array
     def self.slice: (Array x, Integer axis, Integer start, Integer stop) -> Array
     def self.reduce: (::Array[Function] functions, dtype partial, Numeric empty, Array x, axes axes, bool keepdims) -> Array
@@ -76,6 +77,10 @@ module Maurograd
     # Whether BLAS can read the matrix in place.
     def self.blas_layout?: (Array x) -> bool
     def self.matmul: (Array a, Array b, bool transpose_a, bool transpose_b) -> Array
+    # Factors a's transpose in place: [pivots, number of the first zero one].
+    def self.lu: (Array a) -> [Array, Array]
+    # In place, for the rows of b.
+    def self.lu_solve: (Array lu, Array pivots, Array b, bool transpose) -> Array
 
     # nil where the extension is built without cuDNN; the convolutions
     # exist only with it.
@@ -184,9 +189,13 @@ module Maurograd
       def self.pow: (Array x, Numeric exponent) -> Array
       def self.cast: (Array x, dtype dtype) -> Array
       def self.contiguous: (Array x) -> Array
+      def self.copy: (Array x) -> Array
       def self.copy_into: (Array part, Array x) -> Array
       def self.one_hot: (Array indices, Integer num_classes, dtype dtype) -> Array
       def self.matmul: (Array a, Array b, bool transpose_a, bool transpose_b) -> Array
+      def self.solve: (Array a, Array b) -> Array
+      def self.inv: (Array a) -> Array
+      def self.logdet: (Array a) -> Array
       def self.maxpool2d: (Array x, ::Array[Integer] kernel, Integer stride, Integer padding) -> [Array, Array]
       def self.maxpool2d_grad: (Array g, Array argmax, Array x, ::Array[Integer] kernel, Integer stride, Integer padding) -> Array
       def self.conv2d: (Array x, Array w, Integer stride, Integer padding) -> Array
@@ -251,6 +260,9 @@ module Maurograd
         def self.pad: (array x, Integer axis, Integer before, Integer after) -> array
         def self.concat: (::Array[array] xs, Integer axis) -> array
         def self.matmul: (array a, array b, bool transpose_a, bool transpose_b) -> array
+        def self.solve: (array a, array b) -> array
+        def self.inv: (array a) -> array
+        def self.logdet: (array a) -> array
         def self.conv2d: (array x, array w, Integer stride, Integer padding) -> array
         def self.conv_transpose2d: (array x, array w, Integer stride, Integer padding, ::Array[Integer] output_padding) -> array
         def self.conv2d_weight_grad: (array x, array g, ::Array[Integer] kernel, Integer stride, Integer padding) -> array

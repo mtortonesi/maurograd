@@ -77,7 +77,11 @@ module Maurograd
 
         # @param x [CUDA::Array]
         # @return [CUDA::Array] x if it is contiguous, else a copy that is
-        def contiguous(x) = x.contiguous? ? x : casting(x.dtype, x.dtype).map([x], NONE)[0]
+        def contiguous(x) = x.contiguous? ? x : copy(x)
+
+        # @param x [CUDA::Array]
+        # @return [CUDA::Array] a contiguous copy, in memory of its own
+        def copy(x) = casting(x.dtype, x.dtype).map([x], NONE)[0]
 
         # Copies x into a part of an array being built.
         #
@@ -111,6 +115,66 @@ module Maurograd
           a = contiguous(a) unless CUDA.blas_layout?(a)
           b = contiguous(b) unless CUDA.blas_layout?(b)
           CUDA.matmul(a, b, transpose_a, transpose_b)
+        end
+
+        # x with a x = b, through cuSOLVER's LU factorization. Waits for the
+        # GPU, to know whether a is singular (as #inv and #logdet do).
+        #
+        # @param a [CUDA::Array] [n, n], f32 or f64
+        # @param b [CUDA::Array] [n] or [n, k], of a's dtype
+        # @return [CUDA::Array] of b's shape; NaN if a has NaNs or infinities
+        # @raise [ArgumentError] for a singular a, or operands that don't go
+        #   together
+        def solve(a, b)
+          square!(:solve, a)
+          raise ArgumentError, "solve: dtypes differ" unless b.dtype == a.dtype
+
+          n = a.shape[0]
+          raise ArgumentError, "solve: b must be [n] or [n, k] with n = #{n}" unless [1, 2].include?(b.ndim) && b.shape[0] == n
+          return CUDA.full(b.shape, 0, b.dtype) if b.size.zero?
+
+          # cuSOLVER is column-major: it reads, and writes, transposes.
+          factored(:solve, a, b.shape) do |lu, pivots|
+            next CUDA.lu_solve(lu, pivots, copy(b), false) if b.ndim == 1
+
+            x = CUDA.lu_solve(lu, pivots, transposed(b), false)
+            transposed(x).tap { CUDA.release(x) }
+          end
+        end
+
+        # The inverse of a, through cuSOLVER (see #solve).
+        #
+        # @param a [CUDA::Array] [n, n], f32 or f64
+        # @return [CUDA::Array] [n, n]; NaN if a has NaNs or infinities
+        # @raise [ArgumentError] for a singular a, or one that isn't square
+        def inv(a)
+          square!(:inv, a)
+          return CUDA.full(a.shape, 0, a.dtype) if a.size.zero?
+
+          # a' z = 1 is what cuSOLVER solves for its columns, z's rows, so
+          # they are the inverse's.
+          factored(:inv, a, a.shape) { |lu, pivots| CUDA.lu_solve(lu, pivots, identity(a.shape[0], a.dtype), true) }
+        end
+
+        # log |det a|, through cuSOLVER (see #solve).
+        #
+        # @param a [CUDA::Array] [n, n], f32 or f64
+        # @return [CUDA::Array] a scalar: -Infinity if a is singular, NaN if
+        #   it has NaNs or infinities
+        # @raise [ArgumentError] for an a that isn't square
+        def logdet(a)
+          square!(:logdet, a)
+          return CUDA.full([], 0, a.dtype) if a.size.zero?
+
+          factored(:logdet, a, [], singular: -Float::INFINITY) do |lu, _pivots|
+            # (In f64, as the CPU's.)
+            steps = [CUDA.diagonal(lu)]
+            steps << casting(a.dtype, :f64).map([steps.last], NONE)[0]
+            steps << unary(:abs, steps.last)
+            steps << unary(:log, steps.last)
+            total = reduce(:reduce_sum, steps.last, [0], false)
+            casting(:f64, a.dtype).map([total], NONE)[0].tap { CUDA.release(total, *steps) }
+          end
         end
 
         # @param op [Symbol] :reduce_sum or :reduce_max
@@ -215,6 +279,47 @@ module Maurograd
         end
 
         private
+
+        def square!(name, a)
+          raise ArgumentError, "#{name} needs f32 or f64, got i32" if a.dtype == :i32
+          raise ArgumentError, "#{name} needs a square matrix, got shape #{a.shape.inspect}" unless a.ndim == 2 && a.shape[0] == a.shape[1]
+        end
+
+        # A contiguous copy of a matrix's transpose. (Views are released
+        # too: they would hold their memory until a garbage collection.)
+        def transposed(x)
+          view = CUDA.transpose(x, [1, 0])
+          copy(view).tap { CUDA.release(view) }
+        end
+
+        # What the block computes from a's LU factors and their pivots, as
+        # CUDA.lu gives them for a's transpose, unless a is singular, which raises
+        # ArgumentError or gives the number of that name, or has values
+        # that aren't finite, which gives NaN: cuSOLVER would take a NaN for
+        # a zero, and a finite result would come out.
+        def factored(name, a, shape, singular: nil)
+          magnitudes = unary(:abs, a)
+          largest = reduce(:reduce_max, magnitudes, [0, 1], false) # NaN if there is one
+          lu = transposed(a)
+          pivots, info = CUDA.lu(lu)
+          return CUDA.full(shape, Float::NAN, a.dtype) unless largest.item.finite?
+          return yield(lu, pivots) if info.item.zero?
+          raise ArgumentError, "#{name}: singular matrix" unless singular
+
+          CUDA.full(shape, singular, a.dtype)
+        ensure
+          CUDA.release(*[magnitudes, largest, lu, pivots, info].compact)
+        end
+
+        def identity(n, dtype)
+          x = CUDA.full([n, n], 0, dtype)
+          diagonal = CUDA.diagonal(x)
+          one = CUDA.full([], 1, dtype)
+          ones = CUDA.broadcast_to(one, [n])
+          copy_into(diagonal, ones)
+          CUDA.release(diagonal, one, ones)
+          x
+        end
 
         def cudnn!(name)
           return if CUDA.cudnn_version

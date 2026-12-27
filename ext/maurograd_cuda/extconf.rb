@@ -4,7 +4,8 @@ require "mkmf"
 # runtime, used by the CUDA backend (lib/maurograd/backends/cuda.rb). Only
 # buildable where the CUDA toolkit is installed; bin/build_ext skips it
 # otherwise. Needs the driver API (libcuda, which comes with the driver),
-# NVRTC, the runtime compiler, and cuBLAS (CUDA 12 or later); not nvcc.
+# NVRTC, the runtime compiler, cuBLAS and cuSOLVER (CUDA 12 or later); not
+# nvcc.
 #
 # Convolutions need cuDNN, which is not part of the toolkit. It is found in
 # the system's directories, the toolkit's, or CUDNN_HOME; without it the
@@ -27,6 +28,8 @@ have_library("cuda", "cuInit", "cuda.h") or abort "libcuda not found (is the NVI
 have_library("nvrtc", "nvrtcVersion", "nvrtc.h") or abort "libnvrtc not found under #{cuda_lib}"
 have_header("cublas_v2.h") or abort "cublas_v2.h not found under #{cuda_home}"
 have_library("cublas", "cublasSgemm_v2_64") or abort "libcublas (of CUDA 12 or later) not found under #{cuda_lib}"
+have_header("cusolverDn.h") or abort "cusolverDn.h not found under #{cuda_home}"
+have_library("cusolver", "cusolverDnXgetrf") or abort "libcusolver not found under #{cuda_lib}"
 
 if (cudnn_home = ENV["CUDNN_HOME"])
   $INCFLAGS << " -I#{cudnn_home}/include"

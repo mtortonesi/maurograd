@@ -4,8 +4,8 @@
  * (dtype, shape, strides, offset) of a reference-counted storage block,
  * here in GPU memory. The kernels are not in this extension: they are
  * generated as CUDA C++ (lib/maurograd/cuda/), compiled at runtime by
- * NVRTC and launched from here. Matrix products are cuBLAS's, and
- * convolutions cuDNN's.
+ * NVRTC and launched from here. Matrix products are cuBLAS's, LU
+ * factorizations cuSOLVER's, and convolutions cuDNN's.
  *
  * All the work goes to one stream, in order, and nothing waits for it but
  * copies to and from the host. That order is also what makes the memory

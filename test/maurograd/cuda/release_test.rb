@@ -76,8 +76,7 @@ describe "Releasing arrays on CUDA" do
   end
 
   it "runs every op, and its gradient function, as the interpreter does" do
-    missing = %i[solve inv logdet]
-    missing.concat(%i[conv2d conv_transpose2d conv2d_weight_grad]) unless lib.cudnn_version
+    missing = lib.cudnn_version ? [] : %i[conv2d conv_transpose2d conv2d_weight_grad]
     count = 0
     (IRGradCheck.cases + same).each_with_index do |(name, inputs, attrs), i|
       next if missing.include?(name)
