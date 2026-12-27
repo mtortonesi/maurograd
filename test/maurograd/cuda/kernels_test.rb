@@ -170,6 +170,63 @@ describe "Maurograd::CUDA kernels" do
     expect { kernels.concat([cuda.zeros([2, 3]), cuda.zeros([2, 4])], 0) }.to raise_exception(ArgumentError, message: be =~ /differ/)
   end
 
+  with "matrix products" do
+    # A view of each layout with the given shape, of integers, whose
+    # products are exact in any order.
+    views = {
+      row_major: ->(l, m, n, fill) { fill.call([m, n]) },
+      transposed: ->(l, m, n, fill) { l.transpose(fill.call([n, m]), [1, 0]) },
+      part: ->(l, m, n, fill) { l.slice(l.slice(fill.call([m + 2, n + 3]), 0, 1, m + 1), 1, 2, n + 2) },
+      transposed_part: ->(l, m, n, fill) { l.transpose(l.slice(fill.call([n, m + 3]), 1, 2, m + 2), [1, 0]) },
+      broadcast_rows: ->(l, m, n, fill) { l.broadcast_to(fill.call([1, n]), [m, n]) },
+      broadcast_columns: ->(l, m, n, fill) { l.broadcast_to(fill.call([m, 1]), [m, n]) }
+    }
+
+    %i[f32 f64].each do |dtype|
+      it "multiplies #{dtype} matrices in every layout, transposed or not" do
+        [[3, 4, 5], [1, 4, 5], [3, 1, 5], [3, 4, 1], [1, 1, 1], [33, 65, 17], [0, 4, 5], [3, 0, 5], [3, 4, 0]].each_with_index do |(m, k, n), i|
+          views.keys.product(views.keys, [false, true], [false, true]).each do |va, vb, ta, tb|
+            c, want = [lib, Maurograd::CPU].map do |l|
+              rng = Random.new(i)
+              fill = lambda do |shape|
+                x = host_array(Array.new(shape.reduce(1, :*)) { rng.rand(-9..9) }, shape, dtype)
+                (l == lib) ? cuda.from(x) : x
+              end
+              a = views[va].call(l, *(ta ? [k, m] : [m, k]), fill)
+              b = views[vb].call(l, *(tb ? [n, k] : [k, n]), fill)
+              ((l == lib) ? kernels : cpu::Kernels).matmul(a, b, ta, tb)
+            end
+            expect([m, k, n, va, vb, ta, tb, c.dtype, c.to_host == want]).to be == [m, k, n, va, vb, ta, tb, dtype, true]
+          end
+        end
+      end
+    end
+
+    it "is as precise as f32 allows" do
+      a, b = [1, 2].map { |s| Maurograd::CPU::Generator.new(s).normal([300, 300]) }
+      exact = cpu::Kernels.matmul(Maurograd::CPU.cast(a, :f64), Maurograd::CPU.cast(b, :f64), false, false)
+      got = kernels.matmul(cuda.from(a), cuda.from(b), false, false).to_host
+      expect(rel_err(got, exact)).to be < 1e-6
+    end
+
+    it "copies only what BLAS can't read" do
+      x = cuda.from(host_array((0...12).to_a, [3, 4]))
+      expect(lib.blas_layout?(x)).to be == true
+      expect(lib.blas_layout?(lib.transpose(x, [1, 0]))).to be == true
+      expect(lib.blas_layout?(lib.slice(x, 1, 1, 3))).to be == true
+      expect(lib.blas_layout?(lib.broadcast_to(lib.slice(x, 0, 0, 1), [3, 4]))).to be == false
+    end
+
+    it "raises ArgumentError for operands that don't go together" do
+      x = cuda.from(host_array((0...12).to_a, [3, 4]))
+      expect { kernels.matmul(x, x, false, false) }.to raise_exception(ArgumentError, message: be =~ /inner dimensions differ \(4 and 3\)/)
+      expect { kernels.matmul(x, lib.reshape(x, [12]), false, false) }.to raise_exception(ArgumentError, message: be =~ /needs a matrix/)
+      expect { kernels.matmul(x, kernels.cast(x, :f64), false, true) }.to raise_exception(ArgumentError, message: be =~ /dtypes differ/)
+      i = kernels.cast(x, :i32)
+      expect { kernels.matmul(i, i, false, true) }.to raise_exception(ArgumentError, message: be =~ /needs f32 or f64/)
+    end
+  end
+
   it "makes one-hot arrays, refusing indices out of range" do
     i = host_array([0, 2, 1, 2], [2, 2], :i32)
     %i[f32 f64 i32].each { |dtype| expect_same(:one_hot, kernels.one_hot(cuda.from(i), 3, dtype), cpu::Kernels.one_hot(i, 3, dtype)) }

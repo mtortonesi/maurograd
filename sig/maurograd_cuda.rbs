@@ -68,6 +68,10 @@ module Maurograd
     def self.slice: (Array x, Integer axis, Integer start, Integer stop) -> Array
     def self.reduce: (::Array[Function] functions, dtype partial, Numeric empty, Array x, axes axes, bool keepdims) -> Array
 
+    # Whether BLAS can read the matrix in place.
+    def self.blas_layout?: (Array x) -> bool
+    def self.matmul: (Array a, Array b, bool transpose_a, bool transpose_b) -> Array
+
     def self.compile_source: (String source, ::Array[String] options) -> String
     def self.compiler_version: () -> [Integer, Integer]
     def self.compiler_architectures: () -> ::Array[Integer]
@@ -117,6 +121,7 @@ module Maurograd
       def self.contiguous: (Array x) -> Array
       def self.copy_into: (Array part, Array x) -> Array
       def self.one_hot: (Array indices, Integer num_classes, dtype dtype) -> Array
+      def self.matmul: (Array a, Array b, bool transpose_a, bool transpose_b) -> Array
       def self.reduce: (:reduce_sum | :reduce_max op, Array x, axes axes, bool keepdims) -> Array
     end
   end
@@ -171,6 +176,7 @@ module Maurograd
         def self.slice: (array x, Integer axis, Integer start, Integer stop) -> array
         def self.pad: (array x, Integer axis, Integer before, Integer after) -> array
         def self.concat: (::Array[array] xs, Integer axis) -> array
+        def self.matmul: (array a, array b, bool transpose_a, bool transpose_b) -> array
         def self.constant: (Numeric value, dtype dtype) -> array
         def self.one_hot: (array indices, Integer num_classes, dtype dtype) -> array
         def self.cast: (array x, dtype dtype) -> array

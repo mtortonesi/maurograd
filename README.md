@@ -266,9 +266,9 @@ everywhere, but tensor storage and the math run on a pluggable *backend*
 - `:cuda` (in development): arrays on an NVIDIA GPU, with kernels Maurograd
   generates and compiles at runtime. In a repo checkout, `bin/build_ext`
   builds it where the CUDA toolkit is installed (`CUDA_HOME`, or
-  `/usr/local/cuda`). Elementwise operations, reductions, shape operations
-  and their gradients run; matrix products, convolution, pooling and linear
-  algebra don't yet, and raise `NotImplementedError`.
+  `/usr/local/cuda`). Models of linear layers, activations,
+  normalization and dropout train on it; convolution, pooling, `solve`,
+  `inv` and `logdet` don't run yet, and raise `NotImplementedError`.
 
 Pick one for a whole script with `MAUROGRAD_BACKEND=mlx`, or in code with
 `Maurograd.backend = :mlx` (before building the model) or `model.to(:mlx)`.

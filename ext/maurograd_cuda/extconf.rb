@@ -3,8 +3,8 @@ require "mkmf"
 # Optional extension: arrays on NVIDIA GPUs and kernels compiled at
 # runtime, used by the CUDA backend (lib/maurograd/backends/cuda.rb). Only
 # buildable where the CUDA toolkit is installed; bin/build_ext skips it
-# otherwise. Needs the driver API (libcuda, which comes with the driver)
-# and NVRTC, the runtime compiler; not nvcc.
+# otherwise. Needs the driver API (libcuda, which comes with the driver),
+# NVRTC, the runtime compiler, and cuBLAS (CUDA 12 or later); not nvcc.
 
 extension_name = "maurograd_cuda"
 
@@ -21,5 +21,7 @@ have_header("cuda.h") or abort "cuda.h not found under #{cuda_home}"
 have_header("nvrtc.h") or abort "nvrtc.h not found under #{cuda_home}"
 have_library("cuda", "cuInit", "cuda.h") or abort "libcuda not found (is the NVIDIA driver installed?)"
 have_library("nvrtc", "nvrtcVersion", "nvrtc.h") or abort "libnvrtc not found under #{cuda_lib}"
+have_header("cublas_v2.h") or abort "cublas_v2.h not found under #{cuda_home}"
+have_library("cublas", "cublasSgemm_v2_64") or abort "libcublas (of CUDA 12 or later) not found under #{cuda_lib}"
 
 create_makefile(extension_name)

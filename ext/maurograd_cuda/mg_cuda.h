@@ -4,7 +4,7 @@
  * (dtype, shape, strides, offset) of a reference-counted storage block,
  * here in GPU memory. The kernels are not in this extension: they are
  * generated as CUDA C++ (lib/maurograd/cuda/), compiled at runtime by
- * NVRTC and launched from here.
+ * NVRTC and launched from here. Matrix products are cuBLAS's.
  *
  * All the work goes to one stream, in order, and nothing waits for it but
  * copies to and from the host. That order is also what makes the memory
@@ -64,11 +64,15 @@ VALUE mgc_dtype_sym(mgc_dtype dtype);
 mgc_array *mgc_get(VALUE v); /* raises TypeError unless a CUDA::Array */
 VALUE mgc_new(mgc_dtype dtype, int ndim, const ssize_t *shape);
 CUdeviceptr mgc_data(const mgc_array *a); /* address of the first element */
+int mgc_contiguous(const mgc_array *a);
 /* Sets every element of a contiguous array to the itemsize bytes given. */
 void mgc_fill(const mgc_array *a, const void *bytes);
 void mgc_init_array(void);
 
 /* --- kernel.c --- */
 void mgc_init_kernel(void);
+
+/* --- linalg.c --- */
+void mgc_init_linalg(void);
 
 #endif

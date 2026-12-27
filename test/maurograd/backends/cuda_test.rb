@@ -9,7 +9,7 @@ describe "CUDA backend" do
 
   # The core ops without a kernel, until the backend is complete: a test
   # that fails for want of one of these is skipped, and no other.
-  missing = %i[solve inv logdet matmul conv2d conv_transpose2d conv2d_weight_grad maxpool2d maxpool2d_grad]
+  missing = %i[solve inv logdet conv2d conv_transpose2d conv2d_weight_grad maxpool2d maxpool2d_grad]
 
   define_method(:around) do |&block|
     super(&block)

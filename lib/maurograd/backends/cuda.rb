@@ -143,10 +143,12 @@ module Maurograd
     # semantics as Backends::CPU (the reference implementation, see there
     # for what each method does), except that:
     #
-    # - It is being built: matrix products, linear algebra, convolution,
-    #   pooling and their gradients are missing, and raise
-    #   NotImplementedError. Normalization runs as its decomposition (see
-    #   IR::Interpreter).
+    # - It is being built: convolution, pooling, their gradients, and
+    #   solve, inv and logdet are missing, and raise NotImplementedError.
+    #   Normalization runs as its decomposition (see IR::Interpreter).
+    #
+    # - Matrix products are cuBLAS's, which adds in another order than the
+    #   CPU's BLAS: results differ in the last bits.
     #
     # - Operations are queued, in order, and Ruby goes on without waiting
     #   for them: only reading values back (item, to_host) does. An error
@@ -397,11 +399,9 @@ module Maurograd
 
       # --- Linear algebra -----------------------------------------------------
 
-      # Not implemented yet.
-      #
-      # @raise [NotImplementedError]
+      # (see CPU.matmul)
       def matmul(a, b)
-        missing(:matmul)
+        Ops.matmul(a, b, false, false)
       end
 
       # Not implemented yet.
@@ -571,6 +571,11 @@ module Maurograd
 
         # (see CPU::Kernels.concat)
         def concat(xs, axis) = CUDA.concat(xs, axis)
+
+        # --- Linear algebra -----------------------------------------------------
+
+        # (see CPU::Kernels.matmul)
+        def matmul(a, b, transpose_a, transpose_b) = Ops.matmul(a, b, transpose_a, transpose_b)
 
         # --- Creation -----------------------------------------------------------
 

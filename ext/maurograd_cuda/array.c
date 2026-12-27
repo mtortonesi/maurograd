@@ -100,7 +100,7 @@ CUdeviceptr mgc_data(const mgc_array *a)
     return a->storage->ptr + (CUdeviceptr)(a->offset * (ssize_t)mgc_itemsize(a->dtype));
 }
 
-static int contiguous(const mgc_array *a)
+int mgc_contiguous(const mgc_array *a)
 {
     ssize_t s = 1;
     for (int i = a->ndim - 1; i >= 0; i--) {
@@ -205,13 +205,13 @@ static VALUE array_strides(VALUE self) { mgc_array *a = mgc_get(self); return lo
 static VALUE array_ndim(VALUE self) { return INT2NUM(mgc_get(self)->ndim); }
 static VALUE array_size(VALUE self) { return SIZET2NUM(mgc_get(self)->size); }
 static VALUE array_dtype(VALUE self) { return mgc_dtype_sym(mgc_get(self)->dtype); }
-static VALUE array_contiguous_p(VALUE self) { return contiguous(mgc_get(self)) ? Qtrue : Qfalse; }
+static VALUE array_contiguous_p(VALUE self) { return mgc_contiguous(mgc_get(self)) ? Qtrue : Qfalse; }
 
 /* The bytes of a contiguous array, once the GPU has computed them. */
 static VALUE array_to_binary(VALUE self)
 {
     mgc_array *a = mgc_get(self);
-    if (!contiguous(a)) rb_raise(rb_eArgError, "to_binary needs a contiguous array");
+    if (!mgc_contiguous(a)) rb_raise(rb_eArgError, "to_binary needs a contiguous array");
     size_t nbytes = a->size * mgc_itemsize(a->dtype);
     VALUE str = rb_str_new(NULL, (long)nbytes);
     if (nbytes) {
@@ -235,7 +235,7 @@ static VALUE cuda_reshape(VALUE mod, VALUE vx, VALUE vshape)
     size_t size = 1;
     for (int i = 0; i < ndim; i++) size *= (size_t)shape[i];
     if (size != x->size) rb_raise(rb_eArgError, "reshape: %lu elements can't take shape %" PRIsVALUE, (unsigned long)x->size, rb_inspect(vshape));
-    if (!contiguous(x)) rb_raise(rb_eArgError, "reshape needs a contiguous array");
+    if (!mgc_contiguous(x)) rb_raise(rb_eArgError, "reshape needs a contiguous array");
     contiguous_strides(ndim, shape, strides);
     return view(vx, ndim, shape, strides, x->offset);
 }

@@ -97,6 +97,21 @@ module Maurograd
           f.map([CUDA.reshape(contiguous(indices), [*indices.shape, 1]), classes], NONE)[0]
         end
 
+        # op(a) op(b), op transposing or not, through cuBLAS: transposed
+        # views are read in place; other views it can't read are copied.
+        #
+        # @param a [CUDA::Array] a matrix, f32 or f64
+        # @param b [CUDA::Array] of a's dtype
+        # @param transpose_a [Boolean]
+        # @param transpose_b [Boolean]
+        # @return [CUDA::Array]
+        # @raise [ArgumentError] for operands that don't go together
+        def matmul(a, b, transpose_a, transpose_b)
+          a = contiguous(a) unless CUDA.blas_layout?(a)
+          b = contiguous(b) unless CUDA.blas_layout?(b)
+          CUDA.matmul(a, b, transpose_a, transpose_b)
+        end
+
         # @param op [Symbol] :reduce_sum or :reduce_max
         # @param x [CUDA::Array]
         # @param axes [Array<Integer>]
