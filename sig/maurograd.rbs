@@ -247,6 +247,17 @@ module Maurograd
     class CompileError < StandardError
     end
 
+    # What compiles generated source: CCompiler, or another backend's.
+    interface _Compiler
+      def compile: (String source) -> untyped
+    end
+
+    # What runs a fusion group's kernel: a Runner, or another backend's.
+    # nil for arrays laid out otherwise than it was generated for.
+    interface _Runner
+      def call: (::Array[untyped] arrays) -> ::Array[untyped]?
+    end
+
     # Compiles C source into a CPU::Library, cached on disk.
     class CCompiler
       FLAGS: ::Array[String]
@@ -447,17 +458,17 @@ module Maurograd
     # An IR::Executor running fusion groups as generated kernels.
     class FusedExecutor < IR::Executor
       attr_reader partition: Partitioner
-      attr_reader runners: ::Array[Runner]
+      attr_reader runners: ::Array[_Runner]
 
-      @compiler: CCompiler
+      @compiler: _Compiler
       @emitter: CEmitter
 
-      def initialize: (IR::Function function, ?backend: Module, ?check: bool, ?compiler: CCompiler, ?emitter: CEmitter) -> void
+      def initialize: (IR::Function function, ?backend: Module, ?check: bool, ?compiler: _Compiler, ?emitter: CEmitter) -> void
       def c_source: () -> String
 
       private
 
-      def build: (::Array[Kernel] kernels) -> ::Array[untyped]
+      def build: (::Array[Kernel] kernels) -> ::Array[_Runner]
       def unfused: (Partitioner::Group group) -> String
     end
   end

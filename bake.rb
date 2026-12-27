@@ -75,7 +75,7 @@ end
 # a method they declare must match its types (see script/rbs_test_setup.rb).
 def signatures_test
   env = {"RBS_TEST_TARGET" => "Maurograd::*", "RBS_TEST_OPT" => "-I sig", "RBS_TEST_LOGLEVEL" => "error"}
-  system(env, "bundle", "exec", "ruby", "-r", "./script/rbs_test_setup", "-S", "sus", exception: true, chdir: ROOT)
+  system(env, "bundle", "exec", "ruby", "-r", "bundler/setup", "-r", "./script/rbs_test_setup", "-S", "sus", exception: true, chdir: ROOT)
 end
 
 # Run the test suite on TruffleRuby, once with each of the CPU and Ruby
