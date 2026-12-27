@@ -58,9 +58,10 @@ TruffleRuby, on the CPU and Ruby backends (and on MLX).
   `MAUROGRAD_BACKEND=cuda`), for NVIDIA GPUs: arrays in GPU memory, in the
   `maurograd_cuda` extension, and kernels generated as CUDA C++ and compiled
   at runtime with NVRTC, for elementwise operations, reductions, shape
-  operations and random draws (the CPU backend's numbers), and matrix
-  products through cuBLAS. Models of linear layers train on it, eager or
-  compiled; convolution, pooling, `solve`, `inv` and `logdet` raise
+  operations and random draws (the CPU backend's numbers), max
+  pooling, matrix products through cuBLAS and convolutions through cuDNN
+  (optional: without it the extension builds with no convolutions). Models
+  train on it, eager or compiled; `solve`, `inv` and `logdet` raise
   `NotImplementedError` for now. It will ship as the `maurograd-cuda` gem.
 - TruffleRuby support: `gem install maurograd` builds and runs on
   TruffleRuby (tested with 40.1), on the CPU, Ruby and MLX backends. The Ruby backend gains

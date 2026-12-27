@@ -259,6 +259,44 @@ static VALUE function_map_into(VALUE self, VALUE output, VALUE inputs, VALUE par
     return output;
 }
 
+/* Function#run(inputs, shapes, integers): the outputs, fresh arrays of the
+ * shapes, of a kernel with a loop of its own (Emitter::POOLING): a thread
+ * per element of the first output. It takes a pointer per output, then per
+ * input, all contiguous, then the integers. */
+static VALUE function_run(VALUE self, VALUE inputs, VALUE shapes, VALUE integers)
+{
+    mgc_function *f = function_get(self);
+    Check_Type(inputs, T_ARRAY);
+    Check_Type(shapes, T_ARRAY);
+    Check_Type(integers, T_ARRAY);
+    if (RARRAY_LEN(inputs) != f->nin || RARRAY_LEN(shapes) != f->nout || RARRAY_LEN(integers) != f->nparams || f->nout == 0)
+        rb_raise(rb_eArgError, "the kernel takes %d arrays and %d numbers, and gives %d arrays", f->nin, f->nparams, f->nout);
+    uint64_t args[MAXBUF + MAXPARAM];
+    int n = f->nout;
+    for (int i = 0; i < f->nin; i++) {
+        mgc_array *x = mgc_get(rb_ary_entry(inputs, i));
+        if (x->dtype != f->in[i]) rb_raise(rb_eArgError, "operand %d has the wrong dtype", i);
+        if (!mgc_contiguous(x)) rb_raise(rb_eArgError, "operand %d must be contiguous", i);
+        args[n++] = mgc_data(x);
+    }
+    for (int i = 0; i < f->nparams; i++) args[n++] = (uint64_t)NUM2LL(rb_ary_entry(integers, i));
+    mgc_enter();
+    VALUE outputs = rb_ary_new_capa(f->nout);
+    size_t threads = 0;
+    for (int k = 0; k < f->nout; k++) {
+        ssize_t shape[MGC_MAXDIM];
+        int ndim = mgc_parse_shape(rb_ary_entry(shapes, k), shape);
+        VALUE v = mgc_new(f->out[k], ndim, shape);
+        rb_ary_push(outputs, v);
+        mgc_array *y = mgc_get(v);
+        args[k] = mgc_data(y);
+        if (k == 0) threads = y->size;
+    }
+    if (threads) launch(f->function, threads, args, (size_t)n * sizeof(args[0]));
+    RB_GC_GUARD(inputs);
+    return outputs;
+}
+
 /* ---------- reductions ---------- */
 
 /* struct mg_reduce_args of the reduction kernels: output k (of the kept
@@ -373,4 +411,5 @@ void mgc_init_kernel(void)
     rb_define_method(cLibrary, "function", library_function, 4);
     rb_define_method(cFunction, "map", function_map, 2);
     rb_define_method(cFunction, "map_into", function_map_into, 3);
+    rb_define_method(cFunction, "run", function_run, 3);
 }

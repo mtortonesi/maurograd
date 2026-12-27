@@ -17,7 +17,7 @@ describe "Training on CUDA" do
     "Adam" => ->(ps) { Maurograd::Optim::Adam.new(ps, lr: 0.01, eps: 1e-5) }
   }
   layers = Maurograd::Layers
-  models = TrainingModels::MODELS.slice("an MLP with cross-entropy", "a sigmoid head with binary cross-entropy").merge(
+  models = TrainingModels::MODELS.merge(
     "an MLP with Dropout, wider than a reduction's pass" => {
       build: -> { layers::Sequential.new(layers::Linear.new(300, 70), layers::Tanh.new, layers::Dropout.new(0.2), layers::Linear.new(70, 10)) },
       input: [64, 300], target: [[64], [:indices, 10]],
@@ -46,9 +46,13 @@ describe "Training on CUDA" do
   models.each do |label, spec|
     optimizers.each do |name, optimizer|
       it "trains #{label} as the CPU does, eager and compiled, with #{name}" do
+        needs_cudnn if label.match?(/CNN|Conv/)
         want = train(:cpu, spec, optimizer)
         eager = train(:cuda, spec, optimizer)
-        want.zip(eager) { |w, g| expect(rel_err(g, w)).to be < 1e-4 }
+        # The bias of a convolution before BatchNorm2D has no gradient but
+        # rounding, different on each backend (see fixtures/cross_backend.rb).
+        rounding = label.include?("BatchNorm2D") ? 5 + 1 : nil # after the losses and the weight
+        want.zip(eager).each_with_index { |(w, g), i| expect(rel_err(g, w)).to be < 1e-4 unless i == rounding }
         expect(train(:cuda, spec, optimizer, compiled: true)).to be == eager
       end
     end

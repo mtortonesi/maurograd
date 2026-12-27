@@ -19,6 +19,14 @@ module CUDATests
     super
   end
 
+  # Skips the test where the extension is built without cuDNN (with
+  # MAUROGRAD_REQUIRE_CUDA=1, fails).
+  def needs_cudnn
+    return if Maurograd::CUDA.cudnn_version || ENV["MAUROGRAD_REQUIRE_CUDA"] == "1"
+
+    skip("maurograd_cuda is built without cuDNN")
+  end
+
   def cuda = Maurograd::Backends::CUDA
 
   def cpu = Maurograd::Backends::CPU

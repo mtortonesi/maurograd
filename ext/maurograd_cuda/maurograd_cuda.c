@@ -107,4 +107,5 @@ void Init_maurograd_cuda(void)
     mgc_init_array();
     mgc_init_kernel();
     mgc_init_linalg();
+    mgc_init_conv();
 }

@@ -143,12 +143,16 @@ module Maurograd
     # semantics as Backends::CPU (the reference implementation, see there
     # for what each method does), except that:
     #
-    # - It is being built: convolution, pooling, their gradients, and
-    #   solve, inv and logdet are missing, and raise NotImplementedError.
-    #   Normalization runs as its decomposition (see IR::Interpreter).
+    # - It is being built: solve, inv and logdet are missing, and raise
+    #   NotImplementedError. Normalization runs as its decomposition (see
+    #   IR::Interpreter).
     #
-    # - Matrix products are cuBLAS's, which adds in another order than the
-    #   CPU's BLAS: results differ in the last bits.
+    # - Convolutions need cuDNN, which the CUDA toolkit doesn't include:
+    #   where the extension was built without it, they raise
+    #   NotImplementedError too.
+    #
+    # - Matrix products are cuBLAS's and convolutions cuDNN's, which add in
+    #   another order than the CPU's: results differ in the last bits.
     #
     # - Operations are queued, in order, and Ruby goes on without waiting
     #   for them: only reading values back (item, to_host) does. An error
@@ -576,6 +580,39 @@ module Maurograd
 
         # (see CPU::Kernels.matmul)
         def matmul(a, b, transpose_a, transpose_b) = Ops.matmul(a, b, transpose_a, transpose_b)
+
+        # --- Convolution and pooling ----------------------------------------------
+
+        # (see CPU::Kernels.conv2d)
+        # Needs cuDNN (as the next two): NotImplementedError without.
+        def conv2d(x, w, stride, padding) = Ops.conv2d(x, w, stride, padding)
+
+        # (see CPU::Kernels.conv_transpose2d)
+        def conv_transpose2d(x, w, stride, padding, output_padding) = Ops.conv_transpose2d(x, w, stride, padding, output_padding)
+
+        # (see CPU::Kernels.conv2d_weight_grad)
+        def conv2d_weight_grad(x, g, kernel, stride, padding) = Ops.conv2d_weight_grad(x, g, kernel, stride, padding)
+
+        # (see CPU::Kernels.maxpool2d)
+        def maxpool2d(x, kernel, stride, padding) = Ops.maxpool2d(x, kernel, stride, padding).first
+
+        # (see CPU::Kernels.maxpool2d_saving)
+        def maxpool2d_saving(x, kernel, stride, padding)
+          y, argmax = Ops.maxpool2d(x, kernel, stride, padding)
+          [y, {x: x, kernel: kernel, stride: stride, padding: padding, argmax: argmax}]
+        end
+
+        # (see CPU::Kernels.maxpool2d_grad)
+        def maxpool2d_grad(g, x, kernel, stride, padding)
+          Ops.maxpool2d_grad(g, Ops.maxpool2d(x, kernel, stride, padding).last, x, kernel, stride, padding)
+        end
+
+        # (see CPU::Kernels.maxpool2d_grad_using)
+        def maxpool2d_grad_using(saved, g, x, kernel, stride, padding)
+          return nil unless saved[:x].equal?(x) && saved[:kernel] == kernel && saved[:stride] == stride && saved[:padding] == padding
+
+          Ops.maxpool2d_grad(g, saved[:argmax], x, kernel, stride, padding)
+        end
 
         # --- Creation -----------------------------------------------------------
 

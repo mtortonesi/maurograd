@@ -9,6 +9,7 @@ module Maurograd
 
       @functions = {}
       @reductions = {}
+      @poolings = {}
 
       class << self
         # An op of one array.
@@ -123,7 +124,112 @@ module Maurograd
           CUDA.reduce(functions, partial, empty, x, axes, keepdims)
         end
 
+        # Max pooling of x [N, C, H, W].
+        #
+        # @param x [CUDA::Array] f32 or f64
+        # @param kernel [Array<Integer>] [KH, KW]
+        # @param stride [Integer]
+        # @param padding [Integer]
+        # @return [Array(CUDA::Array, CUDA::Array)] the maxima [N, C, OH, OW]
+        #   and, i32, their indices in x (-1 for a padding cell)
+        # @raise [ArgumentError] for a window that doesn't fit x
+        def maxpool2d(x, kernel, stride, padding)
+          window = window(x, kernel, stride, padding)
+          shape = [*x.shape[0, 2], *window.last(2)]
+          pooling(x.dtype).first.run([contiguous(x)], [shape, shape], [shape.reduce(:*), *window])
+        end
+
+        # The gradient of max pooling with respect to its input.
+        #
+        # @param g [CUDA::Array] the output gradient [N, C, OH, OW]
+        # @param argmax [CUDA::Array] what maxpool2d gave with the maxima
+        # @param x [CUDA::Array] the input (only its shape is used)
+        # @param kernel [Array<Integer>] [KH, KW]
+        # @param stride [Integer]
+        # @param padding [Integer]
+        # @return [CUDA::Array] of x's shape
+        # @raise [ArgumentError] for a g or argmax of another shape
+        def maxpool2d_grad(g, argmax, x, kernel, stride, padding)
+          window = window(x, kernel, stride, padding)
+          shape = [*x.shape[0, 2], *window.last(2)]
+          raise ArgumentError, "maxpool2d_grad: dtypes differ" unless g.dtype == x.dtype
+          raise ArgumentError, "maxpool2d_grad: g and argmax must have shape #{shape.inspect}" unless g.shape == shape && argmax.shape == shape
+
+          pooling(x.dtype).last.run([contiguous(g), contiguous(argmax)], [x.shape], [x.size, *window]).first
+        end
+
+        # Convolution of x [N, C, H, W] with w [Cout, C, KH, KW].
+        #
+        # @param x [CUDA::Array] f32 or f64
+        # @param w [CUDA::Array] of x's dtype
+        # @param stride [Integer]
+        # @param padding [Integer]
+        # @return [CUDA::Array] [N, Cout, OH, OW]
+        # @raise [NotImplementedError] in an extension built without cuDNN
+        #   (as for the next two)
+        def conv2d(x, w, stride, padding)
+          cudnn!(:conv2d)
+          CUDA.conv2d(contiguous(x), contiguous(w), stride, padding)
+        end
+
+        # The gradient of conv2d with respect to its weight.
+        #
+        # @param x [CUDA::Array] [N, C, H, W]
+        # @param g [CUDA::Array] the output gradient [N, Cout, OH, OW]
+        # @param kernel [Array<Integer>] [KH, KW]
+        # @param stride [Integer]
+        # @param padding [Integer]
+        # @return [CUDA::Array] [Cout, C, KH, KW]
+        def conv2d_weight_grad(x, g, kernel, stride, padding)
+          cudnn!(:conv2d_weight_grad)
+          CUDA.conv2d_weight_grad(contiguous(x), contiguous(g), kernel, stride, padding)
+        end
+
+        # Transposed convolution of x [N, Cin, H, W] with w [Cin, Cout, KH, KW].
+        #
+        # @param x [CUDA::Array]
+        # @param w [CUDA::Array]
+        # @param stride [Integer]
+        # @param padding [Integer]
+        # @param output_padding [Array<Integer>] [along H, along W]
+        # @return [CUDA::Array] [N, Cout, OH, OW]
+        def conv_transpose2d(x, w, stride, padding, output_padding)
+          cudnn!(:conv_transpose2d)
+          CUDA.conv_transpose2d(contiguous(x), contiguous(w), stride, padding, output_padding)
+        end
+
         private
+
+        def cudnn!(name)
+          return if CUDA.cudnn_version
+
+          raise NotImplementedError, "the CUDA backend has no #{name}: maurograd_cuda was built without cuDNN. Install cuDNN, then build it again"
+        end
+
+        # What the pooling kernels take of a window over x: [H, W, KH, KW,
+        # stride, padding, OH, OW].
+        def window(x, kernel, stride, padding)
+          raise ArgumentError, "x must be f32 or f64, got i32" if x.dtype == :i32
+          raise ArgumentError, "x has #{x.ndim} dimensions" unless x.ndim == 4
+          raise ArgumentError, "maxpool2d: input too large for i32 indices" if x.size > (2**31) - 1
+
+          IR.check_window(kernel, stride, padding)
+          out = x.shape.last(2).zip(kernel).map do |size, k|
+            room = size + (2 * padding) - k
+            raise ArgumentError, "the window (#{k}) is larger than the padded input (#{size + (2 * padding)})" if room.negative?
+
+            (room / stride) + 1
+          end
+          [*x.shape.last(2), *kernel, stride, padding, *out]
+        end
+
+        # [maxpool2d's kernel, its gradient's].
+        def pooling(dtype)
+          @poolings[dtype] ||= begin
+            library = Compiler.default.compile(Emitter.pooling(dtype))
+            [library.function("mg_maxpool2d", [dtype], [dtype, :i32], 9), library.function("mg_maxpool2d_grad", [dtype, :i32], [dtype], 9)]
+          end
+        end
 
         def casting(from, to)
           @functions[[:cast, from, to]] ||= function(:cast, [from]) { |k, a| k.apply(:cast, a, dtype: to) }

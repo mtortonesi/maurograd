@@ -50,6 +50,9 @@ module Maurograd
       def map: (::Array[Array] inputs, ::Array[Numeric] params) -> ::Array[Array]
       # Writes into a view of an array being built.
       def map_into: (Array output, ::Array[Array] inputs, ::Array[Numeric] params) -> Array
+      # Fresh contiguous outputs of the shapes, from contiguous inputs, for
+      # kernels with a loop of their own.
+      def run: (::Array[Array] inputs, ::Array[axes] shapes, ::Array[Integer] integers) -> ::Array[Array]
     end
 
     def self.device_count: () -> Integer
@@ -71,6 +74,13 @@ module Maurograd
     # Whether BLAS can read the matrix in place.
     def self.blas_layout?: (Array x) -> bool
     def self.matmul: (Array a, Array b, bool transpose_a, bool transpose_b) -> Array
+
+    # nil where the extension is built without cuDNN; the convolutions
+    # exist only with it.
+    def self.cudnn_version: () -> [Integer, Integer, Integer]?
+    def self.conv2d: (Array x, Array w, Integer stride, Integer padding) -> Array
+    def self.conv2d_weight_grad: (Array x, Array g, ::Array[Integer] kernel, Integer stride, Integer padding) -> Array
+    def self.conv_transpose2d: (Array x, Array w, Integer stride, Integer padding, ::Array[Integer] output_padding) -> Array
 
     def self.compile_source: (String source, ::Array[String] options) -> String
     def self.compiler_version: () -> [Integer, Integer]
@@ -94,6 +104,7 @@ module Maurograd
 
       def self.emit: (Codegen::Kernel kernel) -> Program
       def self.reduction: (:reduce_sum | :reduce_max op, dtype dtype) -> String
+      def self.pooling: (dtype dtype) -> String
     end
 
     # Compiles CUDA C++ with NVRTC, caching machine code on disk.
@@ -122,6 +133,11 @@ module Maurograd
       def self.copy_into: (Array part, Array x) -> Array
       def self.one_hot: (Array indices, Integer num_classes, dtype dtype) -> Array
       def self.matmul: (Array a, Array b, bool transpose_a, bool transpose_b) -> Array
+      def self.maxpool2d: (Array x, ::Array[Integer] kernel, Integer stride, Integer padding) -> [Array, Array]
+      def self.maxpool2d_grad: (Array g, Array argmax, Array x, ::Array[Integer] kernel, Integer stride, Integer padding) -> Array
+      def self.conv2d: (Array x, Array w, Integer stride, Integer padding) -> Array
+      def self.conv2d_weight_grad: (Array x, Array g, ::Array[Integer] kernel, Integer stride, Integer padding) -> Array
+      def self.conv_transpose2d: (Array x, Array w, Integer stride, Integer padding, ::Array[Integer] output_padding) -> Array
       def self.reduce: (:reduce_sum | :reduce_max op, Array x, axes axes, bool keepdims) -> Array
     end
   end
@@ -177,6 +193,13 @@ module Maurograd
         def self.pad: (array x, Integer axis, Integer before, Integer after) -> array
         def self.concat: (::Array[array] xs, Integer axis) -> array
         def self.matmul: (array a, array b, bool transpose_a, bool transpose_b) -> array
+        def self.conv2d: (array x, array w, Integer stride, Integer padding) -> array
+        def self.conv_transpose2d: (array x, array w, Integer stride, Integer padding, ::Array[Integer] output_padding) -> array
+        def self.conv2d_weight_grad: (array x, array g, ::Array[Integer] kernel, Integer stride, Integer padding) -> array
+        def self.maxpool2d: (array x, ::Array[Integer] kernel, Integer stride, Integer padding) -> array
+        def self.maxpool2d_saving: (array x, ::Array[Integer] kernel, Integer stride, Integer padding) -> [array, Hash[Symbol, untyped]]
+        def self.maxpool2d_grad: (array g, array x, ::Array[Integer] kernel, Integer stride, Integer padding) -> array
+        def self.maxpool2d_grad_using: (Hash[Symbol, untyped] saved, array g, array x, ::Array[Integer] kernel, Integer stride, Integer padding) -> array?
         def self.constant: (Numeric value, dtype dtype) -> array
         def self.one_hot: (array indices, Integer num_classes, dtype dtype) -> array
         def self.cast: (array x, dtype dtype) -> array

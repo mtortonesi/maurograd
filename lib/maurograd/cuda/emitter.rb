@@ -96,6 +96,15 @@ module Maurograd
           }].join("\n").sub("MG_ACC", acc).sub("MG_STEP", step)
         end
 
+        # The CUDA C++ of max pooling's two kernels, launched with
+        # Function#run: mg_maxpool2d gives each window's maximum and its
+        # index in x (-1 for a padding cell), mg_maxpool2d_grad takes the
+        # indices and the output gradient.
+        #
+        # @param dtype [Symbol] :f32 or :f64
+        # @return [String]
+        def pooling(dtype) = [PRELUDE, POOLING.sub("MG_T", Codegen::Expressions::CTYPES.fetch(dtype))].join("\n")
+
         private
 
         def map_source(name, buffers, params, body)
@@ -171,6 +180,67 @@ module Maurograd
         }
       C
       private_constant :REDUCTION
+
+      # Max pooling, as the CPU backend's (ext/maurograd_cpu/nn_impl.h):
+      # padding cells count as zeros, the first maximum wins. The gradient
+      # is computed per element of x, not per window: it adds up the windows
+      # whose maximum the element is, in the order the CPU does, so there
+      # are no two threads adding to one element, and the sums are the same.
+      POOLING = <<~C
+        typedef MG_T mg_t;
+        struct mg_window { mg_int H, W, KH, KW, stride, padding, OH, OW; };
+        struct mg_pool_args { mg_t *y; int32_t *argmax; const mg_t *x; mg_int n; mg_window w; };
+        struct mg_pool_grad_args { mg_t *dx; const mg_t *g; const int32_t *argmax; mg_int n; mg_window w; };
+
+        extern "C" __global__ void mg_maxpool2d(mg_pool_args a)
+        {
+          const mg_int o = (mg_int)blockIdx.x * blockDim.x + threadIdx.x;
+          if (o >= a.n) return;
+          const mg_window &w = a.w;
+          const mg_int x0 = (o % w.OW) * w.stride - w.padding, y0 = (o / w.OW % w.OH) * w.stride - w.padding;
+          const mg_int plane = o / (w.OW * w.OH) * (w.H * w.W);
+          mg_t best = 0;
+          int32_t best_i = -1;
+          bool first = true;
+          for (mg_int iy = y0; iy < y0 + w.KH; iy++) {
+            for (mg_int ix = x0; ix < x0 + w.KW; ix++) {
+              const bool in = iy >= 0 && iy < w.H && ix >= 0 && ix < w.W;
+              const mg_int i = plane + iy * w.W + ix;
+              const mg_t v = in ? a.x[i] : 0;
+              if (first || v > best) {
+                best = v;
+                best_i = in ? (int32_t)i : -1;
+                first = false;
+              }
+            }
+          }
+          a.y[o] = best;
+          a.argmax[o] = best_i;
+        }
+
+        extern "C" __global__ void mg_maxpool2d_grad(mg_pool_grad_args a)
+        {
+          const mg_int i = (mg_int)blockIdx.x * blockDim.x + threadIdx.x;
+          if (i >= a.n) return;
+          const mg_window &w = a.w;
+          /* The element in the padded image, and the windows over it. */
+          const mg_int px = i % w.W + w.padding, py = i / w.W % w.H + w.padding;
+          const mg_int plane = i / (w.W * w.H) * (w.OH * w.OW);
+          const mg_int left = px < w.KW ? 0 : (px - w.KW) / w.stride + 1, top = py < w.KH ? 0 : (py - w.KH) / w.stride + 1;
+          mg_int right = px / w.stride, bottom = py / w.stride;
+          if (right >= w.OW) right = w.OW - 1;
+          if (bottom >= w.OH) bottom = w.OH - 1;
+          mg_t sum = 0;
+          for (mg_int oy = top; oy <= bottom; oy++) {
+            for (mg_int ox = left; ox <= right; ox++) {
+              const mg_int o = plane + oy * w.OW + ox;
+              if (a.argmax[o] == i) sum += a.g[o];
+            }
+          }
+          a.dx[i] = sum;
+        }
+      C
+      private_constant :POOLING
     end
   end
 end

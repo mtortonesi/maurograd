@@ -8,13 +8,16 @@ describe "CUDA backend" do
   include CUDATests
 
   # The core ops without a kernel, until the backend is complete: a test
-  # that fails for want of one of these is skipped, and no other.
-  missing = %i[solve inv logdet conv2d conv_transpose2d conv2d_weight_grad maxpool2d maxpool2d_grad]
+  # that fails for want of one of these is skipped, and no other, but for
+  # the convolutions where the extension is built without cuDNN.
+  missing = %i[solve inv logdet]
+  convolutions = %i[conv2d conv_transpose2d conv2d_weight_grad]
 
   define_method(:around) do |&block|
     super(&block)
   rescue NotImplementedError => e
-    raise unless missing.any? { |name| e.message.match?(/\bno (kernel for )?#{name}\b/) }
+    known = Maurograd::CUDA.cudnn_version ? missing : missing + convolutions
+    raise unless known.any? { |name| e.message.match?(/\bno (kernel for )?#{name}\b/) }
 
     @__assertions__.skip(e.message)
   end

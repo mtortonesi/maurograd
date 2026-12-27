@@ -110,7 +110,7 @@ int mgc_contiguous(const mgc_array *a)
     return 1;
 }
 
-static int parse_shape(VALUE ary, ssize_t *shape)
+int mgc_parse_shape(VALUE ary, ssize_t *shape)
 {
     Check_Type(ary, T_ARRAY);
     long n = RARRAY_LEN(ary);
@@ -149,7 +149,7 @@ void mgc_fill(const mgc_array *a, const void *bytes)
 static VALUE cuda_full(VALUE mod, VALUE vshape, VALUE value, VALUE vdtype)
 {
     ssize_t shape[MGC_MAXDIM];
-    int ndim = parse_shape(vshape, shape);
+    int ndim = mgc_parse_shape(vshape, shape);
     mgc_dtype dtype = mgc_dtype_from_sym(vdtype);
     char bytes[8];
     double d = NUM2DBL(value);
@@ -174,7 +174,7 @@ static VALUE cuda_from_binary(VALUE mod, VALUE str, VALUE vdtype, VALUE vshape)
 {
     StringValue(str);
     ssize_t shape[MGC_MAXDIM];
-    int ndim = parse_shape(vshape, shape);
+    int ndim = mgc_parse_shape(vshape, shape);
     VALUE v = mgc_new(mgc_dtype_from_sym(vdtype), ndim, shape);
     mgc_array *a = mgc_get(v);
     size_t nbytes = a->size * mgc_itemsize(a->dtype);
@@ -231,7 +231,7 @@ static VALUE cuda_reshape(VALUE mod, VALUE vx, VALUE vshape)
 {
     mgc_array *x = mgc_get(vx);
     ssize_t shape[MGC_MAXDIM], strides[MGC_MAXDIM];
-    int ndim = parse_shape(vshape, shape);
+    int ndim = mgc_parse_shape(vshape, shape);
     size_t size = 1;
     for (int i = 0; i < ndim; i++) size *= (size_t)shape[i];
     if (size != x->size) rb_raise(rb_eArgError, "reshape: %lu elements can't take shape %" PRIsVALUE, (unsigned long)x->size, rb_inspect(vshape));
@@ -263,7 +263,7 @@ static VALUE cuda_broadcast_to(VALUE mod, VALUE vx, VALUE vshape)
 {
     mgc_array *x = mgc_get(vx);
     ssize_t shape[MGC_MAXDIM], strides[MGC_MAXDIM];
-    int ndim = parse_shape(vshape, shape);
+    int ndim = mgc_parse_shape(vshape, shape);
     if (ndim < x->ndim) rb_raise(rb_eArgError, "broadcast_to: rank %d can't broadcast to %" PRIsVALUE, x->ndim, rb_inspect(vshape));
     for (int i = 0; i < ndim; i++) {
         int j = i - (ndim - x->ndim);
