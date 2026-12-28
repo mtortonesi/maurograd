@@ -16,8 +16,8 @@ Gem::Specification.new do |spec|
     backend is a C extension with its own N-dimensional arrays and kernels
     (BLAS and LAPACK from Apple's Accelerate on macOS, OpenBLAS
     elsewhere). Includes SGD with momentum, Adam, Dropout and BatchNorm.
-    An Apple Silicon GPU backend is available separately, in the
-    maurograd-mlx gem.
+    GPU backends are available separately, for Apple Silicon in the
+    maurograd-mlx gem and for NVIDIA GPUs in the maurograd-cuda gem.
   DESC
   spec.homepage = "https://github.com/mtortonesi/maurograd"
   spec.license = "MIT"

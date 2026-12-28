@@ -56,7 +56,7 @@ TruffleRuby, on the CPU and Ruby backends (and on MLX).
   results differ from the CPU backend's in the last float32 bits. On
   CRuby it is 100 to 1000 times slower than the CPU backend: it is for
   checking, not for training.
-- The beginnings of a CUDA backend, `Maurograd.backend = :cuda` (or
+- A CUDA backend, `Maurograd.backend = :cuda` (or
   `MAUROGRAD_BACKEND=cuda`), for NVIDIA GPUs: arrays in GPU memory, in the
   `maurograd_cuda` extension, and kernels generated as CUDA C++ and compiled
   at runtime with NVRTC, for elementwise operations, reductions, shape
