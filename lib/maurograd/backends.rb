@@ -120,7 +120,7 @@ module Maurograd
     raise unless e.path == "maurograd/backends/cuda"
 
     raise LoadError, "the CUDA backend is in the maurograd-cuda gem, which is not installed " \
-      "(it needs an NVIDIA GPU and the CUDA toolkit)"
+      "(it needs an NVIDIA GPU and the CUDA toolkit: install that, then `gem install maurograd-cuda`)"
   end
 
   # The Ruby backend (plain Ruby, no native code of its own) is loaded the

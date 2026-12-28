@@ -6,6 +6,7 @@
 #   ruby script/smoke_installed_gem.rb        # maurograd, CPU backend
 #   ruby script/smoke_installed_gem.rb ruby   # maurograd, Ruby backend
 #   ruby script/smoke_installed_gem.rb mlx    # maurograd-mlx, MLX backend
+#   ruby script/smoke_installed_gem.rb cuda   # maurograd-cuda, CUDA backend
 #
 # Kept out of test/: sus loads every .rb file there.
 backend = (ARGV[0] || "cpu").to_sym

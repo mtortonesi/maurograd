@@ -4,8 +4,8 @@ All notable changes to Maurograd are documented here. The project follows
 [Semantic Versioning](https://semver.org/); before 1.0, a minor version bump
 (0.1 → 0.2) may include breaking changes.
 
-The `maurograd` and `maurograd-mlx` gems are released together, at the same
-version.
+The `maurograd`, `maurograd-mlx` and `maurograd-cuda` gems are released
+together, at the same version.
 
 ## [Unreleased]
 
@@ -74,7 +74,7 @@ TruffleRuby, on the CPU and Ruby backends (and on MLX).
   BatchNorm2D's running statistics come from the same kernel, not from a
   second pass over the batch. In eager mode the GPU memory pool runs
   the garbage collector, mostly minor collections of 0.3 ms or less, so
-  that garbage doesn't fill the GPU. It will ship as the
+  that garbage doesn't fill the GPU. It ships as the
   `maurograd-cuda` gem.
 - TruffleRuby support: `gem install maurograd` builds and runs on
   TruffleRuby (tested with 40.1), on the CPU, Ruby, MLX and CUDA backends.

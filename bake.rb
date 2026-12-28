@@ -29,13 +29,15 @@ def ci
   system("bundle", "exec", "sus", exception: true)
 end
 
-# Build the maurograd and maurograd-mlx gems into pkg/ (what gets pushed to
-# rubygems.org: `gem push pkg/maurograd-<version>.gem`, and the same for
-# maurograd-mlx). Gems are built from the files git tracks, so commit first.
+# Build the maurograd, maurograd-mlx and maurograd-cuda gems into pkg/ (what
+# gets pushed to rubygems.org: `gem push pkg/maurograd-<version>.gem`, and
+# the same for the others). Gems are built from the files git tracks, so
+# commit first. Needs neither mlx-c nor the CUDA toolkit: the extensions
+# are built when the gems are installed.
 def package
   require "fileutils"
   FileUtils.mkdir_p(File.join(ROOT, "pkg"))
-  %w[maurograd maurograd-mlx].each do |name|
+  %w[maurograd maurograd-mlx maurograd-cuda].each do |name|
     Dir.chdir(ROOT) do
       system("gem", "build", "#{name}.gemspec", "--output", File.join("pkg", "#{name}-#{gem_version}.gem"), exception: true)
     end

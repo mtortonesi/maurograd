@@ -67,6 +67,15 @@ brew install mlx-c
 gem install maurograd-mlx
 ```
 
+For the NVIDIA GPU backend, install the CUDA toolkit first (set `CUDA_HOME`
+if it isn't in `/usr/local/cuda`) and, for convolutions, cuDNN (set
+`CUDNN_HOME` if it isn't in a system directory), then the separate
+`maurograd-cuda` gem:
+
+```sh
+gem install maurograd-cuda
+```
+
 To work on Maurograd itself: `bundle install`, then `./bin/build_ext` to
 build the extensions (the MLX one is skipped without mlx-c) and
 `bundle exec bake ci` to build and run the tests. The tests check results
@@ -273,9 +282,10 @@ everywhere, but tensor storage and the math run on a pluggable *backend*
   ships as the separate `maurograd-mlx` gem (see Installation); once that
   is installed, Maurograd loads it by itself when you ask for `:mlx`.
 - `:cuda` (in development): arrays on an NVIDIA GPU, with kernels Maurograd
-  generates and compiles at runtime. In a repo checkout, `bin/build_ext`
-  builds it where the CUDA toolkit is installed (`CUDA_HOME`, or
-  `/usr/local/cuda`). Every layer trains on it; convolutions need cuDNN,
+  generates and compiles at runtime. It ships as the separate
+  `maurograd-cuda` gem (see Installation); in a repo checkout,
+  `bin/build_ext` builds it where the CUDA toolkit is installed
+  (`CUDA_HOME`, or `/usr/local/cuda`). Every layer trains on it; convolutions need cuDNN,
   a separate download (set `CUDNN_HOME` if it isn't in a system directory).
   Compiled code (`Maurograd.compile`) fuses chains of elementwise
   operations, and the reductions at their end, into single GPU kernels.
