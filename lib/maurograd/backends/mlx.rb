@@ -476,17 +476,34 @@ module Maurograd
         [reshape(dx, *shape), dgamma, dbeta]
       end
 
+      # The statistics of a batch x [N, C, H, W] over N, H and W: the mean
+      # and the variance batchnorm2d normalizes with, [1, C, 1, 1], then
+      # those its running statistics are updated with, [C]: the same mean,
+      # and the unbiased variance. Both variances come from one sum.
+      #
+      # @param x [native array] [N, C, H, W]
+      # @return [Array<native array>] [mean, variance, mean [C], unbiased variance [C]]
+      def batch_statistics(x)
+        n, c, h, w = x.shape
+        axes = [0, 2, 3]
+        count = n * h * w
+        mean = Lib.mean(x, axes, true)
+        # d * d, not d**2: MLX computes pow differently in compiled
+        # functions (see Compiled), while a product is exact in both.
+        d = x - mean
+        squares = Lib.sum(d * d, axes, true)
+        # (Times 1 / count, as Lib.mean does, for the same bits.)
+        [mean, squares * (1.0 / count), reshape(mean, c), reshape(squares * (1.0 / [count - 1, 1].max), c)]
+      end
+
       # Batch normalization for the kernel table (with the batch's
-      # statistics if mean is nil): [y, context, batch mean, batch var].
+      # statistics if mean is nil): [y, context, mean, variance], the last
+      # two those given, or the batch's for the running statistics (the
+      # variance unbiased: see .batch_statistics).
       def batchnorm2d_forward(x, mean, var, gamma, beta, eps)
         c = x.shape[1]
-        axes = [0, 2, 3]
         if mean.nil?
-          mu = Lib.mean(x, axes, true)
-          # d * d, not d**2: MLX computes pow differently in compiled
-          # functions (see Compiled), while a product is exact in both.
-          d = x - mu
-          var4 = Lib.mean(d * d, axes, true)
+          mu, var4, mean, var = batch_statistics(x)
         else
           mu = reshape(mean, 1, c, 1, 1)
           var4 = reshape(var, 1, c, 1, 1)
@@ -498,7 +515,7 @@ module Maurograd
         y = g ? x_hat * g : x_hat
         y += reshape(beta, 1, c, 1, 1) if beta
 
-        [y, {x_hat: x_hat, inv_std: inv_std, gamma: g}, reshape(mu, c), reshape(var4, c)]
+        [y, {x_hat: x_hat, inv_std: inv_std, gamma: g}, mean, var]
       end
 
       # [dx, dgamma, dbeta] of batch normalization, from its context, with
@@ -737,8 +754,8 @@ module Maurograd
 
         # (see CPU::Kernels.batchnorm2d_saving)
         def batchnorm2d_saving(x, gamma, beta, eps)
-          y, ctx = MLX.batchnorm2d_forward(x, nil, nil, gamma, beta, eps)
-          [y, {x: x, gamma: gamma, eps: eps, ctx: ctx}]
+          y, ctx, mean, var = MLX.batchnorm2d_forward(x, nil, nil, gamma, beta, eps)
+          [y, {x: x, gamma: gamma, eps: eps, ctx: ctx, mean: mean, var: var}]
         end
 
         # (see CPU::Kernels.batchnorm2d_grad)
@@ -751,6 +768,16 @@ module Maurograd
           return nil unless saved[:x].equal?(x) && saved[:gamma].equal?(gamma) && saved[:eps] == eps
 
           MLX.batchnorm2d_backward(saved[:ctx], g, training: true)
+        end
+
+        # (see CPU::Kernels.batchnorm2d_statistics)
+        def batchnorm2d_statistics(x) = MLX.batch_statistics(x).last(2)
+
+        # (see CPU::Kernels.batchnorm2d_statistics_using)
+        def batchnorm2d_statistics_using(saved, x)
+          return nil unless saved[:x].equal?(x)
+
+          saved.values_at(:mean, :var)
         end
 
         # (see CPU::Kernels.group_norm)

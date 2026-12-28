@@ -75,21 +75,39 @@ describe "Eager kernels' side data" do
     expect(calls).to be == %i[batchnorm2d_saving batchnorm2d_grad_using group_norm_saving group_norm_grad_using]
   end
 
-  it "takes BatchNorm2D's running statistics from what its kernel kept, where it kept something" do
-    x = Numo::SFloat.new(4, 3, 5, 5).rand_norm
-    used = %i[batchnorm2d_statistics batchnorm2d_statistics_using].to_h { |name| [name, 0] }
-    table = kernels.singleton_class
-    originals = used.keys.to_h { |name| [name, kernels.method(name)] }
-    originals.each { |name, method| table.define_method(name) { |*args| method.call(*args).tap { used[name] += 1 } } }
-    statistics = [true, false].map do |grad|
-      bn = Maurograd::Layers::BatchNorm2D.new(3)
-      grad ? bn.call(Maurograd::Tensor.new(x)) : Maurograd.no_grad { bn.call(Maurograd::Tensor.new(x)) }
-      [bn.running_mean, bn.running_var]
+  %i[cpu mlx].each do |name|
+    it "takes BatchNorm2D's running statistics from what its kernel kept, where it kept something, on #{name}" do
+      skip_unless_backend(name)
+      # A copy of the backend, as the backend's own emitter keeps the
+      # kernels it has already called.
+      _, backend, calls = logging(Maurograd::Backends.fetch(name), %i[batchnorm2d_statistics batchnorm2d_statistics_using])
+      x = data(Numo::SFloat.new(4, 3, 5, 5).rand_norm, backend)
+      statistics = [true, false].map do |grad|
+        bn = Maurograd::Layers::BatchNorm2D.new(3).to(backend)
+        grad ? bn.call(x) : Maurograd.no_grad { bn.call(x) }
+        [bn.running_mean, bn.running_var].map { |s| backend.to_host(s).to_binary }
+      end
+      expect(calls).to be == %i[batchnorm2d_statistics_using batchnorm2d_statistics]
+      expect(statistics[0]).to be == statistics[1]
     end
-    expect(used).to be == {batchnorm2d_statistics: 1, batchnorm2d_statistics_using: 1}
-    expect(statistics[0]).to be == statistics[1]
-  ensure
-    originals&.each { |name, method| table.define_method(name, method) }
+  end
+
+  it "gives MLX's batch statistics as batchnorm2d computes them, only for the same input" do
+    skip_unless_backend(:mlx)
+    mlx = Maurograd::Backends::MLX
+    bits = ->(arrays) { arrays.map { |a| mlx.to_host(a).to_binary } }
+    [[3, 4, 5, 2], [1, 2, 1, 1]].each do |shape|
+      x = mlx.from((Numo::SFloat.new(*shape).rand_norm * 3) + 1)
+      ones = mlx.ones([shape[1]])
+      _, saved = mlx::Kernels.batchnorm2d_saving(x, ones, ones, 1e-5)
+      alone = mlx::Kernels.batchnorm2d_statistics(x)
+      expect(bits.call(mlx::Kernels.batchnorm2d_statistics_using(saved, x))).to be == bits.call(alone)
+      expect(mlx::Kernels.batchnorm2d_statistics_using(saved, x + 1.0)).to be_nil
+      want = kernels.batchnorm2d_statistics(mlx.to_host(x))
+      alone.zip(want).each { |got, w| expect(rel_err(mlx.to_host(got), w)).to be <= 1e-5 }
+    end
+    mean, var = mlx::Kernels.batchnorm2d_statistics(mlx.zeros([0, 2, 3, 3])).map { |a| mlx.to_host(a).to_a }
+    expect([mean.map(&:nan?), var]).to be == [[true, true], [0.0, 0.0]]
   end
 
   it "recomputes when the side data was kept for other operands or attributes" do

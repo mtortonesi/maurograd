@@ -199,6 +199,21 @@ describe Maurograd::IR::Executor do
       expect(got).to be == want
     end
 
+    it "pairs batchnorm2d with its gradient and its running statistics, which share its side data" do
+      f = ir::Builder.function(:f, x: ir.f32(2, 3, 4, 4), gamma: ir.f32(3), beta: ir.f32(3), g: ir.f32(2, 3, 4, 4)) do |b, x, gamma, beta, g|
+        [b.batchnorm2d(x, gamma, beta), *b.batchnorm2d_statistics(x), *b.batchnorm2d_grad(g, x, gamma)]
+      end
+      inputs = f.params.each_with_index.map { |p, j| ir_input(p.type.shape, :normal, :f32, 20 + j) }
+      %i[cpu mlx].each do |backend|
+        next unless backend != :mlx || IRKernelCheck.mlx?
+
+        source = ir::Executor.new(f, backend: backend).source
+        expect(%w[_saving _statistics_using _grad_using].map { |s| source.scan("batchnorm2d#{s}(").size }).to be == [1, 1, 1]
+        got, want = both.call(f, inputs, backend)
+        expect(got).to be == want
+      end
+    end
+
     it "falls back to the plain kernel where _using declines" do
       grad = Maurograd::IR.vjp(function)
       executor = ir::Executor.new(grad, backend: :cpu)

@@ -189,6 +189,8 @@ module Maurograd
         def self.batchnorm2d_saving: (Maurograd::MLX::Array x, Maurograd::MLX::Array gamma, Maurograd::MLX::Array beta, Numeric eps) -> [Maurograd::MLX::Array, Hash[Symbol, untyped]]
         def self.batchnorm2d_grad: (Maurograd::MLX::Array g, Maurograd::MLX::Array x, Maurograd::MLX::Array gamma, Numeric eps) -> ::Array[Maurograd::MLX::Array]
         def self.batchnorm2d_grad_using: (Hash[Symbol, untyped] saved, Maurograd::MLX::Array g, Maurograd::MLX::Array x, Maurograd::MLX::Array gamma, Numeric eps) -> ::Array[Maurograd::MLX::Array]?
+        def self.batchnorm2d_statistics: (Maurograd::MLX::Array x) -> ::Array[Maurograd::MLX::Array]
+        def self.batchnorm2d_statistics_using: (Hash[Symbol, untyped] saved, Maurograd::MLX::Array x) -> ::Array[Maurograd::MLX::Array]?
         def self.group_norm: (Maurograd::MLX::Array x, Maurograd::MLX::Array gamma, Maurograd::MLX::Array beta, Integer groups, Numeric eps) -> Maurograd::MLX::Array
         def self.group_norm_saving: (Maurograd::MLX::Array x, Maurograd::MLX::Array gamma, Maurograd::MLX::Array beta, Integer groups, Numeric eps) -> [Maurograd::MLX::Array, Hash[Symbol, untyped]]
         def self.group_norm_grad: (Maurograd::MLX::Array g, Maurograd::MLX::Array x, Maurograd::MLX::Array gamma, Integer groups, Numeric eps) -> ::Array[Maurograd::MLX::Array]
@@ -208,6 +210,7 @@ module Maurograd
 
       def self.maxpool2d_forward: (Maurograd::MLX::Array x, Integer kh, Integer kw, Integer stride, Integer padding) -> [Maurograd::MLX::Array, Hash[Symbol, untyped]]
       def self.maxpool2d_backward: (Hash[Symbol, untyped] ctx, Maurograd::MLX::Array dout) -> Maurograd::MLX::Array
+      def self.batch_statistics: (Maurograd::MLX::Array x) -> [Maurograd::MLX::Array, Maurograd::MLX::Array, Maurograd::MLX::Array, Maurograd::MLX::Array]
       def self.batchnorm2d_forward: (Maurograd::MLX::Array x, Maurograd::MLX::Array? mean, Maurograd::MLX::Array? var, Maurograd::MLX::Array? gamma, Maurograd::MLX::Array? beta, Numeric eps) -> [Maurograd::MLX::Array, Hash[Symbol, untyped], Maurograd::MLX::Array, Maurograd::MLX::Array]
       def self.batchnorm2d_backward: (Hash[Symbol, untyped] ctx, Maurograd::MLX::Array dout, training: bool) -> [Maurograd::MLX::Array, Maurograd::MLX::Array, Maurograd::MLX::Array]
       def self.group_norm_forward: (Maurograd::MLX::Array x, Maurograd::MLX::Array? gamma, Maurograd::MLX::Array? beta, Integer groups, Numeric eps) -> [Maurograd::MLX::Array, Hash[Symbol, untyped]]

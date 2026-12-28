@@ -94,7 +94,7 @@ TruffleRuby, on the CPU and Ruby backends (and on MLX).
     printer and a verifier;
   - an op registry, defined with a small language (`IR.define_op`:
     operands, normalized attributes, traits, type inference), holding 42
-    core ops and 10 extension ops, each extension op with a decomposition
+    core ops and 11 extension ops, each extension op with a decomposition
     into core ops;
   - `IR::Builder`, which checks every operation as it builds a function;
   - `IR::Interpreter`, the reference way to run a function, through the
@@ -408,10 +408,11 @@ TruffleRuby, on the CPU and Ruby backends (and on MLX).
   optimizers run several ops per parameter. Models need about 25 steps to
   reach full speed, where 6 sufficed before.
 
-- `Layers::BatchNorm2D` takes its running statistics, on the CPU and CUDA
-  backends, from what the normalization kernel computed (the new IR op
-  `batchnorm2d_statistics`), not from two more passes over the batch: on
-  the CPU, the layer's forward and backward take about 0.6 of the time.
+- `Layers::BatchNorm2D` takes its running statistics, on the CPU, MLX and
+  CUDA backends, from what the normalization kernel computed (the new IR op
+  `batchnorm2d_statistics`), not from two more passes over the batch: the
+  layer's forward and backward take about 0.6 of the time on the CPU, and
+  0.8 on MLX in eager mode (compiled, MLX already computed them once).
 - On MLX, batch normalization computes its batch variance as a product
   rather than a power, which changes its results in the last bits.
 - Optimizers split `step` in two: `#step_hyperparameters`, which gives
