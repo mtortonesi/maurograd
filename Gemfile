@@ -26,7 +26,7 @@ group :development do
   gem "irb", "~> 1.15"
   gem "debug", "~> 1.11"
   gem "stackprof", "~> 0.2.27"
-  gem "standard", "~> 1.56.0"
+  gem "standard", "~> 1.57.0"
   gem "yard", "~> 0.9"
   gem "rbs", "~> 4.2"
 end
