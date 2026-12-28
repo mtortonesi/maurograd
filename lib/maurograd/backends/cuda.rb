@@ -29,6 +29,7 @@ raise LoadError, "the CUDA backend found no NVIDIA GPU (does nvidia-smi list one
 require "maurograd/cuda/emitter"
 require "maurograd/cuda/compiler"
 require "maurograd/cuda/ops"
+require "maurograd/cuda/normalization"
 require "maurograd/cuda/fusion"
 require "maurograd/cuda/fused_executor"
 
@@ -147,8 +148,6 @@ module Maurograd
     # Native arrays are Maurograd::CUDA::Array objects. Same interface and
     # semantics as Backends::CPU (the reference implementation, see there
     # for what each method does), except that:
-    #
-    # - Normalization runs as its decomposition (see IR::Interpreter).
     #
     # - Convolutions need cuDNN, which the CUDA toolkit doesn't include:
     #   where the extension was built without it, they raise
@@ -475,6 +474,9 @@ module Maurograd
         # The generated kernels.
         Ops = Maurograd::CUDA::Ops
 
+        # The kernels of batch and group normalization.
+        Normalization = Maurograd::CUDA::Normalization
+
         module_function
 
         # --- Memory -------------------------------------------------------------
@@ -486,11 +488,12 @@ module Maurograd
         def release(*arrays) = Lib.release(*arrays)
 
         # Frees what a `_saving` kernel kept, once its last `_using` kernel
-        # has run: the indices of a max pooling (the rest is the plan's).
+        # has run: the indices of a max pooling, the statistics of a
+        # normalization (the rest is the plan's).
         #
         # @param saved [Hash{Symbol => Object}]
         # @return [nil]
-        def release_saved(saved) = Lib.release(saved[:argmax])
+        def release_saved(saved) = Lib.release(*saved.values_at(:argmax, :statistics).compact)
 
         # @private
         def own(y, x) = y.equal?(x) ? Lib.broadcast_to(x, x.shape) : y
@@ -642,6 +645,66 @@ module Maurograd
           return nil unless saved[:x].equal?(x) && saved[:kernel] == kernel && saved[:stride] == stride && saved[:padding] == padding
 
           Ops.maxpool2d_grad(g, saved[:argmax], x, kernel, stride, padding)
+        end
+
+        # --- Normalization ------------------------------------------------------
+
+        # (see CPU::Kernels.batchnorm2d)
+        def batchnorm2d(x, gamma, beta, eps)
+          y, statistics = Normalization.batchnorm2d(x, gamma, beta, eps)
+          Lib.release(statistics)
+          y
+        end
+
+        # batchnorm2d, keeping the channels' statistics for
+        # .batchnorm2d_grad_using.
+        #
+        # @return [Array(Maurograd::CUDA::Array, Hash)] [y, side data]
+        def batchnorm2d_saving(x, gamma, beta, eps)
+          y, statistics = Normalization.batchnorm2d(x, gamma, beta, eps)
+          [y, {x: x, eps: eps, statistics: statistics}]
+        end
+
+        # (see CPU::Kernels.batchnorm2d_grad)
+        def batchnorm2d_grad(g, x, gamma, eps) = Normalization.batchnorm2d_grad(g, x, gamma, nil, eps)
+
+        # batchnorm2d_grad with what batchnorm2d_saving kept, for the same x
+        # and eps; else nil.
+        #
+        # @return [Array<Maurograd::CUDA::Array>, nil]
+        def batchnorm2d_grad_using(saved, g, x, gamma, eps)
+          return nil unless saved[:x].equal?(x) && saved[:eps] == eps
+
+          Normalization.batchnorm2d_grad(g, x, gamma, saved[:statistics], eps)
+        end
+
+        # (see CPU::Kernels.group_norm)
+        def group_norm(x, gamma, beta, groups, eps)
+          y, statistics = Normalization.group_norm(x, gamma, beta, groups, eps)
+          Lib.release(statistics)
+          y
+        end
+
+        # group_norm, keeping the groups' statistics for
+        # .group_norm_grad_using.
+        #
+        # @return [Array(Maurograd::CUDA::Array, Hash)] [y, side data]
+        def group_norm_saving(x, gamma, beta, groups, eps)
+          y, statistics = Normalization.group_norm(x, gamma, beta, groups, eps)
+          [y, {x: x, groups: groups, eps: eps, statistics: statistics}]
+        end
+
+        # (see CPU::Kernels.group_norm_grad)
+        def group_norm_grad(g, x, gamma, groups, eps) = Normalization.group_norm_grad(g, x, gamma, groups, nil, eps)
+
+        # group_norm_grad with what group_norm_saving kept, for the same x,
+        # groups and eps; else nil.
+        #
+        # @return [Array<Maurograd::CUDA::Array>, nil]
+        def group_norm_grad_using(saved, g, x, gamma, groups, eps)
+          return nil unless saved[:x].equal?(x) && saved[:groups] == groups && saved[:eps] == eps
+
+          Normalization.group_norm_grad(g, x, gamma, groups, saved[:statistics], eps)
         end
 
         # --- Creation -----------------------------------------------------------

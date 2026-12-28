@@ -274,12 +274,15 @@ static VALUE function_map_into(VALUE self, VALUE output, VALUE inputs, VALUE par
     return output;
 }
 
-/* Function#run(inputs, shapes, integers): the outputs, fresh arrays of the
- * shapes, of a kernel with a loop of its own (Emitter::POOLING): a thread
- * per element of the first output. It takes a pointer per output, then per
- * input, all contiguous, then the integers. */
-static VALUE function_run(VALUE self, VALUE inputs, VALUE shapes, VALUE integers)
+/* Function#run(inputs, shapes, integers, blocks = nil): the outputs, fresh
+ * arrays of the shapes, of a kernel with a loop of its own (as
+ * Emitter::POOLING): a thread per element of the first output or, given
+ * their number, blocks of CUDA::BLOCK threads. It takes a pointer per
+ * output, then per input, all contiguous, then the integers. */
+static VALUE function_run(int argc, VALUE *argv, VALUE self)
 {
+    VALUE inputs, shapes, integers, blocks;
+    rb_scan_args(argc, argv, "31", &inputs, &shapes, &integers, &blocks);
     mgc_function *f = function_get(self);
     Check_Type(inputs, T_ARRAY);
     Check_Type(shapes, T_ARRAY);
@@ -307,6 +310,7 @@ static VALUE function_run(VALUE self, VALUE inputs, VALUE shapes, VALUE integers
         args[k] = mgc_data(y);
         if (k == 0) threads = y->size;
     }
+    if (!NIL_P(blocks)) threads = NUM2SIZET(blocks) * BLOCK;
     if (threads) mgc_launch(f->function, threads, args, (size_t)n * sizeof(args[0]));
     RB_GC_GUARD(inputs);
     return outputs;
@@ -426,5 +430,6 @@ void mgc_init_kernel(void)
     rb_define_method(cLibrary, "function", library_function, 4);
     rb_define_method(cFunction, "map", function_map, 2);
     rb_define_method(cFunction, "map_into", function_map_into, 3);
-    rb_define_method(cFunction, "run", function_run, 3);
+    rb_define_method(cFunction, "run", function_run, -1);
+    rb_define_const(mgc_mCUDA, "BLOCK", INT2FIX(BLOCK));
 }

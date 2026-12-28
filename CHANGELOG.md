@@ -59,7 +59,7 @@ TruffleRuby, on the CPU and Ruby backends (and on MLX).
   `maurograd_cuda` extension, and kernels generated as CUDA C++ and compiled
   at runtime with NVRTC, for elementwise operations, reductions, shape
   operations and random draws (the CPU backend's numbers), max
-  pooling, matrix products through cuBLAS, `solve`, `inv` and `logdet`
+  pooling, batch and group normalization, matrix products through cuBLAS, `solve`, `inv` and `logdet`
   through cuSOLVER, and convolutions through cuDNN (optional: without it
   the extension builds with no convolutions). Models
   train on it, eager or compiled; compiled code runs chains of elementwise
@@ -67,8 +67,10 @@ TruffleRuby, on the CPU and Ruby backends (and on MLX).
   kernels, with eager mode's results, bit for bit (`MAUROGRAD_FUSE=0`
   turns that off), and frees each array right after its last use, without
   waiting for Ruby's garbage collector. On an RTX 5090, compiled Adam
-  steps take 0.54 (an MLP), 0.64 (LeNet) and 0.78 (a CNN with GroupNorm)
-  of the time they take unfused. In eager mode the GPU memory pool runs
+  steps take 0.54 (an MLP) and 0.64 (LeNet) of the time they take unfused.
+  The normalization kernels, forward and backward, take 0.15 to 0.26 of
+  the time of the operations they replace, and a CNN's training steps with
+  them 0.57 to 0.65 of the time in eager mode, 0.59 to 0.80 compiled. In eager mode the GPU memory pool runs
   the garbage collector, mostly minor collections of 0.3 ms or less, so
   that garbage doesn't fill the GPU. It will ship as the
   `maurograd-cuda` gem.

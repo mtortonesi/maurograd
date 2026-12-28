@@ -51,8 +51,9 @@ module Maurograd
       # Writes into a view of an array being built.
       def map_into: (Array output, ::Array[Array] inputs, ::Array[Numeric] params) -> Array
       # Fresh contiguous outputs of the shapes, from contiguous inputs, for
-      # kernels with a loop of their own.
-      def run: (::Array[Array] inputs, ::Array[axes] shapes, ::Array[Integer] integers) -> ::Array[Array]
+      # kernels with a loop of their own: a thread per element of the first
+      # output, or blocks of BLOCK threads.
+      def run: (::Array[Array] inputs, ::Array[axes] shapes, ::Array[Integer] integers, ?Integer? blocks) -> ::Array[Array]
     end
 
     def self.device_count: () -> Integer
@@ -205,6 +206,29 @@ module Maurograd
       def self.partial_dtype: (:reduce_sum | :reduce_max op, dtype dtype) -> dtype
       def self.partial_reductions: (:reduce_sum | :reduce_max op, dtype dtype) -> [Function, Function]
     end
+
+    # Batch and group normalization, and their gradients.
+    module Normalization
+      class Layout < Struct[Integer]
+        attr_accessor groups: Integer
+        attr_accessor size: Integer
+        attr_accessor base: Integer
+        attr_accessor run: Integer
+        attr_accessor jump: Integer
+        attr_accessor chunk: Integer
+        attr_accessor chunks: Integer
+        def self.new: (Integer groups, Integer size, Integer base, Integer run, Integer jump, Integer chunk, Integer chunks) -> Layout
+        def integers: () -> ::Array[Integer]
+      end
+
+      MIN_CHUNK: Integer
+
+      # The results, and x's statistics for the gradients.
+      def self.batchnorm2d: (Array x, Array gamma, Array beta, Numeric eps) -> [Array, Array]
+      def self.batchnorm2d_grad: (Array g, Array x, Array gamma, Array? statistics, Numeric eps) -> ::Array[Array]
+      def self.group_norm: (Array x, Array gamma, Array beta, Integer groups, Numeric eps) -> [Array, Array]
+      def self.group_norm_grad: (Array g, Array x, Array gamma, Integer groups, Array? statistics, Numeric eps) -> ::Array[Array]
+    end
   end
 
   module Backends
@@ -225,6 +249,7 @@ module Maurograd
 
         Lib: singleton(Maurograd::CUDA)
         Ops: singleton(Maurograd::CUDA::Ops)
+        Normalization: singleton(Maurograd::CUDA::Normalization)
 
         def self.release: (*array arrays) -> nil
         def self.release_saved: (Hash[Symbol, untyped] saved) -> nil
@@ -270,6 +295,14 @@ module Maurograd
         def self.maxpool2d_saving: (array x, ::Array[Integer] kernel, Integer stride, Integer padding) -> [array, Hash[Symbol, untyped]]
         def self.maxpool2d_grad: (array g, array x, ::Array[Integer] kernel, Integer stride, Integer padding) -> array
         def self.maxpool2d_grad_using: (Hash[Symbol, untyped] saved, array g, array x, ::Array[Integer] kernel, Integer stride, Integer padding) -> array?
+        def self.batchnorm2d: (array x, array gamma, array beta, Numeric eps) -> array
+        def self.batchnorm2d_saving: (array x, array gamma, array beta, Numeric eps) -> [array, Hash[Symbol, untyped]]
+        def self.batchnorm2d_grad: (array g, array x, array gamma, Numeric eps) -> ::Array[array]
+        def self.batchnorm2d_grad_using: (Hash[Symbol, untyped] saved, array g, array x, array gamma, Numeric eps) -> ::Array[array]?
+        def self.group_norm: (array x, array gamma, array beta, Integer groups, Numeric eps) -> array
+        def self.group_norm_saving: (array x, array gamma, array beta, Integer groups, Numeric eps) -> [array, Hash[Symbol, untyped]]
+        def self.group_norm_grad: (array g, array x, array gamma, Integer groups, Numeric eps) -> ::Array[array]
+        def self.group_norm_grad_using: (Hash[Symbol, untyped] saved, array g, array x, array gamma, Integer groups, Numeric eps) -> ::Array[array]?
         def self.constant: (Numeric value, dtype dtype) -> array
         def self.one_hot: (array indices, Integer num_classes, dtype dtype) -> array
         def self.cast: (array x, dtype dtype) -> array
