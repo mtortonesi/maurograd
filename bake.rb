@@ -87,6 +87,9 @@ end
 #
 # TruffleRuby needs the sus gem (`gem install sus` with it).
 #
+# Runs it without its JIT's argument type speculation, which gives wrong
+# values now and then: https://github.com/truffleruby/truffleruby/issues/4649
+#
 # @parameter ruby [String] TruffleRuby's ruby executable (default: $TRUFFLERUBY, else `truffleruby`).
 def test_truffleruby(ruby: ENV.fetch("TRUFFLERUBY", "truffleruby"))
   require "open3"
@@ -115,9 +118,14 @@ def test_truffleruby(ruby: ENV.fetch("TRUFFLERUBY", "truffleruby"))
     dir if built
   end
 
+  # In the environment, for the Rubies that tests start too.
+  options = [clean["TRUFFLERUBYOPT"], "--experimental-options --engine.ArgumentTypeSpeculation=false"].compact.join(" ")
+  options = clean["TRUFFLERUBYOPT"] unless run.call(ruby, "-e", "", env: {"TRUFFLERUBYOPT" => options}, out: File::NULL, err: File::NULL)
+  puts "[test_truffleruby] TRUFFLERUBYOPT=#{options}"
+
   %w[cpu ruby].each do |backend|
     puts "[test_truffleruby] default backend :#{backend}"
-    env = {"MAUROGRAD_BACKEND" => backend, "RUBYLIB" => load_path.join(File::PATH_SEPARATOR)}
+    env = {"MAUROGRAD_BACKEND" => backend, "RUBYLIB" => load_path.join(File::PATH_SEPARATOR), "TRUFFLERUBYOPT" => options}
     run.call(ruby, "-e", "load Gem.bin_path('sus', 'sus')", env: env, chdir: ROOT, exception: true)
   end
 end

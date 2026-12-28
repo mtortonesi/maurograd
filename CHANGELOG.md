@@ -74,7 +74,9 @@ TruffleRuby, on the CPU and Ruby backends (and on MLX).
   The Ruby backend gains most: an MLP training step takes 1.8 ms on
   TruffleRuby, 34 ms on CRuby. `bake test_truffleruby` builds the extensions
   for TruffleRuby and runs the tests that don't need Numo there (1901 of
-  2310), with the CPU and Ruby backends as the default.
+  2310), with the CPU and Ruby backends as the default. A bug in
+  TruffleRuby 40.1.1's JIT can give wrong values: the README has the option
+  that avoids it, and the task uses it.
 - A Philox4x32-10 random number generator, `Maurograd::CPU::Generator`
   (`Maurograd::CPU.generator`), which `Maurograd.seed!` seeds. The CPU and
   Ruby backends draw from it by the same rules, so a seed gives the same

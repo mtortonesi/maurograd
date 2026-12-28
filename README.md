@@ -48,7 +48,16 @@ The extension is required: if it can't be built, Maurograd can't be loaded
 program).
 
 On [TruffleRuby](https://github.com/oracle/truffleruby), `gem install
-maurograd` works the same way: the extension builds there unchanged.
+maurograd` works the same way: the extension builds there unchanged. But
+the JIT of TruffleRuby 40.1.1 has
+[a bug](https://github.com/truffleruby/truffleruby/issues/4649) that now and
+then gives wrong values or crashes, in any Ruby program. It has been seen
+on its JVM build, not on the native one. Until it is fixed, turn off the
+optimization at fault:
+
+```sh
+export TRUFFLERUBYOPT="--experimental-options --engine.ArgumentTypeSpeculation=false"
+```
 
 For the Apple Silicon GPU backend, install mlx-c first, then the separate
 `maurograd-mlx` gem:
