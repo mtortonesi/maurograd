@@ -1,6 +1,6 @@
 # Maurograd
 
-Maurograd is my take on creating a framwork for Artificial Neural Networks
+Maurograd is my take on creating a framework for Artificial Neural Networks
 (ANNs) in the Ruby programming language.
 
 It started as an exercise to develop a clone of Andrej Karpathy's
@@ -35,8 +35,9 @@ in the way.
 gem install maurograd
 ```
 
-Maurograd has no gem dependencies, but it compiles a C extension on
-install, so it needs a C compiler and BLAS and LAPACK:
+Maurograd needs Ruby 3.3 or later. It has no gem dependencies, but it
+compiles a C extension on install, so it needs a C compiler and BLAS and
+LAPACK:
 
 - **macOS**: the Xcode command line tools (`xcode-select --install`). The
   extension uses Apple's Accelerate framework, so nothing else is needed.
@@ -76,8 +77,13 @@ if it isn't in `/usr/local/cuda`) and, for convolutions, cuDNN (set
 gem install maurograd-cuda
 ```
 
+Without cuDNN the gem installs all the same, but with no convolutions. To
+add them later, install cuDNN, then the gem again
+(`gem install maurograd-cuda --force`).
+
 To work on Maurograd itself: `bundle install`, then `./bin/build_ext` to
-build the extensions (the MLX one is skipped without mlx-c) and
+build the extensions (the MLX one is skipped without mlx-c, the CUDA one
+without the CUDA toolkit) and
 `bundle exec bake ci` to build and run the tests. The tests check results
 against [Numo](https://github.com/yoshoku/numo-narray-alt), a development
 dependency (on Linux, numo-linalg-alt needs LAPACKE too: add
@@ -244,6 +250,13 @@ model 0.14, and a DDPM UNet training step 0.70. Results are eager mode's,
 bit for bit, except where `**` is involved, which MLX's compiled kernels
 compute a few ulps differently.
 
+On the CUDA backend, compiled code runs chains of elementwise operations,
+and the reductions at their end, as single GPU kernels that Maurograd
+generates, and frees each array right after its last use. On an RTX 5090,
+these kernels cut a compiled training step with Adam to 0.54 (an MLP) and
+0.64 (LeNet) of the time it takes compiled without them
+(`MAUROGRAD_FUSE=0`). Results are eager mode's, bit for bit.
+
 `Maurograd.value_and_grad` compiles a function's value and its gradients
 with respect to some of its arguments (`Maurograd.grad` with a block gives
 the gradients only):
@@ -281,14 +294,14 @@ everywhere, but tensor storage and the math run on a pluggable *backend*
   [mlx-c](https://github.com/ml-explore/mlx-c) in `ext/maurograd_mlx`. It
   ships as the separate `maurograd-mlx` gem (see Installation); once that
   is installed, Maurograd loads it by itself when you ask for `:mlx`.
-- `:cuda` (in development): arrays on an NVIDIA GPU, with kernels Maurograd
-  generates and compiles at runtime. It ships as the separate
-  `maurograd-cuda` gem (see Installation); in a repo checkout,
-  `bin/build_ext` builds it where the CUDA toolkit is installed
-  (`CUDA_HOME`, or `/usr/local/cuda`). Every layer trains on it; convolutions need cuDNN,
-  a separate download (set `CUDNN_HOME` if it isn't in a system directory).
-  Compiled code (`Maurograd.compile`) fuses chains of elementwise
-  operations, and the reductions at their end, into single GPU kernels.
+- `:cuda`: arrays on an NVIDIA GPU, with kernels Maurograd generates and
+  compiles at runtime. It ships as the separate `maurograd-cuda` gem (see
+  Installation); in a repo checkout, `bin/build_ext` builds it where the CUDA
+  toolkit is installed (`CUDA_HOME`, or `/usr/local/cuda`). Every layer trains
+  on it; convolutions need cuDNN, a separate download (set `CUDNN_HOME` if it
+  isn't in a system directory). Compiled code (`Maurograd.compile`) fuses
+  chains of elementwise operations, and the reductions at their end, into
+  single GPU kernels.
 
 Pick one for a whole script with `MAUROGRAD_BACKEND=mlx`, or in code with
 `Maurograd.backend = :mlx` (before building the model) or `model.to(:mlx)`.
@@ -313,18 +326,18 @@ Two runtime defaults worth knowing about:
 
 At its heart, Maurograd is a didactic project. It is designed to be as simple
 as possible, while reasonably CPU-competent. The project's goal is to enable
-students to easily understand the inner working of serious ANN framework, by
+students to easily understand the inner working of serious ANN frameworks, by
 leveraging Ruby's expressiveness and readability. So, Maurograd is not a
 state-of-the-art ANN solution from the performance point of view - and never
 will be. If you have a performance-oriented focus, you will be much better
-server by [torch.rb](https://github.com/ankane/torch.rb) or (if you are on
+served by [torch.rb](https://github.com/ankane/torch.rb) or (if you are on
 Apple silicon) [mlx-ruby](https://github.com/skryl/mlx-ruby).
 
 In addition, while developing Maurograd I heavily used AI-assisted coding
 solutions. A secondary goal of this project for me was to familiarize with
 state-of-the-art AI coding tools. I am completely open and unapologetic about
 this. Of course, I ended up revising most of the code generated by AI. I would
-guess that at the time of this writing (2026) the majority of software project
+guess that at the time of this writing (2026) the majority of software projects
 are being developed with a similar approach.
 
 
