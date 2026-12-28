@@ -102,11 +102,12 @@ describe "Maurograd::CUDA arrays" do
     # (TruffleRuby frees the garbage a little after GC.start.)
     100.times do
       lib.release_memory
-      break if lib.memory[:cached] == 0 && lib.memory[:live] <= before[:live]
+      after = lib.memory # (Once: they may be freed between two readings.)
+      break if after[:cached] == 0 && after[:live] <= before[:live]
 
       sleep(0.01)
     end
-    expect(lib.memory[:cached]).to be == 0
+    expect(after[:cached]).to be == 0
   end
 
   it "raises NoMemoryError for more than the GPU has, and goes on" do
