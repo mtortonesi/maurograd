@@ -678,21 +678,14 @@ module Maurograd
           Normalization.batchnorm2d_grad(g, x, gamma, saved[:statistics], eps)
         end
 
-        # The channels' means and unbiased variances, as batchnorm2d
-        # computes them.
-        #
-        # @param x [Maurograd::CUDA::Array] [N, C, H, W]
-        # @return [Array<Maurograd::CUDA::Array>] [mean [C], variance [C]]
+        # (see CPU::Kernels.batchnorm2d_statistics)
         def batchnorm2d_statistics(x)
           mean, inv_std, variance = Normalization.statistics(x, nil, 0)
           Lib.release(inv_std)
           [mean, variance]
         end
 
-        # batchnorm2d_statistics from what batchnorm2d_saving kept, for the
-        # same x; else nil.
-        #
-        # @return [Array<Maurograd::CUDA::Array>, nil]
+        # (see CPU::Kernels.batchnorm2d_statistics_using)
         def batchnorm2d_statistics_using(saved, x)
           return nil unless saved[:x].equal?(x)
 

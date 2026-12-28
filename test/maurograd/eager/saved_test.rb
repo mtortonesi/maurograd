@@ -75,6 +75,23 @@ describe "Eager kernels' side data" do
     expect(calls).to be == %i[batchnorm2d_saving batchnorm2d_grad_using group_norm_saving group_norm_grad_using]
   end
 
+  it "takes BatchNorm2D's running statistics from what its kernel kept, where it kept something" do
+    x = Numo::SFloat.new(4, 3, 5, 5).rand_norm
+    used = %i[batchnorm2d_statistics batchnorm2d_statistics_using].to_h { |name| [name, 0] }
+    table = kernels.singleton_class
+    originals = used.keys.to_h { |name| [name, kernels.method(name)] }
+    originals.each { |name, method| table.define_method(name) { |*args| method.call(*args).tap { used[name] += 1 } } }
+    statistics = [true, false].map do |grad|
+      bn = Maurograd::Layers::BatchNorm2D.new(3)
+      grad ? bn.call(Maurograd::Tensor.new(x)) : Maurograd.no_grad { bn.call(Maurograd::Tensor.new(x)) }
+      [bn.running_mean, bn.running_var]
+    end
+    expect(used).to be == {batchnorm2d_statistics: 1, batchnorm2d_statistics_using: 1}
+    expect(statistics[0]).to be == statistics[1]
+  ensure
+    originals&.each { |name, method| table.define_method(name, method) }
+  end
+
   it "recomputes when the side data was kept for other operands or attributes" do
     x, other = Array.new(2) { cpu(Numo::SFloat.new(1, 2, 5, 5).rand_norm) }
     w = cpu(Numo::SFloat.new(3, 2, 3, 3).rand_norm)
@@ -96,6 +113,7 @@ describe "Eager kernels' side data" do
     expect(kernels.batchnorm2d_grad_using(bn, x, other, gamma, 1e-5)).to be_nil
     expect(kernels.batchnorm2d_grad_using(bn, x, x, other_gamma, 1e-5)).to be_nil
     expect(kernels.batchnorm2d_grad_using(bn, x, x, gamma, 1e-3)).to be_nil
+    expect(kernels.batchnorm2d_statistics_using(bn, other)).to be_nil
 
     _, gn = kernels.group_norm_saving(x, gamma, beta, 2, 1e-5)
     expect(kernels.group_norm_grad_using(gn, x, other, gamma, 2, 1e-5)).to be_nil

@@ -338,12 +338,13 @@ module Maurograd
         def batchnorm2d(x, gamma, beta, eps) = Lib.batchnorm2d(x, gamma, beta, eps).first
 
         # batchnorm2d, keeping the standardized input and the inverse
-        # standard deviations for .batchnorm2d_grad_using.
+        # standard deviations for .batchnorm2d_grad_using, and the channels'
+        # means and variances for .batchnorm2d_statistics_using.
         #
         # @return [Array(Maurograd::CPU::Array, Hash)] [y, side data]
         def batchnorm2d_saving(x, gamma, beta, eps)
-          y, x_hat, inv_std = Lib.batchnorm2d(x, gamma, beta, eps)
-          [y, {x: x, gamma: gamma, eps: eps, x_hat: x_hat, inv_std: inv_std}]
+          y, x_hat, inv_std, mean, var = Lib.batchnorm2d(x, gamma, beta, eps)
+          [y, {x: x, gamma: gamma, eps: eps, x_hat: x_hat, inv_std: inv_std, mean: mean, var: var}]
         end
 
         # Recomputes the statistics from x (see .batchnorm2d_grad_using).
@@ -366,6 +367,22 @@ module Maurograd
           return nil unless saved[:x].equal?(x) && saved[:gamma].equal?(gamma) && saved[:eps] == eps
 
           Lib.batchnorm2d_grad(g, saved[:x_hat], saved[:inv_std], gamma)
+        end
+
+        # The channels' means and unbiased variances.
+        #
+        # @param x [Maurograd::CPU::Array] [N, C, H, W]
+        # @return [Array<Maurograd::CPU::Array>] [mean [C], variance [C]]
+        def batchnorm2d_statistics(x) = Lib.batchnorm2d_statistics(x)
+
+        # batchnorm2d_statistics from what batchnorm2d_saving kept, for the
+        # same x; else nil.
+        #
+        # @return [Array<Maurograd::CPU::Array>, nil]
+        def batchnorm2d_statistics_using(saved, x)
+          return nil unless saved[:x].equal?(x)
+
+          saved.values_at(:mean, :var)
         end
 
         # @param x [Maurograd::CPU::Array] [N, C, ...]

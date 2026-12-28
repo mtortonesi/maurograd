@@ -177,25 +177,48 @@ static void FN(maxpool2d_grad)(const T *g, const int32_t *argmax, size_t n, T *d
  * given by chan(r, i). Shared by batch and group normalization through
  * the two layouts below. */
 
+/* The mean of channel c of x [N, C, S], and the sum of the squared
+ * deviations from it. */
+static double FN(channel_mean)(const T *x, int c, int N, int C, size_t S, double *squares)
+{
+    double s = 0.0;
+    for (int n = 0; n < N; n++) {
+        const T *p = x + ((size_t)n * C + c) * S;
+        for (size_t i = 0; i < S; i++) s += p[i];
+    }
+    const double mu = s / ((double)N * (double)S);
+    double ss = 0.0;
+    for (int n = 0; n < N; n++) {
+        const T *p = x + ((size_t)n * C + c) * S;
+        for (size_t i = 0; i < S; i++) { const double d = p[i] - mu; ss += d * d; }
+    }
+    *squares = ss;
+    return mu;
+}
+
+/* The unbiased variance of m values, from their squared deviations. */
+static T FN(unbiased)(double squares, double m) { return (T)(squares / (m > 1.0 ? m - 1.0 : 1.0)); }
+
+/* The channels' means and unbiased variances [C]. */
+static void FN(batchnorm_statistics)(const T *x, T *mean_out, T *var_out, int N, int C, size_t S)
+{
+    for (int c = 0; c < C; c++) {
+        double ss;
+        mean_out[c] = (T)FN(channel_mean)(x, c, N, C, S, &ss);
+        var_out[c] = FN(unbiased)(ss, (double)N * (double)S);
+    }
+}
+
 /* Batch normalization of x [N, C, S] with the batch's statistics (biased
  * variance): x_hat = (x - mean) inv_std, y = gamma x_hat + beta (beta may
- * be NULL). inv_std [C]. */
+ * be NULL). inv_std [C]; mean and var [C] as batchnorm_statistics'. */
 static void FN(batchnorm)(const T *x, const T *gamma, const T *beta, double eps, T *y, T *xhat, T *inv_out,
-                          int N, int C, size_t S)
+                          T *mean_out, T *var_out, int N, int C, size_t S)
 {
     const double m = (double)N * (double)S;
     for (int c = 0; c < C; c++) {
-        double s = 0.0;
-        for (int n = 0; n < N; n++) {
-            const T *p = x + ((size_t)n * C + c) * S;
-            for (size_t i = 0; i < S; i++) s += p[i];
-        }
-        const double mu = s / m;
-        double ss = 0.0;
-        for (int n = 0; n < N; n++) {
-            const T *p = x + ((size_t)n * C + c) * S;
-            for (size_t i = 0; i < S; i++) { const double d = p[i] - mu; ss += d * d; }
-        }
+        double ss;
+        const double mu = FN(channel_mean)(x, c, N, C, S, &ss);
         const T inv_std = (T)(1.0 / sqrt(ss / m + eps));
         const T g = gamma[c], b = beta ? beta[c] : 0, tmu = (T)mu;
         for (int n = 0; n < N; n++) {
@@ -207,6 +230,8 @@ static void FN(batchnorm)(const T *x, const T *gamma, const T *beta, double eps,
             }
         }
         inv_out[c] = inv_std;
+        mean_out[c] = tmu;
+        var_out[c] = FN(unbiased)(ss, m);
     }
 }
 

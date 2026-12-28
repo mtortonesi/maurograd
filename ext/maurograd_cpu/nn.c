@@ -367,7 +367,8 @@ static int groups_arg(VALUE vgroups, const mg_array *x)
     return G;
 }
 
-/* Normalization forward: [y, x_hat, inv_std]; groups 0 for batch norm. */
+/* Normalization forward: [y, x_hat, inv_std], and for batch norm (groups
+ * 0) the channels' mean and unbiased variance. */
 static VALUE norm(VALUE vx, VALUE vgamma, VALUE vbeta, VALUE vgroups, VALUE veps, int group)
 {
     mg_array *x = float_operand(&vx, "x", 2, MG_MAXDIM);
@@ -378,22 +379,28 @@ static VALUE norm(VALUE vx, VALUE vgamma, VALUE vbeta, VALUE vgroups, VALUE veps
     ssize_t inv_shape[1] = { group ? (ssize_t)N * G : C };
     VALUE vy = mg_new(x->dtype, x->ndim, x->shape), vxhat = mg_new(x->dtype, x->ndim, x->shape), vinv = mg_new(x->dtype, 1, inv_shape);
     void *y = mg_data(mg_get(vy)), *xhat = mg_data(mg_get(vxhat)), *inv = mg_data(mg_get(vinv));
+    VALUE vmean = group ? Qnil : mg_new(x->dtype, 1, inv_shape), vvar = group ? Qnil : mg_new(x->dtype, 1, inv_shape);
+    void *mean = group ? NULL : mg_data(mg_get(vmean)), *var = group ? NULL : mg_data(mg_get(vvar));
     const double eps = NUM2DBL(veps);
     const size_t S = spatial(x);
     if (x->dtype == MG_F32) {
         if (group) group_norm_f32(mg_data(x), mg_data(gamma), beta ? mg_data(beta) : NULL, eps, y, xhat, inv, N, C, G, S);
-        else batchnorm_f32(mg_data(x), mg_data(gamma), beta ? mg_data(beta) : NULL, eps, y, xhat, inv, N, C, S);
+        else batchnorm_f32(mg_data(x), mg_data(gamma), beta ? mg_data(beta) : NULL, eps, y, xhat, inv, mean, var, N, C, S);
     } else {
         if (group) group_norm_f64(mg_data(x), mg_data(gamma), beta ? mg_data(beta) : NULL, eps, y, xhat, inv, N, C, G, S);
-        else batchnorm_f64(mg_data(x), mg_data(gamma), beta ? mg_data(beta) : NULL, eps, y, xhat, inv, N, C, S);
+        else batchnorm_f64(mg_data(x), mg_data(gamma), beta ? mg_data(beta) : NULL, eps, y, xhat, inv, mean, var, N, C, S);
     }
     RB_GC_GUARD(vx);
     RB_GC_GUARD(vgamma);
     RB_GC_GUARD(vbeta);
-    VALUE res = rb_ary_new_capa(3);
+    VALUE res = rb_ary_new_capa(5);
     rb_ary_push(res, vy);
     rb_ary_push(res, vxhat);
     rb_ary_push(res, vinv);
+    if (!group) {
+        rb_ary_push(res, vmean);
+        rb_ary_push(res, vvar);
+    }
     return res;
 }
 
@@ -432,8 +439,23 @@ static VALUE norm_grad(VALUE vg, VALUE vxhat, VALUE vinv, VALUE vgamma, VALUE vg
 
 /* CPU.batchnorm2d(x, gamma, beta, eps): x [N, C, ...] normalized per
  * channel with the batch's statistics; beta may be nil. [y, x_hat,
- * inv_std]. */
+ * inv_std, mean, var], the last two as batchnorm2d_statistics gives. */
 static VALUE cpu_batchnorm2d(VALUE mod, VALUE x, VALUE gamma, VALUE beta, VALUE eps) { return norm(x, gamma, beta, Qnil, eps, 0); }
+
+/* CPU.batchnorm2d_statistics(x): the channels' [mean, var] of x
+ * [N, C, ...], the variance unbiased. */
+static VALUE cpu_batchnorm2d_statistics(VALUE mod, VALUE vx)
+{
+    mg_array *x = float_operand(&vx, "x", 2, MG_MAXDIM);
+    const int N = to_int(x->shape[0], "N"), C = to_int(x->shape[1], "C");
+    ssize_t c_shape[1] = { C };
+    VALUE vmean = mg_new(x->dtype, 1, c_shape), vvar = mg_new(x->dtype, 1, c_shape);
+    void *mean = mg_data(mg_get(vmean)), *var = mg_data(mg_get(vvar));
+    if (x->dtype == MG_F32) batchnorm_statistics_f32(mg_data(x), mean, var, N, C, spatial(x));
+    else batchnorm_statistics_f64(mg_data(x), mean, var, N, C, spatial(x));
+    RB_GC_GUARD(vx);
+    return rb_assoc_new(vmean, vvar);
+}
 
 /* CPU.batchnorm2d_grad(g, x_hat, inv_std, gamma): [dx, dgamma, dbeta]. */
 static VALUE cpu_batchnorm2d_grad(VALUE mod, VALUE g, VALUE xhat, VALUE inv, VALUE gamma) { return norm_grad(g, xhat, inv, gamma, Qnil, 0); }
@@ -457,6 +479,7 @@ void mg_init_nn(void)
     rb_define_module_function(mg_mCPU, "maxpool2d", cpu_maxpool2d, 4);
     rb_define_module_function(mg_mCPU, "maxpool2d_grad", cpu_maxpool2d_grad, 3);
     rb_define_module_function(mg_mCPU, "batchnorm2d", cpu_batchnorm2d, 4);
+    rb_define_module_function(mg_mCPU, "batchnorm2d_statistics", cpu_batchnorm2d_statistics, 1);
     rb_define_module_function(mg_mCPU, "batchnorm2d_grad", cpu_batchnorm2d_grad, 4);
     rb_define_module_function(mg_mCPU, "group_norm", cpu_group_norm, 5);
     rb_define_module_function(mg_mCPU, "group_norm_grad", cpu_group_norm_grad, 5);

@@ -200,7 +200,8 @@ module Maurograd
     def self.conv_transpose2d: (Array x, Array w, Integer stride, Integer padding, axes output_padding) -> Array
     def self.maxpool2d: (Array x, axes kernel, Integer stride, Integer padding) -> [Array, Array]
     def self.maxpool2d_grad: (Array g, Array argmax, axes x_shape) -> Array
-    def self.batchnorm2d: (Array x, Array gamma, Array? beta, Numeric eps) -> [Array, Array, Array]
+    def self.batchnorm2d: (Array x, Array gamma, Array? beta, Numeric eps) -> [Array, Array, Array, Array, Array]
+    def self.batchnorm2d_statistics: (Array x) -> [Array, Array]
     def self.batchnorm2d_grad: (Array g, Array x_hat, Array inv_std, Array gamma) -> [Array, Array, Array]
     def self.group_norm: (Array x, Array gamma, Array? beta, Integer groups, Numeric eps) -> [Array, Array, Array]
     def self.group_norm_grad: (Array g, Array x_hat, Array inv_std, Array gamma, Integer groups) -> [Array, Array, Array]
@@ -626,6 +627,8 @@ module Maurograd
         def self.batchnorm2d_saving: (array x, array gamma, array? beta, Numeric eps) -> [array, saved]
         def self.batchnorm2d_grad: (array g, array x, array gamma, Numeric eps) -> [array, array, array]
         def self.batchnorm2d_grad_using: (saved saved, array g, array x, array gamma, Numeric eps) -> [array, array, array]?
+        def self.batchnorm2d_statistics: (array x) -> [array, array]
+        def self.batchnorm2d_statistics_using: (saved saved, array x) -> [array, array]?
         def self.group_norm: (array x, array gamma, array? beta, Integer groups, Numeric eps) -> array
         def self.group_norm_saving: (array x, array gamma, array? beta, Integer groups, Numeric eps) -> [array, saved]
         def self.group_norm_grad: (array g, array x, array gamma, Integer groups, Numeric eps) -> [array, array, array]

@@ -46,6 +46,13 @@ describe "IR extension ops" do
     [:log_softmax, [[[3, 5, 2], :normal]], {axis: 1}, ->(_bk, x) { [x.log_softmax(axis: 1)] }],
     [:batchnorm2d, [image, channels, channels], {eps: 1e-3}, norm.call(false, &batchnorm)],
     [:batchnorm2d_grad, [image, image, channels], {eps: 1e-3}, norm.call(true, &batchnorm)],
+    [:batchnorm2d_statistics, [image], {}, lambda do |bk, x|
+      # The layer's running statistics after one batch.
+      bn = Maurograd::Layers::BatchNorm2D.new(x.shape[1], momentum: 1.0).to(bk.backend_name)
+      float64!(bn) if x.dtype == :f64
+      bn.call(x)
+      [bn.running_mean, bn.running_var].map { |s| Maurograd::Tensor.new(s, backend: bk.backend_name) }
+    end],
     [:group_norm, [image, channels, channels], {groups: 2, eps: 1e-3}, norm.call(false, &group_norm)],
     [:group_norm_grad, [image, image, channels], {groups: 2, eps: 1e-3}, norm.call(true, &group_norm)],
     [:group_norm, [[[2, 4, 6], :normal], channels, channels], {groups: 2, eps: 1e-3}, norm.call(false, &group_norm)]

@@ -408,6 +408,10 @@ TruffleRuby, on the CPU and Ruby backends (and on MLX).
   optimizers run several ops per parameter. Models need about 25 steps to
   reach full speed, where 6 sufficed before.
 
+- `Layers::BatchNorm2D` takes its running statistics, on the CPU and CUDA
+  backends, from what the normalization kernel computed (the new IR op
+  `batchnorm2d_statistics`), not from two more passes over the batch: on
+  the CPU, the layer's forward and backward take about 0.6 of the time.
 - On MLX, batch normalization computes its batch variance as a product
   rather than a power, which changes its results in the last bits.
 - Optimizers split `step` in two: `#step_hyperparameters`, which gives

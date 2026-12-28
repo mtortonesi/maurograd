@@ -180,6 +180,24 @@ describe "Maurograd::CPU neural-network kernels" do
         expect(c.maxpool2d_grad(cpu(y.to_numo * 3), argmax, [1, 1, 2, 2]).to_a).to be == [[[[3, 0], [0, 0]]]]
       end
 
+      it "gives the channels' means and unbiased variances, alone and with batch normalization" do
+        [[3, 4, 5, 2], [1, 2, 1, 1], [2, 3, 7]].each do |shape|
+          x = (rand_array(dtype, *shape, seed: 13) * 3) + 1
+          mean, var = c.batchnorm2d_statistics(cpu(x))
+          channels = cpu(x.transpose(1, 0, *(2...shape.size))).to_a.map(&:flatten)
+          means = channels.map { |v| v.sum / v.size.to_f }
+          want = [means, channels.zip(means).map { |v, m| v.sum { |e| (e - m)**2 } / [v.size - 1, 1].max }]
+          [mean, var].zip(want) do |got, list|
+            expect([got.dtype, got.shape]).to be == [dtype, [shape[1]]]
+            expect_close(got, CPUNNCheck::NUMO.fetch(dtype).cast(list), dtype)
+          end
+          with = c.batchnorm2d(cpu(x), cpu(rand_array(dtype, shape[1], seed: 1)), nil, 1e-5).last(2)
+          expect(with.map(&:to_binary)).to be == [mean, var].map(&:to_binary)
+        end
+        mean, var = c.batchnorm2d_statistics(c.zeros([0, 2, 3, 3], dtype))
+        expect([mean.to_a.map(&:nan?), var.to_a]).to be == [[true, true], [0.0, 0.0]]
+      end
+
       [nil, 2].each do |groups|
         name = groups ? "group" : "batch"
         cpu_mod = Maurograd::CPU
