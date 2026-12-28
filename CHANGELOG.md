@@ -9,6 +9,8 @@ together, at the same version.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-28
+
 The engine was rebuilt on an intermediate representation (`Maurograd::IR`).
 Every operation on Tensors now runs one of the IR's ops through the
 backend's kernel table, and backward runs the same gradient rules that
@@ -596,7 +598,8 @@ First public release.
   saving/loading yet.
 - No pure-Ruby fallback: the C extension must build.
 
-[Unreleased]: https://github.com/mtortonesi/maurograd/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/mtortonesi/maurograd/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/mtortonesi/maurograd/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/mtortonesi/maurograd/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/mtortonesi/maurograd/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/mtortonesi/maurograd/releases/tag/v0.1.0
