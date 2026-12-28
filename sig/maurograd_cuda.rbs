@@ -223,11 +223,13 @@ module Maurograd
 
       MIN_CHUNK: Integer
 
+      # The groups' means, inverse standard deviations and variances.
+      def self.statistics: (Array x, Integer? groups, Numeric eps) -> ::Array[Array]
       # The results, and x's statistics for the gradients.
-      def self.batchnorm2d: (Array x, Array gamma, Array beta, Numeric eps) -> [Array, Array]
-      def self.batchnorm2d_grad: (Array g, Array x, Array gamma, Array? statistics, Numeric eps) -> ::Array[Array]
-      def self.group_norm: (Array x, Array gamma, Array beta, Integer groups, Numeric eps) -> [Array, Array]
-      def self.group_norm_grad: (Array g, Array x, Array gamma, Integer groups, Array? statistics, Numeric eps) -> ::Array[Array]
+      def self.batchnorm2d: (Array x, Array gamma, Array beta, Numeric eps) -> [Array, ::Array[Array]]
+      def self.batchnorm2d_grad: (Array g, Array x, Array gamma, ::Array[Array]? statistics, Numeric eps) -> ::Array[Array]
+      def self.group_norm: (Array x, Array gamma, Array beta, Integer groups, Numeric eps) -> [Array, ::Array[Array]]
+      def self.group_norm_grad: (Array g, Array x, Array gamma, Integer groups, ::Array[Array]? statistics, Numeric eps) -> ::Array[Array]
     end
   end
 
@@ -299,6 +301,8 @@ module Maurograd
         def self.batchnorm2d_saving: (array x, array gamma, array beta, Numeric eps) -> [array, Hash[Symbol, untyped]]
         def self.batchnorm2d_grad: (array g, array x, array gamma, Numeric eps) -> ::Array[array]
         def self.batchnorm2d_grad_using: (Hash[Symbol, untyped] saved, array g, array x, array gamma, Numeric eps) -> ::Array[array]?
+        def self.batchnorm2d_statistics: (array x) -> ::Array[array]
+        def self.batchnorm2d_statistics_using: (Hash[Symbol, untyped] saved, array x) -> ::Array[array]?
         def self.group_norm: (array x, array gamma, array beta, Integer groups, Numeric eps) -> array
         def self.group_norm_saving: (array x, array gamma, array beta, Integer groups, Numeric eps) -> [array, Hash[Symbol, untyped]]
         def self.group_norm_grad: (array g, array x, array gamma, Integer groups, Numeric eps) -> ::Array[array]

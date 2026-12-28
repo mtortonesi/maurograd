@@ -54,14 +54,15 @@ module Maurograd
         end
 
         y = b.batchnorm2d(input, @gamma, @beta, eps: @eps)
-        update_running_statistics(b, input)
+        # What the kernel kept for the gradient has the statistics too.
+        update_running_statistics(b, input, y.creator&.saved)
         y
       end
 
       private
 
-      def update_running_statistics(b, input)
-        mean, var = Maurograd.no_grad { IR::Compositions.batchnorm2d_statistics(b, input) }
+      def update_running_statistics(b, input, saved)
+        mean, var = Maurograd.no_grad { b.with_saved(saved) { b.batchnorm2d_statistics(input) } }
         @running_mean = (@running_mean * (1.0 - @momentum)) + (mean.data * @momentum)
         @running_var = (@running_var * (1.0 - @momentum)) + (var.data * @momentum)
         input.backend.eval_async([@running_mean, @running_var])

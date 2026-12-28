@@ -10,9 +10,10 @@ module Maurograd
     # a block) adds the chunks' sums. The elements are then computed, a
     # thread for each.
     #
-    # What the forward kernels keep for the gradient is the groups' means
-    # and inverse standard deviations: the standardized input is quick to
-    # compute again.
+    # What the forward kernels keep is the groups' statistics: their means
+    # and inverse standard deviations, for the gradient (the standardized
+    # input is quick to compute again), and their unbiased variances, for
+    # batch normalization's running statistics.
     module Normalization
       # Where the elements of a normalization's groups, or of its cells (the
       # part of a group in one channel, which gamma and beta scale and
@@ -36,14 +37,14 @@ module Maurograd
         # @param gamma [CUDA::Array] [C]
         # @param beta [CUDA::Array] [C]
         # @param eps [Numeric]
-        # @return [Array(CUDA::Array, CUDA::Array)] the normalized x, and the
-        #   statistics #batchnorm2d_grad takes
+        # @return [Array(CUDA::Array, Array<CUDA::Array>)] the normalized x,
+        #   and its #statistics, which #batchnorm2d_grad takes
         def batchnorm2d(x, gamma, beta, eps) = forward(x, gamma, beta, nil, eps)
 
         # @param g [CUDA::Array] the output gradient
         # @param x [CUDA::Array]
         # @param gamma [CUDA::Array]
-        # @param statistics [CUDA::Array, nil] of x; computed if nil
+        # @param statistics [Array<CUDA::Array>, nil] of x; computed if nil
         # @param eps [Numeric]
         # @return [Array<CUDA::Array>] [dx, dgamma, dbeta]
         def batchnorm2d_grad(g, x, gamma, statistics, eps) = backward(g, x, gamma, nil, statistics, eps)
@@ -53,17 +54,37 @@ module Maurograd
         # @param beta [CUDA::Array] [C]
         # @param groups [Integer]
         # @param eps [Numeric]
-        # @return [Array(CUDA::Array, CUDA::Array)] (see #batchnorm2d)
+        # @return [Array(CUDA::Array, Array<CUDA::Array>)] (see #batchnorm2d)
         def group_norm(x, gamma, beta, groups, eps) = forward(x, gamma, beta, groups, eps)
 
         # @param g [CUDA::Array] the output gradient
         # @param x [CUDA::Array]
         # @param gamma [CUDA::Array]
         # @param groups [Integer]
-        # @param statistics [CUDA::Array, nil] of x; computed if nil
+        # @param statistics [Array<CUDA::Array>, nil] of x; computed if nil
         # @param eps [Numeric]
         # @return [Array<CUDA::Array>] [dx, dgamma, dbeta]
         def group_norm_grad(g, x, gamma, groups, statistics, eps) = backward(g, x, gamma, groups, statistics, eps)
+
+        # @param x [CUDA::Array] [N, C, ...]
+        # @param groups [Integer, nil] of a group normalization
+        # @return [Array<CUDA::Array>] the groups' (each sample's, or, for
+        #   nil, the channels') means, 1 / sqrt(biased variance + eps), and
+        #   unbiased variances
+        def statistics(x, groups, eps)
+          check(x, groups)
+          dtype = x.dtype
+          layout = groups ? rows(x, groups) : cells(x, nil)
+          count = layout.groups
+          # (As the mean of no elements on the other backends.)
+          return [Float::NAN, 0, 0].map { |v| CUDA.full([count], v, dtype) } if x.size.zero?
+
+          blocks = count * layout.chunks
+          moments, = run(:moments, dtype, [Ops.contiguous(x)], [[blocks, 2]], layout.integers, blocks)
+          bits = [eps.to_f].pack("d").unpack1("q")
+          run(:statistics, dtype, [moments], [[count]] * 3, [layout.size, layout.chunk, layout.chunks, bits], count)
+            .tap { CUDA.release(moments) }
+        end
 
         private
 
@@ -71,7 +92,7 @@ module Maurograd
           check(x, groups, gamma: gamma, beta: beta)
           x, gamma, beta = [x, gamma, beta].map { |a| Ops.contiguous(a) }
           stats = statistics(x, groups, eps)
-          y, = run(:apply, x.dtype, [x, stats, gamma, beta], [x.shape], channels(x, groups))
+          y, = run(:apply, x.dtype, [x, *stats.first(2), gamma, beta], [x.shape], channels(x, groups))
           [y, stats]
         end
 
@@ -88,31 +109,18 @@ module Maurograd
           layout = cells(x, groups)
           per_group = groups ? c / groups : 1
           blocks = layout.groups * layout.chunks
-          sums, = run(:products, dtype, [g, x, stats], [[blocks, 2]], [*layout.integers, per_group], blocks)
+          sums, = run(:products, dtype, [g, x, *stats.first(2)], [[blocks, 2]], [*layout.integers, per_group], blocks)
           # A channel's cells: one per sample, or one for the batch.
           samples = layout.groups / c
           dgamma, dbeta = run(:channels, dtype, [sums], [[c], [c]], [c, samples * layout.chunks, layout.chunks], c)
           if groups
             rows, = run(:rows, dtype, [sums, gamma], [[samples * groups, 2]], [per_group, layout.chunks, c], samples * groups)
-            dx, = run(:group_grad, dtype, [g, x, stats, gamma, rows], [x.shape], [*channels(x, groups), x.size / rows.shape[0]])
+            dx, = run(:group_grad, dtype, [g, x, *stats.first(2), gamma, rows], [x.shape], [*channels(x, groups), x.size / rows.shape[0]])
           else
-            dx, = run(:batch_grad, dtype, [g, x, stats, gamma, dgamma, dbeta], [x.shape], [*channels(x, groups), x.size / c])
+            dx, = run(:batch_grad, dtype, [g, x, *stats.first(2), gamma, dgamma, dbeta], [x.shape], [*channels(x, groups), x.size / c])
           end
-          CUDA.release(*[sums, rows, computed].compact)
+          CUDA.release(*[sums, rows, *computed].compact)
           [dx, dgamma, dbeta]
-        end
-
-        # [groups, 2]: each group's mean and 1 / sqrt(variance + eps).
-        def statistics(x, groups, eps)
-          layout = groups ? rows(x, groups) : cells(x, nil)
-          return CUDA.full([layout.groups, 2], 0, x.dtype) if x.size.zero?
-
-          blocks = layout.groups * layout.chunks
-          moments, = run(:moments, x.dtype, [x], [[blocks, 2]], layout.integers, blocks)
-          bits = [eps.to_f].pack("d").unpack1("q")
-          stats, = run(:statistics, x.dtype, [moments], [[layout.groups, 2]], [layout.size, layout.chunk, layout.chunks, bits], layout.groups)
-          CUDA.release(moments)
-          stats
         end
 
         # A group normalization's groups: consecutive elements.
@@ -160,9 +168,9 @@ module Maurograd
         # What each kernel takes and gives: [arrays in, arrays out, integers];
         # :t is x's dtype.
         KERNELS = {
-          moments: [%i[t], %i[f64], 6], statistics: [%i[f64], %i[t], 4], apply: [%i[t t t t], %i[t], 4],
-          products: [%i[t t t], %i[f64], 7], channels: [%i[f64], %i[t t], 3], rows: [%i[f64 t], %i[t], 3],
-          batch_grad: [%i[t t t t t t], %i[t], 5], group_grad: [%i[t t t t t], %i[t], 5]
+          moments: [%i[t], %i[f64], 6], statistics: [%i[f64], %i[t t t], 4], apply: [%i[t t t t t], %i[t], 4],
+          products: [%i[t t t t], %i[f64], 7], channels: [%i[f64], %i[t t], 3], rows: [%i[f64 t], %i[t], 3],
+          batch_grad: [%i[t t t t t t t], %i[t], 5], group_grad: [%i[t t t t t t], %i[t], 5]
         }.freeze
         private_constant :KERNELS
 
@@ -230,8 +238,9 @@ module Maurograd
           a.out[2 * (mg_int)blockIdx.x + 1] = ss - s * s / n;
         }
 
-        /* A block per group: its mean and inverse standard deviation. */
-        struct mg_statistics_args { mg_t *out; const double *moments; mg_int size, chunk, chunks; double eps; };
+        /* A block per group: its mean, inverse standard deviation and
+         * unbiased variance. */
+        struct mg_statistics_args { mg_t *means, *invs, *variances; const double *moments; mg_int size, chunk, chunks; double eps; };
         extern "C" __global__ void mg_norm_statistics(mg_statistics_args a)
         {
           const double *m = a.moments + 2 * blockIdx.x * a.chunks;
@@ -243,8 +252,10 @@ module Maurograd
           }
           mg_add_block(s, ss);
           if (threadIdx.x) return;
-          a.out[2 * blockIdx.x] = (mg_t)(m[0] + s / a.size);
-          a.out[2 * blockIdx.x + 1] = (mg_t)(1.0 / sqrt((ss - s * s / a.size) / a.size + a.eps));
+          ss -= s * s / a.size;
+          a.means[blockIdx.x] = (mg_t)(m[0] + s / a.size);
+          a.invs[blockIdx.x] = (mg_t)(1.0 / sqrt(ss / a.size + a.eps));
+          a.variances[blockIdx.x] = (mg_t)(ss / (a.size > 1 ? a.size - 1 : 1));
         }
 
         /* An element's channel and group (group_size 0: the channel), of n:
@@ -253,22 +264,22 @@ module Maurograd
         static __device__ __forceinline__ mg_int mg_element() { return (mg_int)blockIdx.x * blockDim.x + threadIdx.x; }
         static __device__ __forceinline__ mg_int mg_channel(const mg_channels &s, mg_int e) { return e / s.area % s.channels; }
 
-        struct mg_apply_args { mg_t *y; const mg_t *x, *stats, *gamma, *beta; mg_channels s; };
+        struct mg_apply_args { mg_t *y; const mg_t *x, *means, *invs, *gamma, *beta; mg_channels s; };
         extern "C" __global__ void mg_norm_apply(mg_apply_args a)
         {
           const mg_int e = mg_element();
           if (e >= a.s.n) return;
           const mg_int c = mg_channel(a.s, e), q = a.s.group_size ? e / a.s.group_size : c;
-          a.y[e] = a.gamma[c] * ((a.x[e] - a.stats[2 * q]) * a.stats[2 * q + 1]) + a.beta[c];
+          a.y[e] = a.gamma[c] * ((a.x[e] - a.means[q]) * a.invs[q]) + a.beta[c];
         }
 
         /* A block per chunk of a cell: the sums of g x_hat and g. */
-        struct mg_products_args { double *out; const mg_t *g, *x, *stats; mg_layout l; mg_int cells; };
+        struct mg_products_args { double *out; const mg_t *g, *x, *means, *invs; mg_layout l; mg_int cells; };
         extern "C" __global__ void mg_norm_products(mg_products_args a)
         {
           const mg_int cell = blockIdx.x / a.l.chunks, start = blockIdx.x % a.l.chunks * a.l.chunk;
           const mg_int left = a.l.size - start, n = left < a.l.chunk ? left : a.l.chunk;
-          const mg_t mean = a.stats[2 * (cell / a.cells)], inv = a.stats[2 * (cell / a.cells) + 1];
+          const mg_t mean = a.means[cell / a.cells], inv = a.invs[cell / a.cells];
           double sx = 0, s = 0;
           for (mg_int i = threadIdx.x; i < n; i += MG_BLOCK) {
             const mg_int at = mg_at(a.l, cell, start + i);
@@ -319,25 +330,25 @@ module Maurograd
         }
 
         /* dx = gamma inv_std / m (m g - sum(g) - x_hat sum(g x_hat)) */
-        struct mg_batch_grad_args { mg_t *dx; const mg_t *g, *x, *stats, *gamma, *dgamma, *dbeta; mg_channels s; mg_int size; };
+        struct mg_batch_grad_args { mg_t *dx; const mg_t *g, *x, *means, *invs, *gamma, *dgamma, *dbeta; mg_channels s; mg_int size; };
         extern "C" __global__ void mg_norm_batch_grad(mg_batch_grad_args a)
         {
           const mg_int e = mg_element();
           if (e >= a.s.n) return;
           const mg_int c = mg_channel(a.s, e);
-          const mg_t inv = a.stats[2 * c + 1], x_hat = (a.x[e] - a.stats[2 * c]) * inv;
+          const mg_t inv = a.invs[c], x_hat = (a.x[e] - a.means[c]) * inv;
           const mg_t k = (mg_t)(a.gamma[c] * inv / (double)a.size);
           a.dx[e] = k * ((mg_t)a.size * a.g[e] - a.dbeta[c] - x_hat * a.dgamma[c]);
         }
 
         /* dx = inv_std / K (K dx_hat - sum(dx_hat) - x_hat sum(dx_hat x_hat)) */
-        struct mg_group_grad_args { mg_t *dx; const mg_t *g, *x, *stats, *gamma, *rows; mg_channels s; mg_int size; };
+        struct mg_group_grad_args { mg_t *dx; const mg_t *g, *x, *means, *invs, *gamma, *rows; mg_channels s; mg_int size; };
         extern "C" __global__ void mg_norm_group_grad(mg_group_grad_args a)
         {
           const mg_int e = mg_element();
           if (e >= a.s.n) return;
           const mg_int q = e / a.size;
-          const mg_t inv = a.stats[2 * q + 1], x_hat = (a.x[e] - a.stats[2 * q]) * inv, size = (mg_t)a.size;
+          const mg_t inv = a.invs[q], x_hat = (a.x[e] - a.means[q]) * inv, size = (mg_t)a.size;
           a.dx[e] = inv / size * (size * a.gamma[mg_channel(a.s, e)] * a.g[e] - a.rows[2 * q] - x_hat * a.rows[2 * q + 1]);
         }
       C

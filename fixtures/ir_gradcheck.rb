@@ -56,6 +56,7 @@ module IRGradCheck
       [:batchnorm2d, normal.call([2, 3, 2, 3], [3], [3]), {}],
       [:group_norm, normal.call([2, 4, 3], [4], [4]), {groups: 2}],
       # Second derivatives, through the decompositions.
+      [:batchnorm2d_statistics, normal.call([2, 3, 2, 3]), {}],
       [:batchnorm2d_grad, normal.call([2, 3, 2, 2], [2, 3, 2, 2], [3]), {}],
       [:group_norm_grad, normal.call([2, 4, 3], [2, 4, 3], [4]), {groups: 2}],
       [:cast, normal.call([2, 3]), {dtype: :f64}, :f32],

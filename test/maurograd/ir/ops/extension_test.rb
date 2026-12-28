@@ -7,7 +7,7 @@ describe "IR extension ops" do
 
   it "are the extension ops of the design, each with a decomposition" do
     extension = ir.registry.select { |op| op.trait?(:extension) }
-    expect(extension.map(&:name)).to be == %i[relu relu_grad tanh_grad logistic_grad logsumexp log_softmax batchnorm2d batchnorm2d_grad group_norm group_norm_grad]
+    expect(extension.map(&:name)).to be == %i[relu relu_grad tanh_grad logistic_grad logsumexp log_softmax batchnorm2d batchnorm2d_grad batchnorm2d_statistics group_norm group_norm_grad]
     expect(extension.all?(&:decompose_rule)).to be == true
     expect(ir.registry.count { |op| !op.trait?(:extension) }).to be == 42
   end
@@ -30,6 +30,7 @@ describe "IR extension ops" do
     c = ir.f32(4)
     expect(infer(:batchnorm2d, [x, c, c])).to be == [x]
     expect(infer(:batchnorm2d_grad, [x, x, c])).to be == [x, c, c]
+    expect(infer(:batchnorm2d_statistics, [x])).to be == [c, c]
     expect(infer(:group_norm, [ir.f32(2, 4, 7), c, c], groups: 2)).to be == [ir.f32(2, 4, 7)]
     expect(infer(:group_norm_grad, [x, x, c], groups: 4)).to be == [x, c, c]
     expect(ir.registry.fetch(:batchnorm2d).normalize_attrs([x, c, c])).to be == {eps: 1e-5}
@@ -43,6 +44,7 @@ describe "IR extension ops" do
     expect_rejected("batchnorm2d: expects x [N, C, H, W], gamma [C] and beta [C], got f32[2,4,3,3], f32[3] and f32[4]",
       :batchnorm2d, [x, ir.f32(3), c])
     expect_rejected("batchnorm2d_grad: g should have x's type f32[2,4,3,3], got f32[1,4,3,3]", :batchnorm2d_grad, [ir.f32(1, 4, 3, 3), x, c])
+    expect_rejected("batchnorm2d_statistics: expects x [N, C, H, W], got f32[2,4,3]", :batchnorm2d_statistics, [ir.f32(2, 4, 3)])
     expect_rejected("group_norm: 4 channels do not split into 3 groups", :group_norm, [x, c, c], groups: 3)
     expect_rejected("group_norm: groups must be positive, got 0", :group_norm, [x, c, c], groups: 0)
     expect_rejected("group_norm: expects x [N, C, ...], gamma [C] and beta [C], got f32[4], f32[4] and f32[4]", :group_norm, [c, c, c], groups: 1)

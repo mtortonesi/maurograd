@@ -70,7 +70,9 @@ TruffleRuby, on the CPU and Ruby backends (and on MLX).
   steps take 0.54 (an MLP) and 0.64 (LeNet) of the time they take unfused.
   The normalization kernels, forward and backward, take 0.15 to 0.26 of
   the time of the operations they replace, and a CNN's training steps with
-  them 0.57 to 0.65 of the time in eager mode, 0.59 to 0.80 compiled. In eager mode the GPU memory pool runs
+  them 0.47 to 0.65 of the time in eager mode, 0.57 to 0.75 compiled.
+  BatchNorm2D's running statistics come from the same kernel, not from a
+  second pass over the batch. In eager mode the GPU memory pool runs
   the garbage collector, mostly minor collections of 0.3 ms or less, so
   that garbage doesn't fill the GPU. It will ship as the
   `maurograd-cuda` gem.

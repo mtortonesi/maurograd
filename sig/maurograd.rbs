@@ -1029,7 +1029,7 @@ module Maurograd
 
       private
 
-      def update_running_statistics: (Eager::Emitter b, Tensor input) -> void
+      def update_running_statistics: (Eager::Emitter b, Tensor input, untyped saved) -> void
     end
 
     class GroupNorm < Module

@@ -9,7 +9,7 @@ module Maurograd
     # Tensor methods and the losses call these.
     #
     # Each takes the emitter, its values and keyword options, and returns a
-    # value (chunk, batchnorm2d_statistics: an Array of them). Options are
+    # value (chunk: an Array of them). Options are
     # validated with the messages of today's Tensor methods.
     module Compositions
       module_function
@@ -248,22 +248,6 @@ module Maurograd
         mean = IR.per_channel(b, running_mean, 4)
         inv_std = b.pow(b.add(IR.per_channel(b, running_var, 4), IR.scalar(b, eps, x)), exponent: -0.5)
         IR.scale_shift(b, b.mul(b.sub(x, mean), inv_std), gamma, beta)
-      end
-
-      # A batch's per-channel statistics, for the running statistics' update
-      # (under no_grad, in A2): the mean and the unbiased variance (Bessel's
-      # correction), as Layers::BatchNorm2D uses them.
-      #
-      # @param b [Builder]
-      # @param x [Value] [N, C, H, W]
-      # @return [Array(Value, Value)] mean [C], var [C]
-      def batchnorm2d_statistics(b, x)
-        axes = [0, 2, 3]
-        count = axes.map { |a| x.shape[a] }.reduce(1, :*)
-        mean = IR.mean(b, x, axes)
-        centered = b.sub(x, mean)
-        var = b.mul(b.reduce_sum(b.mul(centered, centered), axes: axes), IR.scalar(b, 1.0 / [count - 1, 1].max, x))
-        [b.reshape(mean, shape: [x.shape[1]]), var]
       end
 
       # The losses. Their gradients come from the ops they use, in place of

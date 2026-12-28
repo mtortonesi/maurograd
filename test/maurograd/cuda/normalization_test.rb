@@ -21,6 +21,12 @@ describe "CUDA normalization" do
     end
   end
 
+  # The function of x that decomposes batchnorm2d_statistics.
+  def statistics(shape, dtype)
+    ir = Maurograd::IR
+    ir.decompose(ir::Builder.function(:f, x: ir.public_send(dtype, *shape)) { |b, x| b.batchnorm2d_statistics(x) })
+  end
+
   # The op and its gradient, from x and from what _saving kept, against the
   # CPU's.
   def check(op, x, *attrs, tolerance:)
@@ -68,6 +74,60 @@ describe "CUDA normalization" do
       got = kernels.public_send(op, *[g, x, one].map { |a| cuda.from(a) }, *groups, 1e-5)
       expect_close(got, cpu::Kernels.public_send(op, g, centered, one, *groups, 1e-5), 1e-9)
     end
+  end
+
+  %i[f32 f64].each do |dtype|
+    (images - [[1, 1, 1, 1]]).each do |shape|
+      it "gives #{dtype}#{shape}'s running statistics, alone and from batchnorm2d" do
+        x = normals(shape, 1, dtype) + 0.5
+        dx = cuda.from(x)
+        got = kernels.batchnorm2d_statistics(dx)
+        want = Maurograd::IR::Interpreter.run(statistics(shape, dtype), [x], backend: cpu)
+        expect_close(got, want, (dtype == :f32) ? 1e-6 : 1e-13)
+
+        one = lib.full([shape[1]], 1, dtype)
+        _, saved = kernels.batchnorm2d_saving(dx, one, one, 1e-5)
+        using = kernels.batchnorm2d_statistics_using(saved, dx)
+        expect(using.map { |a| bits(a.to_host) }).to be == got.map { |a| bits(a.to_host) }
+        # Releasing them leaves the gradient's.
+        lib.release(*using)
+        expect(kernels.batchnorm2d_grad_using(saved, dx, dx, one, 1e-5).size).to be == 3
+        expect(kernels.batchnorm2d_statistics_using(saved, dx + 1)).to be_nil
+      end
+    end
+  end
+
+  it "gives a single element's variance as 0, and an empty batch's mean as NaN" do
+    mean, variance = kernels.batchnorm2d_statistics(lib.full([1, 2, 1, 1], 3, :f32))
+    expect([mean.to_host.to_a, variance.to_host.to_a]).to be == [[3.0, 3.0], [0.0, 0.0]]
+    mean, variance = kernels.batchnorm2d_statistics(lib.full([0, 2, 1, 1], 3, :f32))
+    expect([mean.to_host.to_a.map(&:nan?), variance.to_host.to_a]).to be == [[true, true], [0.0, 0.0]]
+  end
+
+  it "computes a training step's statistics once, eager and compiled" do
+    calls = []
+    original = lib::Normalization.method(:statistics)
+    lib::Normalization.define_singleton_method(:statistics) { |*args| original.call(*args).tap { calls << args.first.shape } }
+    run = lambda do |compiled|
+      norm = Maurograd::Layers::BatchNorm2D.new(3).to(:cuda)
+      x = Maurograd::Tensor.new(cuda.from(normals([2, 3, 4, 4], 1, :f32)), backend: :cuda)
+      step = lambda do |a|
+        norm.gamma.zero_grad
+        norm.beta.zero_grad
+        y = norm.call(a)
+        (y * y * y).sum.backward
+        y.sum
+      end
+      step = Maurograd.compile(norm, &step) if compiled
+      step.call(x)
+      calls.clear
+      step.call(x)
+      expect(calls).to be == [[2, 3, 4, 4]]
+      [norm.running_mean, norm.running_var, norm.gamma.grad].map { |a| bits(a.to_host) }
+    end
+    expect(run.call(true)).to be == run.call(false)
+  ensure
+    lib::Normalization.define_singleton_method(:statistics, original) if original
   end
 
   it "writes nothing past its results" do
@@ -127,7 +187,7 @@ describe "CUDA normalization" do
     expect(kernels.group_norm_grad_using(saved, y, x, one, 4, 1e-5)).to be_nil
     expect(kernels.group_norm_grad_using(saved, y, x, one, 2, 1e-3)).to be_nil
     expect(kernels.release_saved(saved)).to be_nil
-    expect { saved[:statistics].to_host }.to raise_exception(lib::Error, message: be =~ /was released/)
+    expect { saved[:statistics].first.to_host }.to raise_exception(lib::Error, message: be =~ /was released/)
   end
 
   it "rejects operands that don't go together" do

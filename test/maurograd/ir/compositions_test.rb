@@ -131,7 +131,7 @@ describe Maurograd::IR::Compositions do
 
   it "gives batchnorm2d's running statistics from a batch: the mean and the unbiased variance" do
     x = ir_input([4, 3, 2, 2], :normal, :f32, 1)
-    f = build.call(->(b, v) { c.batchnorm2d_statistics(b, v) }, [x])
+    f = build.call(->(b, v) { b.batchnorm2d_statistics(v) }, [x])
     mean, var = run_function(f, [x])
     by_channel = host_values(x).each_slice(4).group_by.with_index { |_, k| k % 3 }.values.map(&:flatten)
     means = by_channel.map { |v| v.sum / 16 }

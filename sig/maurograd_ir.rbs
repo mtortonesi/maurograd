@@ -165,7 +165,7 @@ module Maurograd
     end
 
     class Executor
-      SIDE_DATA: Hash[Symbol, Symbol]
+      SIDE_DATA: Hash[Symbol, Array[Symbol]]
       LITERALS: Array[Module]
 
       attr_reader function: Function
@@ -299,7 +299,6 @@ module Maurograd
       def self.upsample2d: (emitter b, value x, ?Integer scale) -> value
       def self.dropout: (emitter b, value x, ?p: Numeric, ?training: bool) -> value
       def self.batchnorm2d_eval: (emitter b, value x, value gamma, value beta, value running_mean, value running_var, ?eps: Numeric) -> value
-      def self.batchnorm2d_statistics: (emitter b, value x) -> [value, value]
       def self.mse: (emitter b, value pred, value target) -> value
       def self.bce: (emitter b, value pred, value target, ?eps: Numeric) -> value
       def self.bce_with_logits: (emitter b, value logits, value target, ?reduction: Symbol) -> value

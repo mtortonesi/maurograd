@@ -20,7 +20,8 @@ module Maurograd
     # - side data: where an op whose kernel table has an `<op>_saving`
     #   kernel (conv2d, maxpool2d, batchnorm2d, group_norm) is followed by
     #   its gradient op (conv2d_weight_grad, maxpool2d_grad,
-    #   batchnorm2d_grad, group_norm_grad) on the same input, with the same
+    #   batchnorm2d_grad, group_norm_grad), or batchnorm2d by
+    #   batchnorm2d_statistics, on the same input, with the same
     #   attributes, the plan runs the forward's `_saving` kernel and hands
     #   what it keeps (an im2col, an argmax, normalization statistics) to
     #   the gradient's `_using` kernel, as eager mode does between an op and
@@ -34,9 +35,9 @@ module Maurograd
     # Eager.check?, MAUROGRAD_CHECK=1): then it checks every one, as the
     # interpreter does.
     class Executor
-      # Forward ops with side data, and the gradient op that can use it.
-      SIDE_DATA = {conv2d: :conv2d_weight_grad, maxpool2d: :maxpool2d_grad,
-                   batchnorm2d: :batchnorm2d_grad, group_norm: :group_norm_grad}.freeze
+      # Forward ops with side data, and the ops that can use it.
+      SIDE_DATA = {conv2d: %i[conv2d_weight_grad], maxpool2d: %i[maxpool2d_grad],
+                   batchnorm2d: %i[batchnorm2d_statistics batchnorm2d_grad], group_norm: %i[group_norm_grad]}.freeze
 
       # Attribute values written into the plan's source as they are.
       LITERALS = [Integer, Symbol, TrueClass, FalseClass, NilClass].freeze
@@ -51,8 +52,8 @@ module Maurograd
       # @return [String] the plan, as the source of a Ruby method
       attr_reader :source
 
-      # @return [Integer] the number of gradient ops that get side data
-      #   from their forward op
+      # @return [Integer] the number of ops that get side data from their
+      #   forward op
       attr_reader :paired
 
       # @param function [Function]
@@ -192,7 +193,7 @@ module Maurograd
           name = operation.op.name
           if SIDE_DATA.key?(name) && @kernels.respond_to?(:"#{name}_saving")
             open << [operation, index]
-          elsif (forward = open.reverse.find { |f, _| SIDE_DATA[f.op.name] == name && pairs?(f, operation) }) &&
+          elsif (forward = open.reverse.find { |f, _| SIDE_DATA[f.op.name].include?(name) && pairs?(f, operation) }) &&
               @kernels.respond_to?(:"#{name}_using")
             using[index] = (saving[forward.last] ||= saving.size)
           end

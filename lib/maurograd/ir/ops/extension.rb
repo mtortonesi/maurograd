@@ -138,6 +138,30 @@ module Maurograd
       end
     end
 
+    # The statistics of a batch x [N, C, H, W] that batchnorm2d's running
+    # statistics are updated with: each channel's mean and unbiased variance
+    # (Bessel's correction) over N, H and W. An op of its own so that a
+    # backend can take them from what batchnorm2d computed for the same x
+    # (see IR::Executor on side data). Its gradient is its decomposition's.
+    define_op :batchnorm2d_statistics do
+      operands :x
+      traits :extension
+      dtypes :float
+      infer do |x|
+        raise ArgumentError, "expects x [N, C, H, W], got #{x}" unless x.rank == 4
+
+        [x.with_shape([x.shape[1]])] * 2
+      end
+      decompose do |b, x|
+        axes = [0, 2, 3]
+        count = axes.map { |a| x.shape[a] }.reduce(1, :*)
+        mean = IR.mean(b, x, axes)
+        centered = b.sub(x, mean)
+        var = b.mul(b.reduce_sum(b.mul(centered, centered), axes: axes), IR.scalar(b, 1.0 / [count - 1, 1].max, x))
+        [b.reshape(mean, shape: [x.shape[1]]), var]
+      end
+    end
+
     # Group normalization of x [N, C, ...]: the channels are split into
     # groups, and each sample's group is standardized over its channels and
     # positions, then scaled by gamma and shifted by beta per channel.

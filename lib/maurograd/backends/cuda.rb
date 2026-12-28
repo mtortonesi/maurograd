@@ -493,7 +493,7 @@ module Maurograd
         #
         # @param saved [Hash{Symbol => Object}]
         # @return [nil]
-        def release_saved(saved) = Lib.release(*saved.values_at(:argmax, :statistics).compact)
+        def release_saved(saved) = Lib.release(*[saved[:argmax], *saved[:statistics]].compact)
 
         # @private
         def own(y, x) = y.equal?(x) ? Lib.broadcast_to(x, x.shape) : y
@@ -652,7 +652,7 @@ module Maurograd
         # (see CPU::Kernels.batchnorm2d)
         def batchnorm2d(x, gamma, beta, eps)
           y, statistics = Normalization.batchnorm2d(x, gamma, beta, eps)
-          Lib.release(statistics)
+          Lib.release(*statistics)
           y
         end
 
@@ -678,10 +678,32 @@ module Maurograd
           Normalization.batchnorm2d_grad(g, x, gamma, saved[:statistics], eps)
         end
 
+        # The channels' means and unbiased variances, as batchnorm2d
+        # computes them.
+        #
+        # @param x [Maurograd::CUDA::Array] [N, C, H, W]
+        # @return [Array<Maurograd::CUDA::Array>] [mean [C], variance [C]]
+        def batchnorm2d_statistics(x)
+          mean, inv_std, variance = Normalization.statistics(x, nil, 0)
+          Lib.release(inv_std)
+          [mean, variance]
+        end
+
+        # batchnorm2d_statistics from what batchnorm2d_saving kept, for the
+        # same x; else nil.
+        #
+        # @return [Array<Maurograd::CUDA::Array>, nil]
+        def batchnorm2d_statistics_using(saved, x)
+          return nil unless saved[:x].equal?(x)
+
+          mean, _, variance = saved[:statistics]
+          [mean, variance].map { |a| Lib.broadcast_to(a, a.shape) } # (the plan releases both)
+        end
+
         # (see CPU::Kernels.group_norm)
         def group_norm(x, gamma, beta, groups, eps)
           y, statistics = Normalization.group_norm(x, gamma, beta, groups, eps)
-          Lib.release(statistics)
+          Lib.release(*statistics)
           y
         end
 
