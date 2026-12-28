@@ -8,8 +8,15 @@
  * has grown, since the last collection, by as much as was live after it
  * (and at least a sixteenth of the GPU's memory, or GC_MIN if that is
  * more), it collects and looks again before it takes more memory from
- * the driver. A collection takes milliseconds, as long as a training step
- * of a small model: hence the sixteenth, which spreads it over many.
+ * the driver. The sixteenth spreads the collections over many steps of a
+ * small model.
+ *
+ * These are minor collections, which look at young objects only: they take
+ * a fraction of a millisecond, where a full one takes milliseconds, as long
+ * as a training step, and nearly all the garbage of a step is young. If one
+ * leaves more than half of that growth, a full one follows, which finds the
+ * old garbage too.
+ *
  * Garbage thus never exceeds the live arrays, or that, by much, and a
  * loop that allocates the same sizes settles on a fixed set of blocks. If
  * the driver has no more memory, the pool collects, gives its free blocks
@@ -27,7 +34,7 @@
 
 static mgc_storage *free_blocks[CLASSES];
 static size_t live, cached; /* bytes in arrays, in free blocks */
-static size_t live_after_gc;
+static size_t live_after_gc; /* what the last full collection left, or less */
 static size_t collections;
 
 /* Blocks come in 8 sizes per power of two (less than 12.5% is wasted). */
@@ -75,6 +82,7 @@ static void *pause_1ms(void *arg)
 }
 #endif
 
+/* A full garbage collection. */
 static void collect(void)
 {
     rb_gc();
@@ -94,6 +102,23 @@ static void collect(void)
 #endif
     live_after_gc = live;
     collections++;
+}
+
+/* A minor collection, and a full one if it doesn't free enough. */
+static void collect_garbage(void)
+{
+#ifndef TRUFFLERUBY /* its GC.start has no minor collections */
+    const size_t enough = live_after_gc + allowance() / 2;
+    VALUE options = rb_hash_new();
+    rb_hash_aset(options, ID2SYM(rb_intern("full_mark")), Qfalse);
+    rb_funcallv_kw(rb_mGC, rb_intern("start"), 1, &options, RB_PASS_KEYWORDS);
+    if (live <= enough) {
+        if (live < live_after_gc) live_after_gc = live;
+        collections++;
+        return;
+    }
+#endif
+    collect();
 }
 
 /* Gives the free blocks back to the driver. */
@@ -126,7 +151,7 @@ mgc_storage *mgc_storage_new(size_t nbytes)
     int cls = size_class(nbytes, &capacity);
     s = take(cls);
     if (!s && live >= live_after_gc + allowance()) {
-        collect();
+        collect_garbage();
         s = take(cls);
     }
     if (!s) {

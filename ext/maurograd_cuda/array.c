@@ -36,10 +36,12 @@ static void array_free(void *p)
 
 static size_t array_memsize(const void *p) { return sizeof(mgc_array); }
 
+/* (Write barrier protected, having no references to Ruby objects: so that
+ * minor collections needn't mark every old array.) */
 static const rb_data_type_t array_type = {
     "Maurograd::CUDA::Array",
     { NULL, array_free, array_memsize },
-    NULL, NULL, RUBY_TYPED_FREE_IMMEDIATELY
+    NULL, NULL, RUBY_TYPED_FREE_IMMEDIATELY | RUBY_TYPED_WB_PROTECTED
 };
 
 mgc_array *mgc_get(VALUE v)

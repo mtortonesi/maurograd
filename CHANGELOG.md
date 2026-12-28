@@ -68,7 +68,10 @@ TruffleRuby, on the CPU and Ruby backends (and on MLX).
   turns that off), and frees each array right after its last use, without
   waiting for Ruby's garbage collector. On an RTX 5090, compiled Adam
   steps take 0.54 (an MLP), 0.64 (LeNet) and 0.78 (a CNN with GroupNorm)
-  of the time they take unfused. It will ship as the `maurograd-cuda` gem.
+  of the time they take unfused. In eager mode the GPU memory pool runs
+  the garbage collector, mostly minor collections of 0.3 ms or less, so
+  that garbage doesn't fill the GPU. It will ship as the
+  `maurograd-cuda` gem.
 - TruffleRuby support: `gem install maurograd` builds and runs on
   TruffleRuby (tested with 40.1), on the CPU, Ruby, MLX and CUDA backends.
   The Ruby backend gains most: an MLP training step takes 1.8 ms on

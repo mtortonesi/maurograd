@@ -110,6 +110,38 @@ describe "Maurograd::CUDA arrays" do
     expect(after[:cached]).to be == 0
   end
 
+  it "collects a loop's garbage with minor collections, and old garbage with a full one" do
+    skip("no minor collections here") unless RUBY_ENGINE == "ruby"
+
+    allowance = [256 << 20, lib.device_info[:memory] / 16].max
+    size = 4 << 20 # 16 MB
+    quarter = allowance / (4 * 4 * size) # in arrays
+    GC.start
+    lib.release_memory
+    x = lib.full([size], 1, :f32)
+    (8 * quarter).times { x += 1.0 }
+
+    before = lib.memory[:collections]
+    majors = GC.stat(:major_gc_count)
+    (16 * quarter).times { x += 1.0 }
+    expect(lib.memory[:collections] - before).to be >= 2
+    # (Ruby may run one of its own.)
+    expect(GC.stat(:major_gc_count) - majors).to be <= 1
+
+    # Three quarters of the allowance, grown old, then dropped: minor
+    # collections don't free them.
+    old = Array.new(3 * quarter) { lib.full([size], 0, :f32) }
+    4.times { GC.start }
+    live = lib.memory[:live]
+    expect(live).to be >= 3 * quarter * 4 * size
+    majors = GC.stat(:major_gc_count)
+    old.clear
+    (8 * quarter).times { x += 1.0 }
+    expect(GC.stat(:major_gc_count)).to be > majors
+    (8 * quarter).times { x += 1.0 }
+    expect(lib.memory[:live] + lib.memory[:cached]).to be < allowance * 1.5
+  end
+
   it "raises NoMemoryError for more than the GPU has, and goes on" do
     expect { lib.full([1 << 40], 0, :f32) }.to raise_exception(NoMemoryError)
     expect((gpu([1, 2]) + 1).to_a).to be == [2.0, 3.0]
