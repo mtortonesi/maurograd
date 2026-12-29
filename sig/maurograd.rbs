@@ -1129,11 +1129,12 @@ module Maurograd
       type hyper = Numeric | IR::value
 
       def self.sgd: (IR::emitter b, IR::value param, IR::value grad, ?IR::value? velocity, lr: hyper, ?momentum: hyper, ?weight_decay: hyper) -> [IR::value, IR::value?]
-      def self.adam: (IR::emitter b, IR::value param, IR::value grad, IR::value? m, IR::value? v, step_size: hyper, eps: hyper, beta1: hyper, beta2: hyper, ?weight_decay: hyper) -> [IR::value, IR::value, IR::value]
-      def self.adam_scalars: (lr: Float, beta1: Float, beta2: Float, eps: Float, t: Integer) -> {step_size: Float, eps: Float}
+      def self.adam: (IR::emitter b, IR::value param, IR::value grad, IR::value? m, IR::value? v, step_size: hyper, eps: hyper, beta1: hyper, beta2: hyper, ?one_minus_beta1: hyper?, ?one_minus_beta2: hyper?, ?weight_decay: hyper) -> [IR::value, IR::value, IR::value]
+      def self.adam_scalars: (lr: Float, beta1: Float, beta2: Float, eps: Float, t: Integer) -> {step_size: Float, eps: Float, one_minus_beta1: Float, one_minus_beta2: Float}
       def self.ema: (IR::emitter b, IR::value average, IR::value param, decay: hyper) -> IR::value
       def self.hyper: (IR::emitter b, hyper x, IR::value like) -> IR::value
       def self.active?: (hyper x) -> bool
+      def self.moment: (IR::emitter b, IR::value? average, IR::value x, hyper beta, hyper? one_minus_beta, IR::value like) -> IR::value
       def self.moving_average: (IR::emitter b, IR::value? average, IR::value x, hyper decay, IR::value like) -> IR::value
       def self.decayed: (IR::emitter b, IR::value param, IR::value grad, hyper weight_decay) -> IR::value
     end

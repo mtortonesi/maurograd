@@ -1,7 +1,10 @@
 require "maurograd/tensor"
 require "maurograd/optim/adam"
+require "ir_kernel_check"
 
 describe Maurograd::Optim::Adam do
+  include IRKernelCheck
+
   def param(*values)
     Maurograd::Tensor.new(Numo::SFloat[*values], requires_grad: true)
   end
@@ -47,6 +50,44 @@ describe Maurograd::Optim::Adam do
     end
 
     expect(opt.t).to be == 3
+  end
+
+  # In float32, 1 - 0.999 has a relative error of 1.3e-5, which used to end
+  # up in the second moment, and in every step's size.
+  %i[cpu ruby mlx].each do |backend|
+    it "keeps float32 moments as precise as float32 allows (#{backend})" do
+      skip_unless_backend(backend)
+      grads = [[0.3, -1.7, 0.011], [0.7, 0.9, -0.013], [-0.2, 1.1, 0.017]]
+
+      moments = lambda do |compile|
+        w = Maurograd::Tensor.new([0.5, -0.5, 1.0], requires_grad: true, backend: backend)
+        opt = Maurograd::Optim::Adam.new([w])
+        step = lambda do |g|
+          opt.zero_grad
+          (w * g).sum.backward
+          opt.step
+        end
+        step = Maurograd.compile(w, opt, &step) if compile
+        grads.each { |g| step.call(Maurograd::Tensor.new(g, backend: backend)) }
+        %i[@m @v].map { |ivar| Maurograd::Backends.fetch(backend).to_host(opt.instance_variable_get(ivar).first).to_a }
+      end
+
+      # The same recurrences on Ruby Floats, from the gradients in float32.
+      m = [0.0] * 3
+      v = [0.0] * 3
+      grads.each do |gs|
+        gs.pack("e*").unpack("e*").each_with_index do |g, i|
+          m[i] = 0.9 * m[i] + 0.1 * g
+          v[i] = 0.999 * v[i] + 0.001 * g * g
+        end
+      end
+
+      [false, true].each do |compile|
+        moments.call(compile).zip([m, v]).each do |got, want|
+          got.zip(want).each { |a, b| expect(((a - b) / b).abs).to be < 5e-7 }
+        end
+      end
+    end
   end
 
   it "adds weight_decay * param to the gradient" do

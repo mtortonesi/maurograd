@@ -14,9 +14,20 @@ together, at the same version.
 - Generated CPU kernels are compiled with `-O3`, as the extension is, not
   `-O2`, at which GCC leaves many of their loops unvectorized. With GCC a
   compiled LeNet step was slower than an eager one: 1.09 of its time on an
-  i7-14700K with GCC 13. With those loops vectorized it takes 0.97, and an
-  MLP step 0.61 (it was 0.65). Results are the same, bit for bit. Kernels are compiled
-  again on first use.
+  i7-14700K with GCC 13. Now it takes 0.99, and an MLP step 0.61 (it was
+  0.65). Results are the same, bit for bit. Kernels are compiled again on
+  first use.
+- `Optim::Updates.adam` takes `one_minus_beta1:` and `one_minus_beta2:`
+  (optional), and `adam_scalars` returns them.
+
+### Fixed
+
+- `Optim::Adam` lost precision on float32 parameters: it computed
+  `1 - beta` in float32, which for 0.999 is wrong by 1.3e-5 of its value,
+  and the second moment and every step carried the error. An MLP's losses
+  on MNIST drifted from PyTorch's by up to 6% within 200 steps; now they
+  agree to 6e-7. Trainings with Adam give slightly different numbers than
+  in 0.4.0.
 
 ## [0.4.0] - 2026-12-28
 

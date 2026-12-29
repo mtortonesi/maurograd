@@ -59,6 +59,10 @@ module Maurograd
       # lr * m_hat / (sqrt(v_hat) + eps), with one operation less. See
       # Updates.adam_scalars.
       #
+      # 1 - beta1 and 1 - beta2 are operands of their own, for precision:
+      # subtracted in float32, 1 - 0.999 is wrong by 1.3e-5 of its value,
+      # an error v' (and so every step's size) would carry.
+      #
       # @param b [IR::Builder, Eager::Emitter]
       # @param param [Value, Tensor]
       # @param grad [Value, Tensor] of param's type
@@ -70,27 +74,33 @@ module Maurograd
       # @param eps [Numeric, Value, Tensor] bias-corrected
       # @param beta1 [Numeric, Value, Tensor]
       # @param beta2 [Numeric, Value, Tensor]
+      # @param one_minus_beta1 [Numeric, Value, Tensor, nil] nil to compute
+      #   it from beta1: exactly for a number, in its own dtype for a value
+      # @param one_minus_beta2 [Numeric, Value, Tensor, nil] likewise
       # @param weight_decay [Numeric, Value, Tensor]
       # @return [Array(Value, Value, Value)] param', m', v'
-      def adam(b, param, grad, m, v, step_size:, eps:, beta1:, beta2:, weight_decay: 0.0)
+      def adam(b, param, grad, m, v, step_size:, eps:, beta1:, beta2:, one_minus_beta1: nil, one_minus_beta2: nil, weight_decay: 0.0)
         g = decayed(b, param, grad, weight_decay)
-        m = moving_average(b, m, g, beta1, param)
-        v = moving_average(b, v, b.mul(g, g), beta2, param)
+        m = moment(b, m, g, beta1, one_minus_beta1, param)
+        v = moment(b, v, b.mul(g, g), beta2, one_minus_beta2, param)
         denom = b.add(b.sqrt(v), hyper(b, eps, param))
         [b.sub(param, b.div(b.mul(m, hyper(b, step_size, param)), denom)), m, v]
       end
 
-      # Adam's step size and bias-corrected eps at step t (counted from 1).
+      # Adam's scalars at step t (counted from 1), computed in double
+      # precision: the step size, the bias-corrected eps, 1 - beta1 and
+      # 1 - beta2.
       #
       # @param lr [Float]
       # @param beta1 [Float]
       # @param beta2 [Float]
       # @param eps [Float]
       # @param t [Integer]
-      # @return [Hash{Symbol => Float}] step_size:, eps:
+      # @return [Hash{Symbol => Float}] step_size:, eps:, one_minus_beta1:,
+      #   one_minus_beta2:
       def adam_scalars(lr:, beta1:, beta2:, eps:, t:)
         sqrt_bc2 = Math.sqrt(1.0 - (beta2**t))
-        {step_size: lr * sqrt_bc2 / (1.0 - (beta1**t)), eps: eps * sqrt_bc2}
+        {step_size: lr * sqrt_bc2 / (1.0 - (beta1**t)), eps: eps * sqrt_bc2, one_minus_beta1: 1.0 - beta1, one_minus_beta2: 1.0 - beta2}
       end
 
       # An exponential moving average's update (see EMA):
@@ -114,6 +124,19 @@ module Maurograd
       #
       # @private
       def active?(x) = !x.is_a?(Numeric) || x > 0
+
+      # Adam's moving averages: beta * average + (1 - beta) * x, computed as
+      # average + (x - average) * one_minus_beta, which takes one product
+      # fewer; one_minus_beta * x for a nil average (zeros).
+      #
+      # @private
+      def moment(b, average, x, beta, one_minus_beta, like)
+        one_minus_beta ||= beta.is_a?(Numeric) ? 1.0 - beta : b.sub(hyper(b, 1.0, like), beta)
+        one_minus_beta = hyper(b, one_minus_beta, like)
+        return b.mul(x, one_minus_beta) unless average
+
+        b.add(average, b.mul(b.sub(x, average), one_minus_beta))
+      end
 
       # decay * average + (1 - decay) * x, computed as
       # decay * (average - x) + x, which needs decay alone (one constant,
