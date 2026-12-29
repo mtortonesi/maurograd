@@ -114,19 +114,19 @@ describe "Maurograd::CPU neural-network kernels" do
           x, w = rand_array(dtype, 2, 3, 9, 8, seed: 1), rand_array(dtype, 4, 3, 3, 2, seed: 2)
           want = conv_ref(x, w, stride, pad)
           expect_close(c.conv2d(cpu(x), cpu(w), stride, pad), want, dtype)
-          y, col = c.conv2d_saving(cpu(x), cpu(w), stride, pad)
+          y, planes = c.conv2d_saving(cpu(x), cpu(w), stride, pad)
           expect_close(y, want, dtype)
-          expect(col.shape).to be == [2 * want.shape[2] * want.shape[3], 3 * 3 * 2]
+          expect(planes.shape).to be == [3 * 3 * 2, 2 * want.shape[2] * want.shape[3]]
         end
 
         it "gives a weight gradient adjoint to the convolution (stride #{stride}, padding #{pad})" do
           x, w = rand_array(dtype, 2, 3, 9, 8, seed: 3), rand_array(dtype, 4, 3, 3, 2, seed: 4)
-          y, col = c.conv2d_saving(cpu(x), cpu(w), stride, pad)
+          y, planes = c.conv2d_saving(cpu(x), cpu(w), stride, pad)
           g = rand_array(dtype, *y.shape, seed: 5)
           dw = c.conv2d_weight_grad(cpu(x), cpu(g), [3, 2], stride, pad, nil)
           expect(dw.shape).to be == w.shape
           expect_adjoint(dot(y, g), dot(w, dw), dtype)
-          expect(c.conv2d_weight_grad(cpu(x), cpu(g), [3, 2], stride, pad, col) == dw).to be == true
+          expect(c.conv2d_weight_grad(cpu(x), cpu(g), [3, 2], stride, pad, planes) == dw).to be == true
         end
 
         it "transposes the convolution (stride #{stride}, padding #{pad})" do
@@ -153,6 +153,47 @@ describe "Maurograd::CPU neural-network kernels" do
           expect(dx.dtype).to be == dtype
           expect_adjoint(dot(y, g), dot(x, dx), dtype)
         end
+      end
+
+      # Convolutions work on tiles, as many images as fit in 1 MB or make
+      # 256 output positions, and copy whole pieces of image rows: x's
+      # shape, w's, stride, padding.
+      {
+        "tiles of one or two images" => [[5, 3, 40, 40], [4, 3, 5, 5], 1, 0],
+        "a last tile smaller than the others" => [[400, 3, 9, 8], [4, 3, 3, 2], 1, 0],
+        "many channels and small images" => [[20, 600, 4, 4], [2, 600, 3, 3], 1, 1],
+        "rows of more than 64 values" => [[2, 1, 3, 71], [2, 1, 2, 3], 1, 1],
+        "a 1x1 kernel" => [[3, 4, 5, 6], [2, 4, 1, 1], 1, 0],
+        "windows all in the padding" => [[2, 2, 3, 4], [3, 2, 2, 2], 1, 3],
+        "windows all in the padding, with a stride" => [[2, 2, 3, 4], [3, 2, 2, 2], 2, 4],
+        "a stride longer than the kernel" => [[2, 2, 9, 11], [3, 2, 2, 1], 4, 1],
+        "a kernel as large as the padded input" => [[2, 2, 3, 4], [3, 2, 5, 6], 1, 1]
+      }.each do |name, (x_shape, w_shape, stride, pad)|
+        it "convolves, and gives both gradients, with #{name}" do
+          x, w = rand_array(dtype, *x_shape, seed: 21), rand_array(dtype, *w_shape, seed: 22)
+          y, planes = c.conv2d_saving(cpu(x), cpu(w), stride, pad)
+          expect_close(y, conv_ref(x, w, stride, pad), dtype)
+          expect(c.conv2d(cpu(x), cpu(w), stride, pad) == y).to be == true
+
+          g = rand_array(dtype, *y.shape, seed: 23)
+          dw = c.conv2d_weight_grad(cpu(x), cpu(g), w_shape[2..], stride, pad, planes)
+          expect_adjoint(dot(y, g), dot(w, dw), dtype)
+          expect(c.conv2d_weight_grad(cpu(x), cpu(g), w_shape[2..], stride, pad, nil) == dw).to be == true
+
+          output_padding = [2, 3].map { |i| x_shape[i] - (((y.shape[i] - 1) * stride) - (2 * pad) + w_shape[i]) }
+          dx = c.conv_transpose2d(cpu(g), cpu(w), stride, pad, output_padding)
+          expect(dx.shape).to be == x_shape
+          expect_adjoint(dot(y, g), dot(x, dx), dtype)
+        end
+      end
+
+      it "gives empty or zero results for empty operands" do
+        none = c.zeros([0, 3, 5, 5], dtype)
+        w = cpu(rand_array(dtype, 4, 3, 3, 3, seed: 24))
+        y, planes = c.conv2d_saving(none, w, 1, 0)
+        expect([y.shape, planes]).to be == [[0, 4, 3, 3], nil]
+        expect(c.conv2d_weight_grad(none, y, [3, 3], 1, 0, nil) == c.zeros([4, 3, 3, 3], dtype)).to be == true
+        expect(c.conv_transpose2d(y, w, 1, 0, [0, 0]).shape).to be == [0, 3, 5, 5]
       end
 
       it "takes views as inputs" do
@@ -267,9 +308,16 @@ describe "Maurograd::CPU neural-network kernels" do
       expect { c.conv_transpose2d(x, cpu(Numo::SFloat.new(2, 3, 3, 3).rand), 2, 0, [2, 0]) }.to raise_exception(ArgumentError, message: be =~ /output_padding/)
     end
 
-    it "refuses a saved im2col or argmax that doesn't fit" do
+    it "keeps no more than 32 MB for the weight gradient" do
+      w = cpu(rand_array(:f32, 2, 16, 3, 3, seed: 25))
+      kept, dropped = [56, 57].map { |n| c.conv2d_saving(c.zeros([n, 16, 32, 32], :f32), w, 1, 1).last }
+      expect(kept.shape).to be == [144, 56 * 32 * 32]
+      expect(dropped).to be_nil
+    end
+
+    it "refuses saved planes or an argmax that don't fit" do
       g = c.conv2d(x, w, 1, 0)
-      expect { c.conv2d_weight_grad(x, g, [3, 3], 1, 0, c.zeros([9, 17], :f32)) }.to raise_exception(ArgumentError, message: be =~ /col/)
+      expect { c.conv2d_weight_grad(x, g, [3, 3], 1, 0, c.zeros([17, 9], :f32)) }.to raise_exception(ArgumentError, message: be =~ /planes/)
       expect { c.conv2d_weight_grad(x, g, [2, 2], 1, 0, nil) }.to raise_exception(ArgumentError, message: be =~ /g's shape/)
       y, argmax = c.maxpool2d(x, [2, 2], 2, 0)
       expect { c.maxpool2d_grad(y, c.cast(argmax, :f32), [1, 2, 5, 5]) }.to raise_exception(ArgumentError, message: be =~ /i32/)

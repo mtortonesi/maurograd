@@ -23,10 +23,10 @@ module Maurograd
     #   batchnorm2d_grad, group_norm_grad), or batchnorm2d by
     #   batchnorm2d_statistics, on the same input, with the same
     #   attributes, the plan runs the forward's `_saving` kernel and hands
-    #   what it keeps (an im2col, an argmax, normalization statistics) to
-    #   the gradient's `_using` kernel, as eager mode does between an op and
-    #   its gradient; where `_using` declines (it checks its inputs), the
-    #   plain kernel runs;
+    #   what it keeps (a copy of the input, an argmax, normalization
+    #   statistics) to the gradient's `_using` kernel, as eager mode does
+    #   between an op and its gradient; where `_using` declines (it checks
+    #   its inputs), the plain kernel runs;
     # - where an op's kernel has to wait for the GPU to check the values it
     #   is given, the kernel table can have an `<op>_unchecked` kernel too
     #   (one_hot's, on CUDA): the plan runs that one, unless it checks

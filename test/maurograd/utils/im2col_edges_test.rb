@@ -1,7 +1,6 @@
 require "maurograd"
 
-# The C im2col and col2im (which the convolution kernels share) against
-# plain loops, on the shapes where their per-row ranges of kernel columns
+# The C im2col and col2im against plain loops, on the shapes where their per-row ranges of kernel columns
 # matter: padding wider than the kernel (windows entirely in the padding),
 # strides longer than the kernel (input cells no window reads), kernels
 # as wide as the padded input, and rectangular ones.

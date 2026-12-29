@@ -105,7 +105,8 @@ module Maurograd
       # Forward pass of the Conv2D layer.
       #
       # The convolution itself is Tensor#conv2d's, which records it for
-      # autograd (on the CPU, keeping the im2col for the weight gradient).
+      # autograd (on the CPU, keeping its copy of the input for the weight
+      # gradient).
       #
       # @param input [Tensor] [N, C_in, H, W]
       # @return [Tensor] [N, C_out, OH, OW]

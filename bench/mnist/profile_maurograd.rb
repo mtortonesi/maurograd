@@ -13,9 +13,8 @@
 # working while Ruby prepares the next kernel, so these times add up to more
 # than the step's. profile_pytorch.py does the same for PyTorch.
 #
-# Last, on the CPU, what the convolutions' matrix products take alone, and
-# the forward ones' im2col (copying each receptive field to a row): the rest
-# is other copying and allocating memory.
+# Last, on the CPU, what the convolutions' matrix products take alone: the
+# rest is copying and allocating memory.
 #
 # Data and weights are random: nothing to download or prepare.
 require_relative "../threads"
@@ -33,9 +32,6 @@ rescue LoadError, ArgumentError => e
   abort e.message
 end
 WAIT = (device == :cuda) ? -> { Maurograd::CUDA.synchronize } : -> {}
-
-# LeNet's convolutions, by the shape of their weights: stride, padding.
-LENET_WINDOWS = {[6, 1, 5, 5] => [1, 2], [16, 6, 5, 5] => [1, 0]}.freeze
 
 def now = Process.clock_gettime(Process::CLOCK_MONOTONIC) * 1000.0
 
@@ -164,9 +160,11 @@ end
 
 exit if device == :cuda || rows.none? { |label, *| label.to_s.start_with?("conv") }
 
-# A convolution is a product of x's receptive fields, one a row, and the
-# weights; its gradients are products of the same sizes.
-puts "\nConvolutions, ms                 all  product   im2col"
+# A convolution is a product of the weights and a copy of x; its gradients
+# are products of the same sizes. They go through the images in tiles, as
+# many as fit in 1 MB of that copy, or make 256 output positions
+# (TILE_BYTES and TILE_COLUMNS in ext/maurograd_cpu/nn.c).
+puts "\nConvolutions, ms                 all  product     rest"
 time_alone = lambda do |&code|
   median(Array.new(steps / 2) do
     start = now
@@ -174,37 +172,32 @@ time_alone = lambda do |&code|
     now - start
   end)
 end
-rows.each do |label, shapes, _, ms|
+rows.each do |label, shapes, calls, ms|
   next unless label.to_s.start_with?("conv")
 
-  # Images, channels out, and the fields' size and number.
-  fields, field, out =
+  # The outputs' shape, or their gradient's, and the weights'.
+  outputs, w =
     case label
     when :conv2d_saving, :conv2d
       _, w = shapes
-      y = rows.find { |l, s, *| l.to_s.start_with?("fused") && s.first[1] == w[0] && s.first.size == 4 }[1].first
-      [y[0] * y[2] * y[3], w[1..].reduce(:*), w[0]]
-    when :conv_transpose2d
-      g, w = shapes
-      [g[0] * g[2] * g[3], w[1..].reduce(:*), w[0]]
+      [rows.find { |l, s, *| l.to_s.start_with?("fused") && s.first[1] == w[0] && s.first.size == 4 }[1].first, w]
+    when :conv_transpose2d then shapes.first(2)
     else
       g = shapes[-1]
-      w = rows.find { |l, s, *| l == :conv2d_saving && s[1][0] == g[1] }[1][1]
-      [g[0] * g[2] * g[3], w[1..].reduce(:*), g[1]]
+      [g, rows.find { |l, s, *| l == :conv2d_saving && s[1][0] == g[1] }[1][1]]
     end
+  images, out, height, width = outputs
+  field = w[1..].reduce(:*)
+  size = height * width
+  tile = [(1 << 20) / (4 * field * size), 256.ceildiv(size)].max.clamp(1, images)
+  positions = tile * size
   random = ->(*shape) { Maurograd.randn(*shape).data }
   a, b, flags =
     case label
-    when :conv2d_saving, :conv2d then [random.call(fields, field), random.call(out, field), [false, true]]
-    when :conv_transpose2d then [random.call(fields, out), random.call(out, field), [false, false]]
-    else [random.call(fields, out), random.call(fields, field), [true, false]]
+    when :conv2d_saving, :conv2d then [random.call(out, field), random.call(field, positions), [false, false]]
+    when :conv_transpose2d then [random.call(out, field), random.call(out, positions), [true, false]]
+    else [random.call(out, positions), random.call(field, positions), [false, true]]
     end
-  product = time_alone.call { Maurograd::CPU.matmul(a, b, *flags) }
-  im2col = "-"
-  if label == :conv2d_saving
-    images = random.call(*shapes[0])
-    stride, padding = LENET_WINDOWS.fetch(shapes[1])
-    im2col = format("%.3f", time_alone.call { Maurograd::CPU.im2col(images, shapes[1][2..], stride, padding) })
-  end
-  puts format("%-26s %9.3f %8.3f %8s  %s", label, ms, product, im2col, shapes.first(2).map { |s| s.join("x") }.join(", "))
+  product = time_alone.call { Maurograd::CPU.matmul(a, b, *flags) } * calls * images / tile
+  puts format("%-26s %9.3f %8.3f %8.3f  %s", label, ms, product, ms - product, shapes.first(2).map { |s| s.join("x") }.join(", "))
 end

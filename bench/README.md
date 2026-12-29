@@ -6,7 +6,7 @@ directly:
 
 | Script | Implementation |
 |---|---|
-| `bench_maurograd_conv.rb` | Maurograd's own `Tensor#conv2d` (im2col + GEMM in the C extension, with OpenBLAS or Accelerate), always on the `:cpu` backend |
+| `bench_maurograd_conv.rb` | Maurograd's own `Tensor#conv2d` (GEMM in the C extension, with OpenBLAS or Accelerate), always on the `:cpu` backend |
 | `bench_pytorch_conv.py` | PyTorch's `torch.nn.Conv2d` |
 | `bench_torchrb_conv.rb` | [torch-rb](https://github.com/ankane/torch.rb)'s `Torch::NN::Conv2d` (libtorch bindings) |
 

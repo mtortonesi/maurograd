@@ -1,6 +1,6 @@
 /* Neural-network kernels, f32 and f64 (nn_impl.h, once per type):
- * convolution through im2col and GEMM (with the im2col kept for the weight
- * gradient on request), transposed convolution, max pooling with its
+ * convolution through GEMM (with the input's copy for it kept for the
+ * weight gradient on request), transposed convolution, max pooling with its
  * argmax, and batch and group normalization with their gradients. Inputs
  * may be views: they are made contiguous first. */
 #include "mg_cpu.h"
@@ -16,10 +16,23 @@
 
 typedef struct {
     const void *x, *w, *g;
-    void *col, *tmp, *y;
+    void *planes, *tmp, *padded, *y;
     int N, C, H, W, Cout, Kh, Kw, stride, pad, OH, OW, rows, K;
-    int have_col;
+    int tile, keep_planes, have_planes; /* see nn_impl.h */
 } conv_args;
+
+/* A tile's planes take up to this many bytes, to stay in the cache from
+ * the copy to the product; but a tile has at least TILE_COLUMNS output
+ * positions, or one image: a product with fewer columns (many channels,
+ * small images) is slower than one out of the cache. */
+#define TILE_BYTES ((size_t)1 << 20)
+#define TILE_COLUMNS 256
+
+/* A convolution's planes are kept for its weight gradient up to this many
+ * bytes. More are faster to write again, a tile at a time in the cache:
+ * glibc's malloc gets blocks over 32 MB from the kernel each time, and
+ * first touching those pages takes longer than the copy. */
+#define KEPT_BYTES ((size_t)32 << 20)
 
 #define T float
 #define SFX f32
@@ -125,38 +138,77 @@ static void conv_setup(conv_args *a, mg_array *x, mg_array *w, int stride, int p
 
 /* ---------- convolution ---------- */
 
+/* Sets a's tile and allocates its scratch arrays: the planes, of every
+ * tile if they are to be kept; the product's (tmp), unless tiles are of
+ * one image; and a padded image, if there is padding. Returns the planes,
+ * and in others[2] what else must live as long as a. The planes depend on x's shape and the window only, so
+ * a convolution and its weight gradient agree on them. */
+static VALUE conv_scratch(conv_args *a, mg_dtype dtype, volatile VALUE *others)
+{
+    const size_t P = (size_t)a->OH * a->OW, image = (size_t)a->K * P * mg_itemsize(dtype);
+    size_t tile = image ? TILE_BYTES / image : (size_t)a->N;
+    if (P && tile * P < TILE_COLUMNS) tile = (TILE_COLUMNS + P - 1) / P;
+    a->tile = tile < 1 || a->N < 1 ? 1 : tile > (size_t)a->N ? a->N : (int)tile;
+    others[0] = others[1] = Qnil;
+    if (a->tile > 1) {
+        ssize_t shape[2] = { a->Cout, (ssize_t)(a->tile * P) };
+        others[0] = mg_new(dtype, 2, shape);
+        a->tmp = mg_data(mg_get(others[0]));
+    }
+    if (a->have_planes) return Qnil;
+    if (a->pad > 0) {
+        ssize_t shape[3] = { a->C, a->H + 2 * (ssize_t)a->pad, a->W + 2 * (ssize_t)a->pad };
+        others[1] = mg_new(dtype, 3, shape);
+        a->padded = mg_data(mg_get(others[1]));
+    }
+    ssize_t shape[2] = { a->K, a->keep_planes ? a->rows : (ssize_t)(a->tile * P) };
+    VALUE vplanes = mg_new(dtype, 2, shape);
+    a->planes = mg_data(mg_get(vplanes));
+    return vplanes;
+}
+
+/* Whether there is nothing to multiply (BLAS refuses empty matrices). */
+static int conv_empty(const conv_args *a) { return a->rows == 0 || a->K == 0 || a->Cout == 0; }
+
 static VALUE conv2d(VALUE vx, VALUE vw, VALUE vstride, VALUE vpad, int saving)
 {
     mg_array *x = float_operand(&vx, "x", 4, 4), *w = float_operand(&vw, "w", 4, 4);
     same_dtype(x, w, "conv2d");
     conv_args a;
     conv_setup(&a, x, w, NUM2INT(vstride), NUM2INT(vpad));
-    ssize_t col_shape[2] = { a.rows, a.K }, tmp_shape[2] = { a.rows, a.Cout }, y_shape[4] = { a.N, a.Cout, a.OH, a.OW };
-    VALUE vcol = mg_new(x->dtype, 2, col_shape), vtmp = mg_new(x->dtype, 2, tmp_shape), vy = mg_new(x->dtype, 4, y_shape);
+    ssize_t y_shape[4] = { a.N, a.Cout, a.OH, a.OW };
+    if (conv_empty(&a)) {
+        VALUE zeros = mg_new_zeroed(x->dtype, 4, y_shape);
+        return saving ? rb_assoc_new(zeros, Qnil) : zeros;
+    }
+    a.keep_planes = saving && (size_t)a.rows * a.K * mg_itemsize(x->dtype) <= KEPT_BYTES;
+    volatile VALUE others[2];
+    VALUE vplanes = conv_scratch(&a, x->dtype, others), vy = mg_new(x->dtype, 4, y_shape);
     a.x = mg_data(x);
     a.w = mg_data(w);
-    a.col = mg_data(mg_get(vcol));
-    a.tmp = mg_data(mg_get(vtmp));
     a.y = mg_data(mg_get(vy));
     call_without_gvl(x->dtype == MG_F32 ? conv2d_f32 : conv2d_f64, &a);
     RB_GC_GUARD(vx);
     RB_GC_GUARD(vw);
-    RB_GC_GUARD(vtmp);
-    return saving ? rb_assoc_new(vy, vcol) : vy;
+    RB_GC_GUARD(others[0]);
+    RB_GC_GUARD(others[1]);
+    RB_GC_GUARD(vplanes);
+    return saving ? rb_assoc_new(vy, a.keep_planes ? vplanes : Qnil) : vy;
 }
 
 /* CPU.conv2d(x, w, stride, padding): [N, Cout, OH, OW]. */
 static VALUE cpu_conv2d(VALUE mod, VALUE x, VALUE w, VALUE stride, VALUE pad) { return conv2d(x, w, stride, pad, 0); }
 
-/* CPU.conv2d_saving(x, w, stride, padding): [y, im2col of x], the im2col
- * for conv2d_weight_grad. */
+/* CPU.conv2d_saving(x, w, stride, padding): [y, planes], x's planes [C *
+ * Kh * Kw, N * OH * OW], tile after tile, for conv2d_weight_grad; nil if
+ * they are too large to be worth keeping. */
 static VALUE cpu_conv2d_saving(VALUE mod, VALUE x, VALUE w, VALUE stride, VALUE pad) { return conv2d(x, w, stride, pad, 1); }
 
-/* CPU.conv2d_weight_grad(x, g, kernel, stride, padding, col): the
+/* CPU.conv2d_weight_grad(x, g, kernel, stride, padding, planes): the
  * gradient [Cout, C, Kh, Kw] of a convolution's weight, given x and the
- * output gradient g [N, Cout, OH, OW]; col: x's im2col from
- * conv2d_saving, or nil to compute it. */
-static VALUE cpu_conv2d_weight_grad(VALUE mod, VALUE vx, VALUE vg, VALUE vkernel, VALUE vstride, VALUE vpad, VALUE vcol)
+ * output gradient g [N, Cout, OH, OW]; planes: x's from conv2d_saving, or
+ * nil to compute them. */
+static VALUE cpu_conv2d_weight_grad(VALUE mod, VALUE vx, VALUE vg, VALUE vkernel, VALUE vstride, VALUE vpad, VALUE vplanes)
 {
     mg_array *x = float_operand(&vx, "x", 4, 4), *g = float_operand(&vg, "g", 4, 4);
     same_dtype(x, g, "conv2d_weight_grad");
@@ -173,26 +225,27 @@ static VALUE cpu_conv2d_weight_grad(VALUE mod, VALUE vx, VALUE vg, VALUE vkernel
     conv_setup(&a, x, &w, NUM2INT(vstride), NUM2INT(vpad));
     if (g->shape[0] != a.N || g->shape[2] != a.OH || g->shape[3] != a.OW)
         rb_raise(rb_eArgError, "conv2d_weight_grad: g's shape doesn't match the convolution's output");
-    ssize_t tmp_shape[2] = { a.rows, a.Cout }, col_shape[2] = { a.rows, a.K }, dw_shape[4] = { a.Cout, a.C, kh, kw };
-    if (!NIL_P(vcol)) {
-        mg_array *col = float_operand(&vcol, "col", 2, 2);
-        same_dtype(x, col, "conv2d_weight_grad");
-        if (col->shape[0] != a.rows || col->shape[1] != a.K) rb_raise(rb_eArgError, "conv2d_weight_grad: col has the wrong shape");
-        a.have_col = 1;
-    } else {
-        vcol = mg_new(x->dtype, 2, col_shape);
+    ssize_t dw_shape[4] = { a.Cout, a.C, kh, kw };
+    if (!NIL_P(vplanes)) {
+        mg_array *planes = float_operand(&vplanes, "planes", 2, 2);
+        same_dtype(x, planes, "conv2d_weight_grad");
+        if (planes->shape[0] != a.K || planes->shape[1] != a.rows) rb_raise(rb_eArgError, "conv2d_weight_grad: planes has the wrong shape");
+        a.planes = mg_data(planes);
+        a.keep_planes = a.have_planes = 1;
     }
-    VALUE vtmp = mg_new(x->dtype, 2, tmp_shape), vdw = mg_new(x->dtype, 4, dw_shape);
+    if (conv_empty(&a)) return mg_new_zeroed(x->dtype, 4, dw_shape);
+    volatile VALUE others[2];
+    VALUE vscratch = conv_scratch(&a, x->dtype, others), vdw = mg_new(x->dtype, 4, dw_shape);
     a.x = mg_data(x);
     a.g = mg_data(g);
-    a.col = mg_data(mg_get(vcol));
-    a.tmp = mg_data(mg_get(vtmp));
     a.y = mg_data(mg_get(vdw));
     call_without_gvl(x->dtype == MG_F32 ? conv2d_weight_grad_f32 : conv2d_weight_grad_f64, &a);
     RB_GC_GUARD(vx);
     RB_GC_GUARD(vg);
-    RB_GC_GUARD(vcol);
-    RB_GC_GUARD(vtmp);
+    RB_GC_GUARD(vplanes);
+    RB_GC_GUARD(vscratch);
+    RB_GC_GUARD(others[0]);
+    RB_GC_GUARD(others[1]);
     return vdw;
 }
 
@@ -231,18 +284,19 @@ static VALUE cpu_conv_transpose2d(VALUE mod, VALUE vx, VALUE vw, VALUE vstride, 
     a.OW = W;
     a.rows = to_int((ssize_t)a.N * H * W, "N * H * W");
     a.K = to_int((ssize_t)a.C * Kh * Kw, "Cout * Kh * Kw");
-    ssize_t tmp_shape[2] = { a.rows, a.Cout }, col_shape[2] = { a.rows, a.K }, y_shape[4] = { a.N, a.C, OH, OW };
-    VALUE vtmp = mg_new(x->dtype, 2, tmp_shape), vcol = mg_new(x->dtype, 2, col_shape), vy = mg_new(x->dtype, 4, y_shape);
+    ssize_t y_shape[4] = { a.N, a.C, OH, OW };
+    if (conv_empty(&a)) return mg_new_zeroed(x->dtype, 4, y_shape);
+    volatile VALUE others[2];
+    VALUE vplanes = conv_scratch(&a, x->dtype, others), vy = mg_new(x->dtype, 4, y_shape);
     a.g = mg_data(x);
     a.w = mg_data(w);
-    a.tmp = mg_data(mg_get(vtmp));
-    a.col = mg_data(mg_get(vcol));
     a.y = mg_data(mg_get(vy));
     call_without_gvl(x->dtype == MG_F32 ? conv_transpose2d_f32 : conv_transpose2d_f64, &a);
     RB_GC_GUARD(vx);
     RB_GC_GUARD(vw);
-    RB_GC_GUARD(vtmp);
-    RB_GC_GUARD(vcol);
+    RB_GC_GUARD(others[0]);
+    RB_GC_GUARD(others[1]);
+    RB_GC_GUARD(vplanes);
     return vy;
 }
 

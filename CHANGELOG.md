@@ -30,6 +30,15 @@ together, at the same version.
   axis of a [20000, 1000] array they take 1.2 to 1.3 times as long. With
   both changes a compiled LeNet step takes 0.62 ms, not 0.74, and an
   eager one 0.93, not 1.05.
+- On the CPU, 2D convolutions copy whole pieces of the images' rows for
+  the matrix product, a tile of images at a time, not one receptive field
+  after the other, and use less memory: the copy is kept for the weight's
+  gradient only up to 32 MB. On an i7-14700K, with one thread, a
+  convolution and its gradients take 0.41 to 0.96 of the time on the ten
+  shapes measured (the least gain is with 256 and 512 channels on 4x4
+  images), and an eager LeNet step 9.8 ms, not 11.9. Results can differ
+  from 0.4.0's in the last digits. `CPU.im2col` and `CPU.col2im` are
+  unchanged.
 - `Optim::Updates.adam` takes `one_minus_beta1:` and `one_minus_beta2:`
   (optional), and `adam_scalars` returns them.
 

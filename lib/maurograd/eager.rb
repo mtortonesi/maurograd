@@ -324,7 +324,7 @@ module Maurograd
 
       # For a call that records a node: an `<op>_saving` kernel, if the
       # kernel table has one, gives [result, side data for the node's
-      # gradient rule] (the CPU convolution's im2col, pooling's argmax,
+      # gradient rule] (the CPU convolution's planes, pooling's argmax,
       # normalization's statistics), or nil where it doesn't apply.
       def run_saving_kernel(op, operands, sig)
         saving = kernel_method(@saving_methods, op, "_saving")

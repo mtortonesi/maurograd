@@ -70,61 +70,147 @@ static void FN(col2im)(const T *dcol, T *dx, int N, int C, int H, int W, int Kh,
         }
 }
 
-/* [rows, Cout] (row = (n*OH + oy)*OW + ox) <-> [N, Cout, OH, OW]. */
-static void FN(rows_to_nchw)(const T *rows2d, T *out, int N, int Cout, int OH, int OW)
+/* ---------- convolution ----------
+ *
+ * The images go through the matrix product in tiles of a->tile images. A
+ * tile of k images is copied to its "planes", [K, k*OH*OW]: the row of
+ * kernel cell (c, ky, kx) holds the input value that cell meets at every
+ * output position, image after image. That is im2col's transpose, but its
+ * rows are pieces of the input's rows, shifted: long copies, where im2col
+ * makes one of Kw values per receptive field and kernel row. And the
+ * product w . planes, [Cout, k*OH*OW], needs no transposition to NCHW:
+ * with one image a tile it is the output itself, otherwise it goes through
+ * a->tmp, a whole output plane per copy. */
+
+/* Copies n values. Rows of small images are short, and calling memcpy for
+ * each takes longer than copying it: up to 64 values go in blocks of 4,
+ * the last overlapping the one before. */
+static inline void FN(copy_row)(T *d, const T *s, int n)
 {
-    const size_t plane = (size_t)OH * OW;
-    for (int n = 0; n < N; n++)
-        for (size_t p = 0; p < plane; p++) {
-            const T *r = rows2d + ((size_t)n * plane + p) * Cout;
-            T *o = out + (size_t)n * Cout * plane + p;
-            for (int co = 0; co < Cout; co++) o[co * plane] = r[co];
-        }
+    if (n > 64) memcpy(d, s, sizeof(T) * (size_t)n);
+    else if (n < 4) for (int i = 0; i < n; i++) d[i] = s[i];
+    else {
+        for (int i = 0; i < n - 4; i += 4) memcpy(d + i, s + i, sizeof(T) * 4);
+        memcpy(d + n - 4, s + n - 4, sizeof(T) * 4);
+    }
 }
 
-static void FN(nchw_to_rows)(const T *in, T *rows2d, int N, int Cout, int OH, int OW)
+/* One image x [C, H, W] to its planes, whose rows are m values apart. A
+ * padded image is first copied to a->padded [C, H + 2 pad, W + 2 pad],
+ * zeros around it, so that every row of a plane is one piece of a row. */
+static void FN(to_planes)(const conv_args *a, const T *x, T *planes, size_t m)
 {
-    const size_t plane = (size_t)OH * OW;
-    for (int n = 0; n < N; n++)
-        for (size_t p = 0; p < plane; p++) {
-            T *r = rows2d + ((size_t)n * plane + p) * Cout;
-            const T *i = in + (size_t)n * Cout * plane + p;
-            for (int co = 0; co < Cout; co++) r[co] = i[co * plane];
-        }
+    const int s = a->stride, OH = a->OH, OW = a->OW;
+    const size_t p = a->pad, PH = a->H + 2 * p, PW = a->W + 2 * p;
+    if (p > 0) {
+        T *d = a->padded;
+        memset(d, 0, sizeof(T) * a->C * PH * PW);
+        for (int c = 0; c < a->C; c++, d += PH * PW)
+            for (int y = 0; y < a->H; y++, x += a->W) FN(copy_row)(d + (y + p) * PW + p, x, a->W);
+        x = a->padded;
+    }
+    for (int c = 0; c < a->C; c++, x += PH * PW)
+        for (int ky = 0; ky < a->Kh; ky++)
+            for (int kx = 0; kx < a->Kw; kx++, planes += m) {
+                const T *src = x + ky * PW + kx;
+                T *d = planes;
+                for (int oy = 0; oy < OH; oy++, d += OW, src += s * PW) {
+                    if (s == 1) FN(copy_row)(d, src, OW);
+                    else for (int i = 0; i < OW; i++) d[i] = src[(size_t)i * s];
+                }
+            }
 }
 
-/* y = conv(x, w): im2col, then out2d [rows, Cout] = col . w^T, then NCHW. */
+/* The adjoint of to_planes: adds an image's planes back into x [C, H, W],
+ * which must be zeroed (padding dropped). */
+static void FN(add_planes)(const conv_args *a, const T *planes, T *x, size_t m)
+{
+    const int s = a->stride, OH = a->OH, OW = a->OW;
+    const size_t p = a->pad, PH = a->H + 2 * p, PW = a->W + 2 * p;
+    T *sums = p > 0 ? a->padded : x;
+    if (p > 0) memset(sums, 0, sizeof(T) * a->C * PH * PW);
+    for (int c = 0; c < a->C; c++, sums += PH * PW)
+        for (int ky = 0; ky < a->Kh; ky++)
+            for (int kx = 0; kx < a->Kw; kx++, planes += m) {
+                const T *restrict src = planes;
+                T *restrict d = sums + ky * PW + kx;
+                for (int oy = 0; oy < OH; oy++, src += OW, d += s * PW) {
+                    if (s == 1) for (int i = 0; i < OW; i++) d[i] += src[i];
+                    else for (int i = 0; i < OW; i++) d[(size_t)i * s] += src[i];
+                }
+            }
+    if (p == 0) return;
+    const T *from = a->padded;
+    for (int c = 0; c < a->C; c++, from += PH * PW)
+        for (int y = 0; y < a->H; y++, x += a->W) FN(copy_row)(x, from + (y + p) * PW + p, a->W);
+}
+
+/* The planes of the k images from n on: written to a->planes, unless they
+ * are there already (a->have_planes). With a->keep_planes every tile has
+ * its own place there, otherwise all share one. */
+static T *FN(tile_planes)(const conv_args *a, int n, int k)
+{
+    const size_t P = (size_t)a->OH * a->OW, image = (size_t)a->C * a->H * a->W;
+    T *planes = (T *)a->planes + (a->keep_planes ? (size_t)n * a->K * P : 0);
+    if (!a->have_planes)
+        for (int i = 0; i < k; i++) FN(to_planes)(a, (const T *)a->x + (n + i) * image, planes + i * P, k * P);
+    return planes;
+}
+
+/* g's images from n on, [k, Cout, P], as [Cout, k*P]: in place for one
+ * image, otherwise copied to a->tmp. */
+static const T *FN(tile_outputs)(const conv_args *a, const T *g, int n, int k)
+{
+    const size_t P = (size_t)a->OH * a->OW;
+    g += (size_t)n * a->Cout * P;
+    if (k == 1) return g;
+    T *tmp = a->tmp;
+    for (int i = 0; i < k; i++)
+        for (int c = 0; c < a->Cout; c++, g += P) memcpy(tmp + ((size_t)c * k + i) * P, g, sizeof(T) * P);
+    return tmp;
+}
+
+/* y [N, Cout, OH, OW] = conv(x, w): w . planes. */
 static void FN(conv2d)(const conv_args *a)
 {
-    const T *x = a->x;
-    T *col = a->col, *out2d = a->tmp, *y = a->y;
-    FN(im2col)(x, col, a->N, a->C, a->H, a->W, a->Kh, a->Kw, a->stride, a->pad, a->OH, a->OW);
-    GEMM(CblasRowMajor, CblasNoTrans, CblasTrans, a->rows, a->Cout, a->K, 1, col, a->K, (const T *)a->w, a->K, 0, out2d, a->Cout);
-    FN(rows_to_nchw)(out2d, y, a->N, a->Cout, a->OH, a->OW);
+    const size_t P = (size_t)a->OH * a->OW;
+    for (int n = 0; n < a->N; n += a->tile) {
+        const int k = a->N - n < a->tile ? a->N - n : a->tile, m = (int)(k * P);
+        const T *planes = FN(tile_planes)(a, n, k);
+        T *y = (T *)a->y + (size_t)n * a->Cout * P, *out = k == 1 ? y : a->tmp;
+        GEMM(CblasRowMajor, CblasNoTrans, CblasNoTrans, a->Cout, m, a->K, 1, (const T *)a->w, a->K, planes, m, 0, out, m);
+        if (k == 1) continue;
+        for (int i = 0; i < k; i++)
+            for (int c = 0; c < a->Cout; c++, y += P) memcpy(y, out + ((size_t)c * k + i) * P, sizeof(T) * P);
+    }
 }
 
-/* dw [Cout, K] = g2d^T . col, with col computed unless have_col. */
+/* dw [Cout, K] = g . planes^T, summed over the tiles. */
 static void FN(conv2d_weight_grad)(const conv_args *a)
 {
-    T *col = a->col, *g2d = a->tmp;
-    if (!a->have_col)
-        FN(im2col)(a->x, col, a->N, a->C, a->H, a->W, a->Kh, a->Kw, a->stride, a->pad, a->OH, a->OW);
-    FN(nchw_to_rows)(a->g, g2d, a->N, a->Cout, a->OH, a->OW);
-    GEMM(CblasRowMajor, CblasTrans, CblasNoTrans, a->Cout, a->K, a->rows, 1, g2d, a->Cout, col, a->K, 0, a->y, a->K);
+    for (int n = 0; n < a->N; n += a->tile) {
+        const int k = a->N - n < a->tile ? a->N - n : a->tile, m = k * a->OH * a->OW;
+        const T *planes = FN(tile_planes)(a, n, k), *g = FN(tile_outputs)(a, a->g, n, k);
+        GEMM(CblasRowMajor, CblasNoTrans, CblasTrans, a->Cout, a->K, m, 1, g, m, planes, m, n ? 1 : 0, a->y, a->K);
+    }
 }
 
 /* The transposed convolution: the input gradient of the convolution that
  * maps [N, Cout, OH, OW] to x's shape [N, Cin, H, W] with w [Cin, Cout,
  * Kh, Kw]. In conv_args terms the "convolution" has C = Cout channels of
  * size OH x OW and Cout = Cin output channels of size H x W:
- * dcol [rows, K] = x2d [rows, Cin] . w [Cin, K], then col2im into y. */
+ * planes = w^T . g, then added back into y. */
 static void FN(conv_transpose2d)(const conv_args *a)
 {
-    T *x2d = a->tmp, *dcol = a->col;
-    FN(nchw_to_rows)(a->g, x2d, a->N, a->Cout, a->OH, a->OW);
-    GEMM(CblasRowMajor, CblasNoTrans, CblasNoTrans, a->rows, a->K, a->Cout, 1, x2d, a->Cout, (const T *)a->w, a->K, 0, dcol, a->K);
-    memset(a->y, 0, sizeof(T) * (size_t)a->N * a->C * a->H * a->W);
-    FN(col2im)(dcol, a->y, a->N, a->C, a->H, a->W, a->Kh, a->Kw, a->stride, a->pad, a->OH, a->OW);
+    const size_t P = (size_t)a->OH * a->OW, image = (size_t)a->C * a->H * a->W;
+    T *planes = a->planes;
+    memset(a->y, 0, sizeof(T) * a->N * image);
+    for (int n = 0; n < a->N; n += a->tile) {
+        const int k = a->N - n < a->tile ? a->N - n : a->tile, m = (int)(k * P);
+        const T *g = FN(tile_outputs)(a, a->g, n, k);
+        GEMM(CblasRowMajor, CblasTrans, CblasNoTrans, a->K, m, a->Cout, 1, (const T *)a->w, a->K, g, m, 0, planes, m);
+        for (int i = 0; i < k; i++) FN(add_planes)(a, planes + i * P, (T *)a->y + (n + i) * image, m);
+    }
 }
 
 /* Max pooling, padding cells counting as 0 (Maurograd's convention); ties

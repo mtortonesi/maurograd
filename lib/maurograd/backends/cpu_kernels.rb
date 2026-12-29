@@ -193,13 +193,14 @@ module Maurograd
         # @return [Maurograd::CPU::Array] [N, Cout, OH, OW]
         def conv2d(x, w, stride, padding) = Lib.conv2d(x, w, stride, padding)
 
-        # conv2d, keeping its im2col for the weight gradient (see
-        # .conv2d_weight_grad_using).
+        # conv2d, keeping the copy of x its matrix product used (its
+        # "planes") for the weight gradient (see .conv2d_weight_grad_using),
+        # unless it's over 32 MB: making it again is then faster.
         #
         # @return [Array(Maurograd::CPU::Array, Hash)] [y, side data]
         def conv2d_saving(x, w, stride, padding)
-          y, col = Lib.conv2d_saving(x, w, stride, padding)
-          [y, {x: x, kernel: w.shape[2..], stride: stride, padding: padding, col: col}]
+          y, planes = Lib.conv2d_saving(x, w, stride, padding)
+          [y, {x: x, kernel: w.shape[2..], stride: stride, padding: padding, planes: planes}]
         end
 
         # @param x [Maurograd::CPU::Array] [N, Cin, H, W]
@@ -210,7 +211,7 @@ module Maurograd
         # @return [Maurograd::CPU::Array] [N, Cout, OH, OW]
         def conv_transpose2d(x, w, stride, padding, output_padding) = Lib.conv_transpose2d(x, w, stride, padding, output_padding)
 
-        # Recomputes the im2col of x (see .conv2d_weight_grad_using).
+        # Copies x into planes again (see .conv2d_weight_grad_using).
         #
         # @param x [Maurograd::CPU::Array] [N, C, H, W]
         # @param g [Maurograd::CPU::Array] [N, Cout, OH, OW]
@@ -220,14 +221,14 @@ module Maurograd
         # @return [Maurograd::CPU::Array] [Cout, C, KH, KW]
         def conv2d_weight_grad(x, g, kernel, stride, padding) = Lib.conv2d_weight_grad(x, g, kernel, stride, padding, nil)
 
-        # conv2d_weight_grad with the im2col conv2d_saving kept, when x is
+        # conv2d_weight_grad with the planes conv2d_saving kept, when x is
         # that convolution's input (and the window the same); else nil.
         #
         # @return [Maurograd::CPU::Array, nil]
         def conv2d_weight_grad_using(saved, x, g, kernel, stride, padding)
           return nil unless saved[:x].equal?(x) && saved[:kernel] == kernel && saved[:stride] == stride && saved[:padding] == padding
 
-          Lib.conv2d_weight_grad(x, g, kernel, stride, padding, saved[:col])
+          Lib.conv2d_weight_grad(x, g, kernel, stride, padding, saved[:planes])
         end
 
         # Padding cells count as 0.

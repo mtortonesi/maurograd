@@ -2,7 +2,7 @@ require "ir_kernel_check"
 
 # Kernels' side data (Autograd::Node#saved): an op's `<op>_saving` kernel
 # keeps what its gradient's `<op>_using` kernel needs (the CPU
-# convolution's im2col, pooling's argmax, normalization's statistics), so
+# convolution's planes, pooling's argmax, normalization's statistics), so
 # that backward doesn't recompute it. The results are checked against
 # IR.vjp in eager/autograd_test; here, that the side data is used, and
 # only where it applies.
@@ -32,13 +32,13 @@ describe "Eager kernels' side data" do
   let(:cpu_backend) { Maurograd::Backends::CPU }
   let(:kernels) { cpu_backend.ir_kernels }
 
-  it "keeps the CPU convolution's im2col for the weight gradient" do
+  it "keeps the CPU convolution's planes for the weight gradient" do
     names = %i[conv2d conv2d_saving conv2d_weight_grad conv2d_weight_grad_using]
     em, backend, calls = logging(cpu_backend, names)
     x = data(Numo::SFloat.new(2, 3, 6, 6).rand_norm, backend)
     w = param(Numo::SFloat.new(4, 3, 3, 3).rand_norm, backend)
     y = em.conv2d(x, w, stride: 2, padding: 1)
-    expect(y.creator.saved).to have_keys(:col)
+    expect(y.creator.saved).to have_keys(:planes)
 
     em.reduce_sum(y).backward
     expect(calls).to be == %i[conv2d_saving conv2d_weight_grad_using]
@@ -162,7 +162,7 @@ describe "Eager kernels' side data" do
     ones, zeros = cpu(Numo::DFloat.ones(2)), cpu(Numo::DFloat.zeros(2))
     y, saved = kernels.conv2d_saving(x, w, 1, 0)
     expect(y).to be == kernels.conv2d(x, w, 1, 0)
-    expect(saved[:col].dtype).to be == :f64
+    expect(saved[:planes].dtype).to be == :f64
     expect(kernels.maxpool2d_saving(x, [2, 2], 2, 0).first).to be == kernels.maxpool2d(x, [2, 2], 2, 0)
     expect(kernels.batchnorm2d_saving(x, ones, zeros, 1e-5).first).to be == kernels.batchnorm2d(x, ones, zeros, 1e-5)
     expect(kernels.group_norm_saving(x, ones, zeros, 1, 1e-5).first).to be == kernels.group_norm(x, ones, zeros, 1, 1e-5)

@@ -193,10 +193,10 @@ module Maurograd
 
     # Neural-network kernels (f32 and f64; windows as [h, w])
     def self.conv2d: (Array x, Array w, Integer stride, Integer padding) -> Array
-    def self.conv2d_saving: (Array x, Array w, Integer stride, Integer padding) -> [Array, Array]
+    def self.conv2d_saving: (Array x, Array w, Integer stride, Integer padding) -> [Array, Array?]
     def self.im2col: (Array x, axes kernel, Integer stride, Integer padding) -> Array
     def self.col2im: (Array col, axes x_shape, axes kernel, Integer stride, Integer padding) -> Array
-    def self.conv2d_weight_grad: (Array x, Array g, axes kernel, Integer stride, Integer padding, Array? col) -> Array
+    def self.conv2d_weight_grad: (Array x, Array g, axes kernel, Integer stride, Integer padding, Array? planes) -> Array
     def self.conv_transpose2d: (Array x, Array w, Integer stride, Integer padding, axes output_padding) -> Array
     def self.maxpool2d: (Array x, axes kernel, Integer stride, Integer padding) -> [Array, Array]
     def self.maxpool2d_grad: (Array g, Array argmax, axes x_shape) -> Array
