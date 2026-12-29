@@ -7,6 +7,10 @@ name: Signatures
 # Signatures > Run workflow, say before a release), not on every push. CI
 # checks on every push that the signatures are well-formed and that every
 # public method has one.
+#
+# It also checks that the benchmarks still run (bake benchmarks), which
+# nothing else does. It doesn't measure anything: GitHub's runners are
+# shared, and their times vary too much.
 on:
   schedule:
     # Mondays at 04:00 UTC.
@@ -48,3 +52,11 @@ jobs:
           # doesn't build or load.
           MAUROGRAD_REQUIRE_MLX: "1"
         run: bundle exec bake signatures_test
+
+      # Even if a signature is wrong.
+      - name: Check that the benchmarks run
+        if: ${{ !cancelled() }}
+        env:
+          # Named, so that it fails if MLX doesn't load.
+          BACKENDS: cpu,mlx
+        run: bundle exec bake benchmarks

@@ -128,6 +128,7 @@ bundle exec ruby bench/bench_baseline.rb
 BACKENDS=cpu,cuda bundle exec ruby bench/bench_baseline.rb   # default: cpu, and mlx if it loads
 BACKENDS=cpu ONLY=ops,mlp bundle exec ruby bench/bench_baseline.rb
 DGM=../maurograd-dgm/lib OUT=baseline.json bundle exec ruby bench/bench_baseline.rb
+STEPS=1 bundle exec ruby bench/bench_baseline.rb     # only to see that they run
 COMPILE=1 bundle exec ruby bench/bench_baseline.rb   # the workloads compiled
 ```
 
@@ -140,6 +141,10 @@ times at every call, as eager ones do, with the same results. That
 maurograd-dgm needs `sin` and `cos` on the backend, which Maurograd has
 since 0.4: to time those two workloads on an older Maurograd with `ab.rb`,
 point `DGM` at a maurograd-dgm of 0.1.0.
+
+`bundle exec bake benchmarks` runs Maurograd's benchmarks with as few
+steps as they take, to check that they still work. A weekly GitHub workflow
+does so too. It doesn't measure: time on a machine you know.
 
 ## Comparing two versions: `ab.rb`
 

@@ -80,6 +80,17 @@ def signatures_test
   system(env, "bundle", "exec", "ruby", "-r", "bundler/setup", "-r", "./script/rbs_test_setup", "-S", "sus", exception: true, chdir: ROOT)
 end
 
+# Check that Maurograd's benchmarks still run, with as few steps as they
+# take: their times mean nothing here. The torch-rb and PyTorch ones aren't
+# run, nor, without a maurograd-dgm checkout, the workloads that need it.
+def benchmarks
+  ruby = ->(env, *command) { system(env, "bundle", "exec", "ruby", *command, exception: true, chdir: ROOT) }
+  ruby.call({"ITERS" => "1", "WARMUP" => "1"}, "bench/bench_maurograd_conv.rb")
+  ruby.call({"STEPS" => "1"}, "bench/bench_baseline.rb")
+  ruby.call({"STEPS" => "1", "COMPILE" => "1"}, "bench/bench_baseline.rb")
+  ruby.call({}, "bench/ab.rb", "--base", "worktree", "--compile", "head", "--only", "ops", "--rounds", "3", "--steps", "1")
+end
+
 # Run the test suite on TruffleRuby, once with each of the CPU and Ruby
 # backends as the default. Builds the extensions for TruffleRuby under
 # tmp/truffleruby/ (the CRuby builds in ext/ are left alone; MLX and CUDA
