@@ -43,6 +43,13 @@ typedef struct {
     size_t size;                 /* number of elements */
 } mgc_array;
 
+/* Elements a thread adds up, one after the other, in a pass of a reduction
+ * (CUDA.reduce, and the kernels lib/maurograd/cuda/fusion.rb writes, which
+ * must add in the same order). More would keep a small sum waiting for a
+ * few slow threads: with 256, summing [128, 6, 28, 28] over all axes but
+ * the second took twice as long on an RTX 5090. */
+#define MGC_CHUNK 32
+
 extern VALUE mgc_mCUDA, mgc_cArray, mgc_eError;
 
 /* --- maurograd_cuda.c --- */

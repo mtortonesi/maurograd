@@ -16,7 +16,6 @@
 #define MAXBUF 32
 #define MAXPARAM 32
 #define BLOCK 256 /* threads per block */
-#define CHUNK 256 /* elements a thread reduces */
 
 static VALUE eCompileError, cLibrary, cFunction;
 
@@ -320,7 +319,7 @@ static VALUE function_run(int argc, VALUE *argv, VALUE self)
 
 /* struct mg_reduce_args of the reduction kernels: output k (of the kept
  * axes) is accumulated from its `count` elements (along the reduced axes)
- * by `chunks` threads, CHUNK elements each. */
+ * by `chunks` threads, MGC_CHUNK elements each. */
 typedef struct { int64_t ndim, shape[MGC_MAXDIM], strides[MGC_MAXDIM]; } axes_arg;
 typedef struct {
     uint64_t in, out;
@@ -343,7 +342,7 @@ static void add_axis(axes_arg *a, ssize_t d, ssize_t stride)
 /* CUDA.reduce(functions, accumulator dtype, empty value, x, axes,
  * keepdims).
  *
- * In passes: each turns every CHUNK elements of a sum (or maximum) into
+ * In passes: each turns every MGC_CHUNK elements of a sum (or maximum) into
  * one partial result, until one is left. functions: [x to partials, x to
  * the result, partials to partials, partials to the result]. The
  * accumulator dtype only gives the partials' size: sums of i32 keep int64
@@ -393,9 +392,9 @@ static VALUE cuda_reduce(VALUE mod, VALUE functions, VALUE vacc, VALUE empty, VA
 
     VALUE from = vx;
     args.in = mgc_data(x);
-    args.chunk = CHUNK;
+    args.chunk = MGC_CHUNK;
     for (int first = 1;; first = 0) {
-        args.chunks = (args.count + CHUNK - 1) / CHUNK;
+        args.chunks = (args.count + MGC_CHUNK - 1) / MGC_CHUNK;
         int last = args.chunks == 1;
         ssize_t partials = args.kept * args.chunks;
         VALUE to = last ? vy : mgc_new(acc, 1, &partials);

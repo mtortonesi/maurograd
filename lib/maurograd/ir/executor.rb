@@ -26,7 +26,11 @@ module Maurograd
     #   what it keeps (an im2col, an argmax, normalization statistics) to
     #   the gradient's `_using` kernel, as eager mode does between an op and
     #   its gradient; where `_using` declines (it checks its inputs), the
-    #   plain kernel runs.
+    #   plain kernel runs;
+    # - where an op's kernel has to wait for the GPU to check the values it
+    #   is given, the kernel table can have an `<op>_unchecked` kernel too
+    #   (one_hot's, on CUDA): the plan runs that one, unless it checks
+    #   (`check: true`).
     #
     # Results are the same as the interpreter's (IR::Interpreter, the
     # reference), bit for bit: the same kernels run on the same arrays, in
@@ -167,8 +171,14 @@ module Maurograd
         elsif results.all?("_")
           "k.#{op.name}(#{args})"
         else
-          "#{targets} = k.#{op.name}(#{args})"
+          "#{targets} = k.#{kernel(op)}(#{args})"
         end
+      end
+
+      # The name of the kernel that runs the op.
+      def kernel(op)
+        unchecked = :"#{op.name}_unchecked"
+        (!@check && @kernels.respond_to?(unchecked)) ? unchecked : op.name
       end
 
       def used?(result, last_use, returned) = last_use.key?(result.id) || returned.key?(result.id)

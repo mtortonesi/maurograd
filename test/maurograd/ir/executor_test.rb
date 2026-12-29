@@ -151,6 +151,34 @@ describe Maurograd::IR::Executor do
     end
   end
 
+  it "runs a kernel table's _unchecked kernels, unless it checks" do
+    kernels = Maurograd::Backends::CPU::Kernels
+    table = Module.new do
+      extend self
+
+      define_method(:one_hot_unchecked) { |*args| kernels.one_hot(*args) }
+      define_method(:respond_to_missing?) { |name, include_all = false| kernels.respond_to?(name, include_all) }
+      define_method(:method_missing) { |name, *args| kernels.public_send(name, *args) }
+    end
+    backend = Module.new do
+      extend self
+
+      define_method(:ir_kernels) { table }
+      define_method(:backend_name) { :unchecked }
+      define_method(:ir_dtype) { |x| x.dtype }
+      define_method(:native?) { |x| Maurograd::Backends::CPU.native?(x) }
+    end
+    f = ir::Builder.function(:f, i: ir.i32(3)) { |b, i| [b.tanh(b.one_hot(i, num_classes: 4, dtype: :f32))] }
+    i = Maurograd::CPU.array([1, 3, 0], :i32)
+    want = ir::Interpreter.run(f, [i], backend: :cpu)
+    {false => "k.one_hot_unchecked(", true => "k.one_hot("}.each do |check, call|
+      executor = ir::Executor.new(f, backend: backend, check: check)
+      expect(executor.source).to be(:include?, call)
+      expect(executor.source).to be(:include?, "k.tanh(")
+      expect(executor.run([i])).to be == want
+    end
+  end
+
   with "side data" do
     # A training step's forward and backward through conv2d, maxpool2d,
     # batchnorm2d and group_norm, as IR.vjp builds it.

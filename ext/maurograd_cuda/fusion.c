@@ -188,6 +188,7 @@ void mgc_init_fusion(void)
     cFusion = rb_define_class_under(mgc_mCUDA, "Fusion", rb_cObject);
     rb_define_alloc_func(cFusion, fusion_alloc);
     rb_define_const(cFusion, "MAX_ARGUMENTS", INT2FIX(MAXARGS));
+    rb_define_const(cFusion, "CHUNK", INT2FIX(MGC_CHUNK));
     rb_define_method(cFusion, "initialize", fusion_initialize, 4);
     rb_define_method(cFusion, "accepts?", fusion_accepts, 1);
     rb_define_method(cFusion, "call", fusion_call, 1);

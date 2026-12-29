@@ -90,7 +90,7 @@ module Maurograd
         # @return [CUDA::Array] part
         def copy_into(part, x) = casting(x.dtype, x.dtype).map_into(part, [x], NONE)
 
-        # @param indices [CUDA::Array] i32, checked to be in range
+        # @param indices [CUDA::Array] i32; one out of range gives zeros
         # @param num_classes [Integer]
         # @param dtype [Symbol]
         # @return [CUDA::Array] indices' shape + [num_classes], 1 at each index

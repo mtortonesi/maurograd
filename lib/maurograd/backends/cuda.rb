@@ -163,7 +163,9 @@ module Maurograd
     # - Operations are queued, in order, and Ruby goes on without waiting
     #   for them: only reading values back (item, to_host) does, and solve,
     #   inv, logdet and one_hot, which check values. An error on the GPU is
-    #   raised there.
+    #   raised there. In compiled code one_hot (so the cross-entropy loss)
+    #   doesn't check its class indices, nor wait: one out of range gives a
+    #   row of zeros. With MAUROGRAD_CHECK=1 it raises, as in eager mode.
     #
     # - exp, log, log1p, tanh, sin, cos and pow are CUDA's, and differ from
     #   the CPU's in the last bits.
@@ -729,6 +731,7 @@ module Maurograd
 
         # (see CPU::Kernels.one_hot)
         # Reads the indices' range back, to check it: a kernel can't raise.
+        # Compiled code runs one_hot_unchecked instead, unless it checks.
         def one_hot(indices, num_classes, dtype)
           if indices.size.positive?
             low = -Ops.reduce(:reduce_max, -indices, (0...indices.ndim).to_a, false).item
@@ -736,8 +739,12 @@ module Maurograd
             out = [low, high].find { |i| !i.between?(0, num_classes - 1) }
             raise ArgumentError, "one_hot: index #{out} out of range for #{num_classes} classes" if out
           end
-          Ops.one_hot(indices, num_classes, dtype)
+          one_hot_unchecked(indices, num_classes, dtype)
         end
+
+        # one_hot without waiting for the GPU to check the indices: one out
+        # of range gives a row of zeros.
+        def one_hot_unchecked(indices, num_classes, dtype) = Ops.one_hot(indices, num_classes, dtype)
 
         # (see CPU::Kernels.cast)
         def cast(x, dtype) = own(Ops.cast(x, dtype), x)

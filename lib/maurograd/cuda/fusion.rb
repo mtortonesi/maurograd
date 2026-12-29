@@ -7,10 +7,10 @@ module Maurograd
     # The launches:
     # - one computes every elementwise output, a thread per element;
     # - for each set of axes the kernel reduces over, one computes the
-    #   values to reduce and reduces them, 256 to a thread, as CUDA.reduce
+    #   values to reduce and reduces them, CHUNK to a thread, as CUDA.reduce
     #   does, without writing them out first; where they need an output of
     #   the first launch, they read it instead of computing it again;
-    # - sums of more than 256 elements then add up the partial results, with
+    # - sums of more than CHUNK elements then add up the partial results, with
     #   the kernels CUDA.reduce uses, in the same order: so with the same
     #   result.
     #
@@ -19,11 +19,10 @@ module Maurograd
     # left once merged, which arrays are contiguous, which move together),
     # but no size, stride or constant. Kernels alike but for those share
     # one: the updates of all of a model's parameters, for instance.
+    #
+    # CHUNK, the elements a thread reduces, is the extension's, so that both
+    # add in the same order.
     class Fusion
-      # Elements a thread reduces (CHUNK in ext/maurograd_cuda/kernel.c,
-      # whose order of summation this keeps).
-      CHUNK = 256
-
       CTYPES = Codegen::Expressions::CTYPES
       SIZES = {f32: 4, f64: 8, i32: 4}.freeze
       private_constant :CTYPES, :SIZES

@@ -47,7 +47,7 @@ describe "Fusion on CUDA" do
     expect(groups).to be > 40
   end
 
-  # 70,000 elements to a sum take three passes of 256.
+  # 70,000 elements to a sum take four passes of 32.
   it "reduces as the backend does, over every set of axes, in one pass and in several" do
     [[1], [7], [3, 1, 5], [3, 700], [700, 3], [2, 3, 4, 5], [5, 70_000], [30, 2, 300]].each_with_index do |shape, i|
       axes = (1..shape.size).flat_map { |n| (0...shape.size).to_a.combination(n).to_a }
@@ -144,6 +144,19 @@ describe "Fusion on CUDA" do
     expect { fused.run([normal(:f32, [3, 2], 7)]) }.to raise_exception(ArgumentError)
     expect(fused.run([normal(:f32, [2, 3], 7)]).first.shape).to be == [2, 3]
     expect(fused.inspect).to be =~ /on cuda: 2 ops, 2 in 1 kernels/
+  end
+
+  it "checks one_hot's class indices only when asked to, giving rows of zeros otherwise" do
+    f = function(i: type(:i32, 3)) { |bd, i| [bd.one_hot(i, num_classes: 4, dtype: :f32)] }
+    good, bad = native([1, 3, 0], :i32, [3]), native([1, 4, -1], :i32, [3])
+    [lib::FusedExecutor, ir::Executor].each do |executor|
+      unchecked = executor.new(f, backend: cuda, check: false)
+      expect(unchecked.run([good])[0].to_a).to be == [[0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0], [1.0, 0.0, 0.0, 0.0]]
+      expect(unchecked.run([bad])[0].to_a).to be == [[0.0, 1.0, 0.0, 0.0], [0.0] * 4, [0.0] * 4]
+      checked = executor.new(f, backend: cuda, check: true)
+      expect(checked.run([good])[0].to_a).to be == unchecked.run([good])[0].to_a
+      expect { checked.run([bad]) }.to raise_exception(ArgumentError, message: be =~ /out of range/)
+    end
   end
 
   it "is what compiled functions run, unless MAUROGRAD_FUSE=0" do

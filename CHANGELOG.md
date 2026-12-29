@@ -17,6 +17,19 @@ together, at the same version.
   i7-14700K with GCC 13. Now it takes 0.99, and an MLP step 0.61 (it was
   0.65). Results are the same, bit for bit. Kernels are compiled again on
   first use.
+- On the CUDA backend, compiled code no longer checks the class indices
+  given to `one_hot` (the targets of `CrossEntropyWithLogits`), which made
+  Ruby wait for the GPU at every step: as on MLX, an index out of range
+  gives a row of zeros, and raises with `MAUROGRAD_CHECK=1`. Eager mode
+  always checks.
+- On the CUDA backend, a thread adds up 32 elements of a sum, not 256, so
+  that sums use more of the GPU. Elements are added in another order, so
+  sums can differ from 0.4.0's in the last digits; compiled and eager
+  code still agree bit for bit. On an RTX 5090 compiled sums
+  of up to a million elements take 0.43 to 0.78 of the time; along one
+  axis of a [20000, 1000] array they take 1.2 to 1.3 times as long. With
+  both changes a compiled LeNet step takes 0.62 ms, not 0.74, and an
+  eager one 0.93, not 1.05.
 - `Optim::Updates.adam` takes `one_minus_beta1:` and `one_minus_beta2:`
   (optional), and `adam_scalars` returns them.
 

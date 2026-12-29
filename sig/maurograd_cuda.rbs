@@ -309,6 +309,7 @@ module Maurograd
         def self.group_norm_grad_using: (Hash[Symbol, untyped] saved, array g, array x, array gamma, Integer groups, Numeric eps) -> ::Array[array]?
         def self.constant: (Numeric value, dtype dtype) -> array
         def self.one_hot: (array indices, Integer num_classes, dtype dtype) -> array
+        def self.one_hot_unchecked: (array indices, Integer num_classes, dtype dtype) -> array
         def self.cast: (array x, dtype dtype) -> array
         def self.random_normal: (::Array[Integer] shape, dtype dtype) -> array
         def self.random_uniform: (::Array[Integer] shape, dtype dtype) -> array

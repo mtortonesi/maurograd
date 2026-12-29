@@ -108,8 +108,8 @@ describe "Maurograd::CUDA kernels" do
   end
 
   with "reductions" do
-    # The sizes around a pass's 256 elements a thread, and its square.
-    shapes = [[1], [7], [255], [256], [257], [3, 1, 5], [9, 300], [300, 9], [2, 3, 4, 5], [2, 70_000], [70_000, 2], [0, 4], [4, 0]]
+    # The sizes around a pass's 32 elements a thread, its square and cube.
+    shapes = [[1], [7], [31], [32], [33], [1023], [1024], [1025], [32_769], [3, 1, 5], [9, 300], [300, 9], [2, 3, 4, 5], [2, 70_000], [70_000, 2], [0, 4], [4, 0]]
 
     %i[f32 f64 i32].each do |dtype|
       it "sums and maximizes #{dtype} over every set of axes" do
@@ -149,7 +149,7 @@ describe "Maurograd::CUDA kernels" do
     end
 
     it "gives NaN for a maximum with a NaN, in any pass" do
-      [0, 255, 256, 69_999].each do |at|
+      [0, 31, 32, 1024, 69_999].each do |at|
         x = Array.new(70_000, 1.0)
         x[at] = Float::NAN
         expect(kernels.reduce_max(cuda.from(host_array(x, [70_000])), [0], false).item.nan?).to be == true
