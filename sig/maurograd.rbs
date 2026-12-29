@@ -1218,6 +1218,21 @@ module Maurograd
       def self.load: (?root: String, ?split: :train | :test, ?normalize: bool) -> [CPU::Array, CPU::Array]
     end
 
+    module CIFAR10
+      URL: String
+      MD5: String
+      CLASSES: Array[String]
+      MEAN: Array[Float]
+      STD: Array[Float]
+
+      def self.download: (?root: String, ?force: bool, ?verify_md5: bool) -> String
+      def self.load: (?root: String, ?split: :train | :test, ?normalize: bool) -> [CPU::Array, CPU::Array]
+    end
+
+    module Download
+      def self.fetch: (dest_path: String, urls: Array[String] | String, ?expected_md5: String?, ?force: bool, ?timeout: Numeric) -> String
+    end
+
     module Batching
       def self.batches: (host_data x, host_data y, ?batch_size: Integer, ?shuffle: bool, ?seed: Integer, ?drop_last: bool) -> Enumerator[[CPU::Array, CPU::Array], void]
     end

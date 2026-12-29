@@ -109,7 +109,7 @@ slower: CI runs it weekly).
 ## Examples
 
 While a full documentation will come down the road, Maurograd comes with a
-couple of examples under `examples/` that should explain how to use the
+few examples under `examples/` that should explain how to use the
 framework:
 
 - [`mnist.rb`](examples/mnist.rb): a multi-class classifier for digit
@@ -119,6 +119,9 @@ framework:
   CNN, trained twice - once as-is, once with a `BatchNorm2D` layer after
   every `Conv2D` - so you can see what BatchNorm actually changes about
   training, rather than just reading about it.
+- [`cifar10_resnet.rb`](examples/cifar10_resnet.rb): a residual network on
+  the color images of CIFAR-10, best on a GPU. Its shortcuts and its batch
+  normalization can be left out, to see what each is for.
 
 Models with more than a chain of layers subclass `Layers::Module`: keep
 layers and parameters in instance variables and write `forward`, and

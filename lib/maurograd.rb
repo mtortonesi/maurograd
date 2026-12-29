@@ -91,10 +91,11 @@ module Maurograd
   # Maurograd.value_and_grad, and Maurograd.grad of functions.
   require_relative "maurograd/value_and_grad"
 
-  # Datasets
   # Saving and loading weights (safetensors format).
   require_relative "maurograd/safetensors"
 
+  # Datasets
   require_relative "maurograd/datasets/mnist"
+  require_relative "maurograd/datasets/cifar10"
   require_relative "maurograd/datasets/batching"
 end

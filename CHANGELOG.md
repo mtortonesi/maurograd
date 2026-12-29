@@ -9,6 +9,12 @@ together, at the same version.
 
 ## [Unreleased]
 
+### Added
+
+- `Datasets::CIFAR10`: downloads and loads the CIFAR-10 images.
+- `examples/cifar10_resnet.rb`: a residual network on CIFAR-10, with
+  options to leave out its shortcuts or batch normalization.
+
 ### Changed
 
 - Generated CPU kernels are compiled with `-O3`, as the extension is, not

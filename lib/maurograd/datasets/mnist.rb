@@ -1,9 +1,8 @@
-require "net/http"
 require "uri"
 require "fileutils"
 require "zlib"
-require "digest"
 require_relative "../cpu_array"
+require_relative "download"
 
 module Maurograd
   # Datasets for the examples, and minibatching.
@@ -37,65 +36,6 @@ module Maurograd
         "t10k-labels-idx1-ubyte.gz" => "ec29112dd5afa0611ce80d1b7f02629c"
       }.freeze
 
-      def self.fetch(dest_path:, urls:, expected_md5: nil,
-        force: false, timeout: 30)
-        # If it already exists and (if requested) the MD5 checks out, return right away.
-        if !force && File.exist?(dest_path)
-          if expected_md5
-            got = Digest::MD5.file(dest_path).hexdigest
-            return dest_path if got == expected_md5
-            # MD5 mismatch: re-download below.
-          else
-            return dest_path
-          end
-        end
-
-        FileUtils.mkdir_p(File.dirname(dest_path))
-        tmp = dest_path + ".tmp"
-        errors = []
-
-        # Try each mirror/URL.
-        Array(urls).each do |u|
-          uri = u.is_a?(URI) ? u : URI.parse(u.to_s)
-          begin
-            File.open(tmp, "wb") do |f|
-              Net::HTTP.start(
-                uri.host,
-                uri.port,
-                use_ssl: uri.scheme == "https",
-                open_timeout: timeout,
-                read_timeout: timeout
-              ) do |http|
-                req = Net::HTTP::Get.new(uri)
-                http.request(req) do |res|
-                  unless res.is_a?(Net::HTTPSuccess)
-                    raise "HTTP #{res.code} #{res.message} for #{uri}"
-                  end
-                  res.read_body { |chunk| f.write(chunk) }
-                end
-              end
-            end
-
-            if expected_md5
-              got = Digest::MD5.file(tmp).hexdigest
-              if got != expected_md5
-                raise "MD5 mismatch for #{File.basename(dest_path)}: got #{got}, expected #{expected_md5}"
-              end
-            end
-
-            FileUtils.mv(tmp, dest_path)
-            return dest_path
-          rescue => e
-            errors << "#{uri} -> #{e.class}: #{e.message}"
-            FileUtils.rm_f(tmp)
-            next
-          end
-        end
-
-        raise "All mirrors failed for #{dest_path}:\n" + errors.map { |x| "  - #{x}" }.join("\n")
-      end
-      private_class_method :fetch
-
       # Downloads and unzips the four files into root/mnist/raw, skipping
       # those already there.
       #
@@ -117,7 +57,7 @@ module Maurograd
           urls = MIRRORS.map { |base| URI.join(base, gz_name).to_s }
           expected = verify_md5 ? MD5[gz_name] : nil
 
-          fetch(
+          Download.fetch(
             dest_path: gz_path,
             urls: urls,
             expected_md5: expected,
@@ -159,21 +99,6 @@ module Maurograd
       end
 
       # ------------------------------------------------------------
-
-      def self.download_file(uri, dest_path)
-        tmp = dest_path + ".tmp"
-        File.open(tmp, "wb") do |f|
-          Net::HTTP.start(uri.host, uri.port, use_ssl: uri.scheme == "https") do |http|
-            req = Net::HTTP::Get.new(uri)
-            http.request(req) do |res|
-              raise "HTTP #{res.code} for #{uri}" unless res.is_a?(Net::HTTPSuccess)
-              res.read_body { |chunk| f.write(chunk) }
-            end
-          end
-        end
-        FileUtils.mv(tmp, dest_path)
-      end
-      private_class_method :download_file
 
       def self.gunzip(gz_path, out_path)
         Zlib::GzipReader.open(gz_path) do |gz|
