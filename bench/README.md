@@ -122,8 +122,9 @@ three programs start from these files. `compare.rb` then checks that they
 learned the same thing: equal losses in the first steps, close average
 losses in each epoch, close accuracies. Only a program that did gets a
 time. `--python` names one interpreter for each version of PyTorch to
-compare (see Versions above); without it, PyTorch is left out, and so is
-torch-rb on a device its LibTorch doesn't have.
+compare (see Versions above); without it, PyTorch is left out. torch-rb is
+skipped where it isn't installed (it is in the Gemfile's `bench` group),
+and on a device its LibTorch doesn't have.
 
 What is timed is training alone: the batches are on the device before the
 clock starts, and the losses are read once, at the end of an epoch, so that

@@ -2,9 +2,14 @@
 #
 #   bundle exec ruby bench/mnist/train_torchrb.rb mlp|lenet cpu|mps|cuda eager [EPOCHS]
 require_relative "../threads"
-require "torch"
-require "numo/narray"
 require "json"
+begin
+  require "torch"
+  require "numo/narray"
+rescue LoadError => e
+  warn "torch-rb can't be loaded (#{e.message.lines.first.strip})"
+  exit 3 # not available here: compare.rb skips it
+end
 
 name, device, _mode, epochs = ARGV
 epochs = Integer(epochs || 3)
