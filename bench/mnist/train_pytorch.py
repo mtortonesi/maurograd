@@ -28,6 +28,11 @@ if not available.get(device):
     sys.exit(3)  # not available here: compare.rb skips it
 
 
+# By default PyTorch's CUDA convolutions round their inputs to TF32 (10 bits
+# of mantissa, not 23), for speed. The others compute in float32: so does this.
+torch.backends.cudnn.allow_tf32 = False
+
+
 # A safetensors file: the header's size, the header (JSON), the values.
 def load_tensors(path):
     with open(path, "rb") as f:

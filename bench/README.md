@@ -132,6 +132,10 @@ a GPU isn't made to wait at every step. `train_maurograd.rb`'s compiled mode
 compiles the whole step, optimizer included; PyTorch's compiles the forward
 and backward passes, as its tutorials do. torch-rb has no compiled mode.
 
+On CUDA, PyTorch's convolutions use TF32 by default, which is faster and
+less precise than float32. `train_pytorch.py` turns that off, for all to
+compute the same thing: PyTorch as installed may be faster than here.
+
 ## Baseline of the whole framework
 
 `bench_baseline.rb` times Maurograd as a whole, on every available backend,
