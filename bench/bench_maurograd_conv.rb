@@ -1,8 +1,14 @@
 #!/usr/bin/env ruby
 # bench/bench_maurograd_conv.rb
+require_relative "threads"
 require_relative "../lib/maurograd"
 
 include Maurograd
+
+# The other two scripts time the CPU, so this one does whatever
+# MAUROGRAD_BACKEND says.
+Maurograd.backend = :cpu
+Maurograd.seed!(0)
 
 def now
   Process.clock_gettime(Process::CLOCK_MONOTONIC)
@@ -22,41 +28,28 @@ padding = Integer(ENV.fetch("PAD", "1"))
 iters = Integer(ENV.fetch("ITERS", "20"))
 warmup = Integer(ENV.fetch("WARMUP", "5"))
 
-x = Tensor.new(Numo::SFloat.new(n, cin, h, w).rand_norm, requires_grad: true)
-wgt = Tensor.new(Numo::SFloat.new(cout, cin, kh, kw).rand_norm, requires_grad: true)
-bias = Tensor.new(Numo::SFloat.new(cout).rand_norm, requires_grad: true)
-
-# small scalar loss
-def loss_from(y)
-  # sum -> scalar
-  Tensor.new(y.data.sum, requires_grad: true).tap do |t|
-    t.creator = nil # already scalar: simplifying here. Use your Loss op if you have one.
-  end
-end
+x = Maurograd.randn(n, cin, h, w, requires_grad: true)
+wgt = Maurograd.randn(cout, cin, kh, kw, requires_grad: true)
+bias = Maurograd.randn(cout, requires_grad: true)
+leaves = [x, wgt, bias]
 
 # Warmup
 warmup.times do
-  y = x.conv2d(wgt, bias, stride: stride, padding: padding)
-  # fake grad: all ones
-  dy = Numo::SFloat.ones(*y.shape)
-  y.backward(dy)
+  leaves.each(&:zero_grad)
+  x.conv2d(wgt, bias, stride: stride, padding: padding).sum.backward
 end
 
 t_fwd = 0.0
 t_bwd = 0.0
 
 iters.times do
-  # reset grad (in case your Tensor accumulates)
-  x.grad = nil if x.respond_to?(:grad=)
-  wgt.grad = nil if wgt.respond_to?(:grad=)
-  bias.grad = nil if bias.respond_to?(:grad=)
+  leaves.each(&:zero_grad)
 
   t0 = now
   y = x.conv2d(wgt, bias, stride: stride, padding: padding)
   t1 = now
 
-  dy = Numo::SFloat.ones(*y.shape)
-  y.backward(dy)
+  y.sum.backward
   t2 = now
 
   t_fwd += (t1 - t0)
@@ -64,7 +57,7 @@ iters.times do
 end
 
 puts({
-  impl: "maurograd_numo",
+  impl: "maurograd_cpu", threads: BENCH_THREADS,
   n: n, cin: cin, cout: cout, h: h, w: w, kh: kh, kw: kw, stride: stride, pad: padding,
   iters: iters,
   fwd_ms_avg: (t_fwd / iters) * 1000.0,

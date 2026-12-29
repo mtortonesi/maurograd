@@ -1,12 +1,12 @@
 # Benchmarks
 
-Three scripts that all time the same thing — one 2D convolution's forward
-and backward pass — on three different implementations, so they can be
-compared directly:
+Three scripts time the same thing on the CPU, one 2D convolution's forward
+and backward pass, on three implementations, so they can be compared
+directly:
 
 | Script | Implementation |
 |---|---|
-| `bench_maurograd_conv.rb` | Maurograd's own `Tensor#conv2d` (im2col + GEMM via the C extension, OpenBLAS or Accelerate) |
+| `bench_maurograd_conv.rb` | Maurograd's own `Tensor#conv2d` (im2col + GEMM in the C extension, with OpenBLAS or Accelerate), always on the `:cpu` backend |
 | `bench_pytorch_conv.py` | PyTorch's `torch.nn.Conv2d` |
 | `bench_torchrb_conv.rb` | [torch-rb](https://github.com/ankane/torch.rb)'s `Torch::NN::Conv2d` (libtorch bindings) |
 
@@ -14,8 +14,9 @@ Each one builds one conv layer, runs a warmup, then times `iters` iterations
 of forward + backward separately, and prints a single-line result:
 
 ```
-{impl: "maurograd_numo", n: 32, cin: 1, cout: 8, h: 28, w: 28, kh: 3, kw: 3,
- stride: 1, pad: 1, iters: 20, fwd_ms_avg: ..., bwd_ms_avg: ..., total_ms_avg: ...}
+{impl: "maurograd_cpu", threads: "1", n: 32, cin: 1, cout: 8, h: 28, w: 28,
+ kh: 3, kw: 3, stride: 1, pad: 1, iters: 20, fwd_ms_avg: ..., bwd_ms_avg: ...,
+ total_ms_avg: ...}
 ```
 
 `fwd_ms_avg` / `bwd_ms_avg` / `total_ms_avg` are milliseconds, averaged
@@ -35,6 +36,7 @@ defaults, so the conv shape is apples-to-apples by default:
 | `KH`, `KW` | kernel height/width | 3, 3 |
 | `STRIDE` | convolution stride | 1 |
 | `PAD` | zero-padding | 1 |
+| `THREADS` | CPU threads, or `default` for each library's own choice | 1 |
 | `ITERS` | timed iterations | differs per script - see below |
 | `WARMUP` | untimed iterations before timing starts | differs per script - see below |
 
@@ -44,7 +46,7 @@ of iterations to get a stable reading. Set them explicitly to the same
 values on all three if you want a strictly matched comparison.
 
 ```bash
-# Maurograd (always available - no extra setup beyond the main Gemfile)
+# Maurograd (needs only the extension: bin/build_ext)
 bundle exec ruby bench/bench_maurograd_conv.rb
 
 # torch-rb (needs the :bench Gemfile group: bundle install, no --without bench)
@@ -59,27 +61,53 @@ N=64 COUT=16 ITERS=50 WARMUP=10 bundle exec ruby bench/bench_torchrb_conv.rb
 N=64 COUT=16 ITERS=50 WARMUP=10 python bench/bench_pytorch_conv.py
 ```
 
-## Reproducible comparisons: `env_openblas.sh`
+### Versions
 
-By default, Maurograd lets OpenBLAS use as many threads as it wants (see
-the roadmap's Phase 0 fix removing the old hardcoded single-thread pin) -
-which is what you want in real use, but makes run-to-run timings noisier
-and not directly comparable to single-threaded baselines. `env_openblas.sh`
-pins OpenBLAS/OMP/MKL/vecLib to a single thread for the duration of a
-command:
+Compare torch-rb with the PyTorch of the same version as its LibTorch
+(torch-rb 0.27: 2.15). PyTorch 2.16's convolutions take about half the time
+of 2.15's on an M5's CPU, on one thread: with it, the difference from
+torch-rb is LibTorch's, not Ruby's. Time the latest PyTorch as well, to see
+where Maurograd stands today:
 
 ```bash
-bench/env_openblas.sh bundle exec ruby bench/bench_maurograd_conv.rb
+python -m venv tmp/torch-2.15 && tmp/torch-2.15/bin/pip install torch==2.15.0 numpy
+tmp/torch-2.15/bin/python bench/bench_pytorch_conv.py
 ```
 
-Use it on both sides of a comparison (or neither) - mixing a pinned run
-against an unpinned one isn't a fair comparison.
+### Threads
+
+All three run on one thread unless `THREADS` says otherwise, and print the
+value they ran with. Compare results with the same value only:
+
+```bash
+THREADS=8 bundle exec ruby bench/bench_torchrb_conv.rb
+THREADS=default python bench/bench_pytorch_conv.py
+```
+
+The scripts set the variables that BLAS and OpenMP read when they load
+(`OPENBLAS_NUM_THREADS`, `OMP_NUM_THREADS`, `MKL_NUM_THREADS` and, for
+Accelerate, `VECLIB_MAXIMUM_THREADS`; the Ruby scripts through
+`threads.rb`), replacing any value they had. torch-rb has no
+`Torch.set_num_threads`, so this is the one way that works for all three.
+
+`THREADS=default` doesn't mean the same for each: LibTorch uses several
+threads, while Maurograd limits OpenBLAS and OpenMP to one by itself (see
+the main README). Only its matrix products can use more, through the BLAS;
+the loops around them have one thread.
+
+`env_openblas.sh` sets the same variables to 1 for any other command, such
+as the benchmarks below. On Linux Maurograd's defaults already do; on
+macOS it also limits Accelerate:
+
+```bash
+bench/env_openblas.sh bundle exec ruby bench/bench_baseline.rb
+```
 
 ## Baseline of the whole framework
 
 `bench_baseline.rb` times Maurograd as a whole, on every available backend,
-to compare against while its internals change. Its workloads are in
-`workloads.rb`:
+to compare against while its internals change (CUDA only when `BACKENDS`
+names it). Its workloads are in `workloads.rb`:
 
 | Workload | What it times |
 |---|---|
@@ -97,6 +125,7 @@ median of several steps after a warmup.
 
 ```bash
 bundle exec ruby bench/bench_baseline.rb
+BACKENDS=cpu,cuda bundle exec ruby bench/bench_baseline.rb   # default: cpu, and mlx if it loads
 BACKENDS=cpu ONLY=ops,mlp bundle exec ruby bench/bench_baseline.rb
 DGM=../maurograd-dgm/lib OUT=baseline.json bundle exec ruby bench/bench_baseline.rb
 COMPILE=1 bundle exec ruby bench/bench_baseline.rb   # the workloads compiled

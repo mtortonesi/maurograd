@@ -1,11 +1,20 @@
 import os, time
+
+# As in threads.rb, before torch loads: THREADS threads (default 1), or
+# "default" for the libraries' own choice.
+threads = os.environ.get("THREADS", "1")
+for var in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS"):
+    if threads == "default":
+        os.environ.pop(var, None)
+    else:
+        os.environ[var] = str(int(threads))
+
 import torch
 
 def now():
     return time.perf_counter()
 
 torch.manual_seed(0)
-torch.set_num_threads(1)
 
 n    = int(os.environ.get("N", 32))
 cin  = int(os.environ.get("CIN", 1))
@@ -49,7 +58,7 @@ for _ in range(iters):
     t_bwd += (t2 - t1)
 
 print({
-    "impl": "pytorch",
+    "impl": "pytorch", "threads": threads,
     "n": n, "cin": cin, "cout": cout, "h": h, "w": w, "kh": kh, "kw": kw, "stride": stride, "pad": pad,
     "iters": iters,
     "fwd_ms_avg": (t_fwd / iters) * 1000.0,

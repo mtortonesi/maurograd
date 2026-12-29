@@ -1,5 +1,6 @@
 #!/usr/bin/env ruby
 # bench/bench_torchrb_conv.rb
+require_relative "threads"
 require "torch"
 
 def now
@@ -7,7 +8,6 @@ def now
 end
 
 Torch.manual_seed(0)
-Torch.set_num_threads(1) if Torch.respond_to?(:set_num_threads)
 
 n = Integer(ENV.fetch("N", "32"))
 cin = Integer(ENV.fetch("CIN", "1"))
@@ -55,7 +55,7 @@ iters.times do
 end
 
 puts({
-  impl: "torchrb_libtorch",
+  impl: "torchrb_libtorch", threads: BENCH_THREADS,
   n: n, cin: cin, cout: cout, h: h, w: w, kh: kh, kw: kw, stride: stride, pad: padding,
   iters: iters,
   fwd_ms_avg: (t_fwd / iters) * 1000.0,
