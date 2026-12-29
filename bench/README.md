@@ -103,6 +103,34 @@ macOS it also limits Accelerate:
 bench/env_openblas.sh bundle exec ruby bench/bench_baseline.rb
 ```
 
+## MNIST with three frameworks: `mnist/`
+
+Trains the same models, an MLP with Adam and LeNet-5 with SGD, with
+Maurograd, torch-rb and PyTorch. Each framework has a plain program of its
+own, written to be read side by side: `train_maurograd.rb`,
+`train_torchrb.rb` and `train_pytorch.py`.
+
+```bash
+bundle exec ruby bench/mnist/prepare.rb    # once: downloads MNIST, writes tmp/mnist (220 MB)
+bundle exec ruby bench/mnist/compare.rb --devices cpu,mlx,mps \
+  --python tmp/torch-2.15/bin/python,tmp/torch-latest/bin/python
+bundle exec ruby bench/mnist/compare.rb --devices cpu,cuda --python tmp/torch-latest/bin/python
+```
+
+`prepare.rb` writes the initial weights and the shuffled images, and all
+three programs start from these files. `compare.rb` then checks that they
+learned the same thing: equal losses in the first steps, close average
+losses in each epoch, close accuracies. Only a program that did gets a
+time. `--python` names one interpreter for each version of PyTorch to
+compare (see Versions above); without it, PyTorch is left out, and so is
+torch-rb on a device its LibTorch doesn't have.
+
+What is timed is training alone: the batches are on the device before the
+clock starts, and the losses are read once, at the end of an epoch, so that
+a GPU isn't made to wait at every step. `train_maurograd.rb`'s compiled mode
+compiles the whole step, optimizer included; PyTorch's compiles the forward
+and backward passes, as its tutorials do. torch-rb has no compiled mode.
+
 ## Baseline of the whole framework
 
 `bench_baseline.rb` times Maurograd as a whole, on every available backend,
