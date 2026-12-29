@@ -90,10 +90,12 @@ class Stopwatch
   end
 
   def time(label, args)
+    # Read first: on CUDA, a released array has no shape.
+    shapes = args.select { |a| a.respond_to?(:shape) }.map { |a| a.shape.dup }
     start = now
     result = yield
     WAIT.call if @wait
-    @calls << [label, args.select { |a| a.respond_to?(:shape) }.map { |a| a.shape.dup }, now - start]
+    @calls << [label, shapes, now - start]
     result
   end
 end
