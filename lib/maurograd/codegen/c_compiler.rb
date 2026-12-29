@@ -38,7 +38,11 @@ module Maurograd
       # too: where an operand is a constant, on one side of a branch even,
       # GCC computes the result itself, correctly rounded, which libm's
       # (the extension's) need not be. (sqrt is, always.)
-      FLAGS = (%w[-O2 -std=c11 -fPIC -shared -ffp-contract=off -fno-fast-math -w] +
+      #
+      # -O3, as for the extension: at -O2 GCC vectorizes only the loops whose
+      # length it knows to fit (before GCC 12, none), and a kernel's isn't
+      # known until it runs. That made compiled steps slower than eager ones.
+      FLAGS = (%w[-O3 -std=c11 -fPIC -shared -ffp-contract=off -fno-fast-math -w] +
         %w[sin cos exp log log1p tanh pow].flat_map { |f| ["-fno-builtin-#{f}", "-fno-builtin-#{f}f"] }).freeze
 
       # The compiler Maurograd uses unless told otherwise.

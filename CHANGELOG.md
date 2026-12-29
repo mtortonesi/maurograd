@@ -9,6 +9,15 @@ together, at the same version.
 
 ## [Unreleased]
 
+### Changed
+
+- Generated CPU kernels are compiled with `-O3`, as the extension is, not
+  `-O2`, at which GCC leaves many of their loops unvectorized. With GCC a
+  compiled LeNet step was slower than an eager one: 1.09 of its time on an
+  i7-14700K with GCC 13. With those loops vectorized it takes 0.97, and an
+  MLP step 0.61 (it was 0.65). Results are the same, bit for bit. Kernels are compiled
+  again on first use.
+
 ## [0.4.0] - 2026-12-28
 
 The engine was rebuilt on an intermediate representation (`Maurograd::IR`).

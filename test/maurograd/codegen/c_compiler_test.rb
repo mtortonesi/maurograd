@@ -96,8 +96,8 @@ describe Maurograd::Codegen::CCompiler do
     a = compiler.compile(source)
     expect(compiler.compile(source).equal?(a)).to be == true
     expect(compiler.compile(source + "\n").path).not.to be == a.path
-    o3 = subject.new(flags: subject::FLAGS.map { |f| (f == "-O2") ? "-O3" : f }, cache_dir: @dir)
-    expect(o3.path_for(source)).not.to be == a.path
+    o1 = subject.new(flags: subject::FLAGS.map { |f| (f == "-O3") ? "-O1" : f }, cache_dir: @dir)
+    expect(o1.path_for(source)).not.to be == a.path
   end
 
   it "raises CompileError with the compiler's message for source that doesn't compile, caching nothing" do
