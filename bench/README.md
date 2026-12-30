@@ -148,6 +148,37 @@ PyTorch's eager one, waiting for the GPU after every call. So they compare
 kernels, not steps: the times add up to more than a step takes. The
 "launch" column is the time the CPU spends on the call without waiting.
 
+## CIFAR-10 with three frameworks: `cifar10/`
+
+The same comparison with a deeper network, the residual network of
+`examples/cifar10_resnet.rb`: `resnet20`, or `resnet56` with 56 layers.
+The programs work as MNIST's do, and share their `compare_training.rb`.
+
+```bash
+bundle exec ruby bench/cifar10/prepare.rb    # once: downloads CIFAR-10 (170 MB), writes tmp/cifar10 (740 MB)
+bundle exec ruby bench/cifar10/compare.rb --devices cuda --python tmp/torch-latest/bin/python
+bundle exec ruby bench/cifar10/compare.rb --models resnet56 --devices cuda --python tmp/torch-latest/bin/python
+```
+
+Training is SGD with momentum and weight decay, on a learning rate that
+rises in the first epoch and falls to 0 by the last. Unlike the example, it
+always sees the same images, neither moved nor mirrored: what is timed is
+the network, not the preparation of the data.
+
+An epoch is 390 steps, which take minutes on a CPU. `prepare.rb 12800`
+keeps fewer images, for epochs of 100 steps. Use that with `resnet20` only:
+`resnet56` learns too erratically in so few steps for the check to pass
+every time.
+
+The check is looser than MNIST's, as rounding errors grow faster in this
+network, but it also compares the norm of the final weights. It shows a
+different weight decay, for example, which the losses don't.
+
+torch-rb doesn't tell Ruby how much memory its tensors hold, so Ruby's
+garbage collector runs too rarely, and this network took tens of gigabytes.
+`train_torchrb.rb` runs the collector before every batch, and its times
+include that.
+
 ## Baseline of the whole framework
 
 `bench_baseline.rb` times Maurograd as a whole, on every available backend,
