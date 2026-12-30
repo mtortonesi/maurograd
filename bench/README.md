@@ -136,18 +136,6 @@ On CUDA, PyTorch's convolutions use TF32 by default, which is faster and
 less precise than float32. `train_pytorch.py` turns that off, for all to
 compute the same thing: PyTorch as installed may be faster than here.
 
-Two more programs show where the time of a step goes, on random data:
-
-```bash
-bundle exec ruby bench/mnist/profile_maurograd.rb lenet cuda   # or mlp; or cpu
-python bench/mnist/profile_pytorch.py lenet cuda
-```
-
-They time each kernel of Maurograd's compiled step, and each operation of
-PyTorch's eager one, waiting for the GPU after every call. So they compare
-kernels, not steps: the times add up to more than a step takes. The
-"launch" column is the time the CPU spends on the call without waiting.
-
 ## CIFAR-10 with three frameworks: `cifar10/`
 
 The same comparison with a deeper network, the residual network of
@@ -178,6 +166,20 @@ torch-rb doesn't tell Ruby how much memory its tensors hold, so Ruby's
 garbage collector runs too rarely, and this network took tens of gigabytes.
 `train_torchrb.rb` runs the collector before every batch, and its times
 include that.
+
+## Where a step's time goes: `profile_*`
+
+Two programs show where the time of a step goes, on random data:
+
+```bash
+bundle exec ruby bench/profile_maurograd.rb lenet cuda   # or mlp, resnet20, resnet56; or cpu
+python bench/profile_pytorch.py lenet cuda
+```
+
+They time each kernel of Maurograd's compiled step, and each operation of
+PyTorch's eager one, waiting for the GPU after every call. So they compare
+kernels, not steps: the times add up to more than a step takes. The
+"launch" column is the time the CPU spends on the call without waiting.
 
 ## Baseline of the whole framework
 

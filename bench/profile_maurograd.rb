@@ -1,6 +1,6 @@
 # Where the time of a compiled training step goes, kernel by kernel.
 #
-#   bundle exec ruby bench/mnist/profile_maurograd.rb mlp|lenet cpu|cuda [STEPS]
+#   bundle exec ruby bench/profile_maurograd.rb mlp|lenet|resnet20|resnet56 cpu|cuda [STEPS]
 #
 # First the whole step, eager and compiled: its time when steps follow one
 # another, as in training, and on CUDA the part of it Ruby takes to launch
@@ -13,17 +13,21 @@
 # working while Ruby prepares the next kernel, so these times add up to more
 # than the step's. profile_pytorch.py does the same for PyTorch.
 #
-# Last, on the CPU, what the convolutions' matrix products take alone: the
+# Last, for LeNet on the CPU, what the convolutions' matrix products take alone: the
 # rest is copying and allocating memory.
 #
 # Data and weights are random: nothing to download or prepare.
-require_relative "../threads"
-$LOAD_PATH.unshift(File.expand_path("../../lib", __dir__))
+require_relative "threads"
+$LOAD_PATH.unshift(File.expand_path("../lib", __dir__))
 require "maurograd"
-require_relative "models"
+require_relative "mnist/models"
+require_relative "cifar10/model"
+
+PROFILED = MODELS.merge("resnet20" => -> { ResNet.new(20) }, "resnet56" => -> { ResNet.new(56) }).freeze
+INPUTS = {"mlp" => [784], "lenet" => [1, 28, 28], "resnet20" => [3, 32, 32], "resnet56" => [3, 32, 32]}.freeze
 
 name, device, steps = ARGV
-abort "usage: profile_maurograd.rb mlp|lenet cpu|cuda [STEPS]" unless MODELS.key?(name) && %w[cpu cuda].include?(device)
+abort "usage: profile_maurograd.rb #{PROFILED.keys.join("|")} cpu|cuda [STEPS]" unless PROFILED.key?(name) && %w[cpu cuda].include?(device)
 device = device.to_sym
 steps = Integer(steps || 200)
 begin
@@ -43,11 +47,16 @@ end
 # A training step on one batch of 128, compiled or not.
 def training_step(name, compiled)
   Maurograd.seed!(1)
-  model = MODELS.fetch(name).call
+  model = PROFILED.fetch(name).call
   model.to(Maurograd.backend)
   model.train
-  optimizer = (name == "mlp") ? Maurograd::Optim::Adam.new(model.parameters, lr: 1e-3) : Maurograd::Optim::SGD.new(model.parameters, lr: 0.01)
-  x = Maurograd.randn(128, *((name == "mlp") ? [784] : [1, 28, 28]))
+  optimizer =
+    case name
+    when "mlp" then Maurograd::Optim::Adam.new(model.parameters, lr: 1e-3)
+    when "lenet" then Maurograd::Optim::SGD.new(model.parameters, lr: 0.01)
+    else Maurograd::Optim::SGD.new(model.parameters, lr: 0.01, momentum: 0.9, weight_decay: 5e-4)
+    end
+  x = Maurograd.randn(128, *INPUTS[name])
   y = Maurograd::Tensor.new(Maurograd::CPU.array(Array.new(128) { |i| i % 10 }, :i32))
   code = lambda do |input, target|
     optimizer.zero_grad
@@ -135,11 +144,18 @@ alone = profile.call(true)
 launched = profile.call(false)
 total = alone.sum(&:last)
 
+launch_column = ->(ms) { (device == :cuda) ? format("%.3f", ms) : "-" }
+kinds = alone.zip(launched).group_by { |(label, *), _| label.to_s.start_with?("fused") ? "fused" : label }
+  .map { |label, calls| [label, calls.size, calls.sum { |a, _| a.last }, calls.sum { |_, l| l.last }] }
+puts "\nKinds of kernels                    ms       %     launch  calls"
+kinds.sort_by { |row| -row[2] }.each do |label, calls, ms, launch|
+  puts format("%-32s %7.3f %6.1f%% %9s %6d", label, ms, 100 * ms / total, launch_column.call(launch), calls)
+end
+
 rows = alone.zip(launched).group_by { |(label, shapes, _), _| [label, shapes] }
   .map { |(label, shapes), calls| [label, shapes, calls.size, calls.sum { |a, _| a.last }, calls.sum { |_, l| l.last }] }
   .sort_by { |row| -row[3] }
 shown = 24
-launch_column = ->(ms) { (device == :cuda) ? format("%.3f", ms) : "-" }
 puts "\nKernels of the compiled step        ms       %     launch  calls  on"
 rows.first(shown).each do |label, shapes, calls, ms, launch|
   puts format("%-32s %7.3f %6.1f%% %9s %6d  %s", label[0, 32], ms, 100 * ms / total, launch_column.call(launch), calls, shapes.first(3).map { |s| s.join("x") }.join(", "))
@@ -158,7 +174,7 @@ if device == :cuda
   puts "GPU: #{Maurograd::CUDA.device_info[:name]}, cuDNN #{Maurograd::CUDA.cudnn_version&.join(".")}"
 end
 
-exit if device == :cuda || rows.none? { |label, *| label.to_s.start_with?("conv") }
+exit unless device == :cpu && name == "lenet"
 
 # A convolution is a product of the weights and a copy of x; its gradients
 # are products of the same sizes. They go through the images in tiles, as
