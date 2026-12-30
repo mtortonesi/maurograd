@@ -41,21 +41,7 @@ module Maurograd
           uri = u.is_a?(URI) ? u : URI.parse(u.to_s)
           begin
             File.open(tmp, "wb") do |f|
-              Net::HTTP.start(
-                uri.host,
-                uri.port,
-                use_ssl: uri.scheme == "https",
-                open_timeout: timeout,
-                read_timeout: timeout
-              ) do |http|
-                req = Net::HTTP::Get.new(uri)
-                http.request(req) do |res|
-                  unless res.is_a?(Net::HTTPSuccess)
-                    raise "HTTP #{res.code} #{res.message} for #{uri}"
-                  end
-                  res.read_body { |chunk| f.write(chunk) }
-                end
-              end
+              get(uri, timeout) { |chunk| f.write(chunk) }
             end
 
             if expected_md5
@@ -76,6 +62,39 @@ module Maurograd
 
         raise "All mirrors failed for #{dest_path}:\n" + errors.map { |x| "  - #{x}" }.join("\n")
       end
+
+      # Reads a URL piece by piece, following redirects, but never from
+      # https to http.
+      def self.get(uri, timeout, redirects: 5, &block)
+        target = nil
+        Net::HTTP.start(
+          uri.host,
+          uri.port,
+          use_ssl: uri.scheme == "https",
+          open_timeout: timeout,
+          read_timeout: timeout
+        ) do |http|
+          http.request(Net::HTTP::Get.new(uri)) do |res|
+            case res
+            when Net::HTTPSuccess
+              res.read_body(&block)
+            when Net::HTTPMovedPermanently, Net::HTTPFound, Net::HTTPSeeOther,
+              Net::HTTPTemporaryRedirect, Net::HTTPPermanentRedirect
+              raise "HTTP #{res.code} without a location for #{uri}" unless res["location"]
+              target = URI.join(uri, res["location"])
+            else
+              raise "HTTP #{res.code} #{res.message} for #{uri}"
+            end
+          end
+        end
+        return unless target
+
+        raise "too many redirects, the last to #{target}" if redirects.zero?
+        allowed = (uri.scheme == "https") ? ["https"] : ["http", "https"]
+        raise "unsafe redirect to #{target}" unless allowed.include?(target.scheme)
+        get(target, timeout, redirects: redirects - 1, &block)
+      end
+      private_class_method :get
     end
   end
 end

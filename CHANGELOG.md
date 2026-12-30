@@ -56,6 +56,7 @@ together, at the same version.
   on MNIST drifted from PyTorch's by up to 6% within 200 steps; now they
   agree to 6e-7. Trainings with Adam give slightly different numbers than
   in 0.4.0.
+- Downloads of datasets follow redirects.
 
 ## [0.4.0] - 2026-12-28
 
